@@ -1,0 +1,17 @@
+Source: carbonian-tray
+Section: x11
+Priority: optional
+Maintainer: Carbonian Build <carbonian@localhost>
+Build-Depends: debhelper-compat (= 13), meson, pkgconf, libsystemd-dev
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+
+Package: carbonian-tray
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, dbus-user-session | default-dbus-session-bus, tmux
+Recommends: fonts-carbonian-symbols
+Description: Carbonian tray in tmux's status line
+ A StatusNotifierWatcher and host: apps' tray icons show in tmux's status line
+ as Nerd Font glyphs (a letter on the bare console), picked from
+ /etc/carbonian/tray-glyphs.conf. A left click activates the app; a right click
+ opens its menu as a tmux menu.

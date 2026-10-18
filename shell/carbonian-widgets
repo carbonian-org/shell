@@ -1,0 +1,97 @@
+#!/bin/sh
+# The Carbonian widgets: tmux session "widgets", one pane per widget; carbonian-shell pulls a terminal
+# on it down from the top, over the space (Super+W or Super+Down, Ctrl+Alt+W or Ctrl+Alt+Down,
+# or three fingers down on a touchpad).
+#   carbonian-widgets [toggle]   open or close them (asks carbonian-shell: carbonian-ctl widgets)
+#   carbonian-widgets ensure     build the session from widgets.conf if it is not running
+#   carbonian-widgets terminal   ensure, then the terminal on it (what carbonian-shell starts)
+# widgets.conf: ~/.config/carbonian/widgets.conf, else /etc/carbonian/widgets.conf:
+#   column  width             a column, left to right (its share of the width)
+#   name    height  command   a widget in the column, top to bottom (a terminal app; a
+#                             graphical one docks into the pane); the last takes what is left
+# A widget whose program exits starts again.
+set -u
+# games live in /usr/games (cbonsai, pipes): the session tmux started from may not have it
+# ask carbonian-shell through its control socket (carbonian-ctl); a compositor from before the socket
+# gets the old signal (by number: dash's kill knows no RTMIN+n names; glibc's SIGRTMIN is 34)
+ask_shell() {
+	carbonian-ctl "$1" >/dev/null 2>&1 && return
+	for pid in $(pgrep -u "$(id -u)" -x carbonian-shell); do kill -"$2" "$pid"; done
+}
+case ":$PATH:" in *:/usr/games:*) ;; *) PATH=$PATH:/usr/games ;; esac
+export PATH
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/widgets.conf
+[ -r "$conf" ] || conf=/etc/carbonian/widgets.conf
+list=${XDG_RUNTIME_DIR:-/tmp}/carbonian-widgets.panes
+
+lines() {   # the file without comments and blank lines; one column of a shell when there is none
+	if [ -r "$conf" ]; then
+		grep -vE '^[[:space:]]*(#|$)' "$conf"
+	else
+		echo "column 100%"
+		echo "shell 100% ${SHELL:-/bin/sh}"
+	fi
+}
+
+ensure() {
+	tmux has-session -t widgets 2>/dev/null && return 0
+	col=0 width=100% last= newcol=1
+	lines | while read -r name size cmd; do
+		if [ "$name" = column ]; then
+			col=$((col + 1)) width=$size newcol=1
+			continue
+		fi
+		[ -n "$cmd" ] || continue
+		prog=${cmd%% *}
+		# a program that is not installed says so in its pane instead of failing the widgets
+		# with this PATH (/usr/games too): the pane runs in tmux's environment, not this script's
+		run="PATH='$PATH'; export PATH; command -v $prog >/dev/null 2>&1 && exec $cmd; printf '%s is not installed.\n' $prog; exec sleep infinity"
+		if ! tmux has-session -t widgets 2>/dev/null; then
+			tmux new-session -d -s widgets -n widgets -x 200 -y 50 "$run"
+			tmux set -t widgets status off \; set -t widgets destroy-unattached off \
+				\; set -w -t widgets: remain-on-exit on \; set -w -t widgets: allow-set-title off \
+				\; set -w -t widgets: pane-border-status top \
+				\; set -w -t widgets: pane-border-format ' #[bold]#{pane_title} ' \
+				\; set -w -t widgets: clock-mode-colour magenta \; set -w -t widgets: clock-mode-style 24 \
+				\; set-hook -t widgets pane-died 'run-shell -b "carbonian-respawn #{pane_id}"'
+			pane=$(tmux display -p -t widgets: '#{pane_id}')
+		elif [ "$newcol" = 1 ]; then   # a column of its own, at the right edge, full height
+			pane=$(tmux split-window -h -f -d -t widgets: -P -F '#{pane_id}' "$run")
+		else
+			pane=$(tmux split-window -v -d -t "$last" -P -F '#{pane_id}' "$run")
+		fi
+		tmux select-pane -t "$pane" -T "$name"
+		echo "$pane $col $newcol $width $size"
+		last=$pane newcol=0
+	done > "$list"
+	# the sizes, now that every widget is there: each column's width (the last takes what is
+	# left), then the heights in each column (its last widget takes what is left)
+	cols=$(cut -d' ' -f2 "$list" | sort -un | wc -l)
+	i=0
+	while read -r pane col first width height; do
+		[ "$first" = 1 ] || continue
+		i=$((i + 1))
+		[ "$i" -lt "$cols" ] && tmux resize-pane -t "$pane" -x "$width"
+	done < "$list"
+	while read -r pane col first width height; do
+		next=$(awk -v p="$pane" 'f { print $3; exit } $1 == p { f = 1 }' "$list")
+		[ "$next" = 0 ] && tmux resize-pane -t "$pane" -y "$height"
+	done < "$list"
+	# each starts again at its final size: a program sized for the pane before the layout (a
+	# bonsai, a clock) would stay drawn for it
+	while read -r pane rest; do tmux respawn-pane -k -t "$pane"; done < "$list"
+	first=$(head -n1 "$list" | cut -d' ' -f1)
+	[ -n "$first" ] && tmux select-pane -t "$first"
+	return 0
+}
+
+case "${1:-toggle}" in
+	toggle) ask_shell widgets USR1 ;;
+	ensure) ensure ;;
+	terminal)
+		ensure
+		cfg=
+		[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ] || cfg="-c /usr/share/carbonian/foot/foot.ini"
+		exec foot $cfg --app-id carbonian-widgets tmux attach-session -t widgets ;;
+	*) echo "usage: carbonian-widgets [toggle|ensure|terminal]" >&2; exit 2 ;;
+esac

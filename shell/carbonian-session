@@ -1,0 +1,53 @@
+#!/bin/sh
+# Carbonian session, started by carbonian-greet: carbonian-shell with foot running the login shell.
+# Falls back to the plain login shell when there is no KMS display or the shell cannot start.
+user_shell=$(getent passwd "$(id -un)" | cut -d: -f7)
+export SHELL="${user_shell:-/bin/sh}"
+
+# keyboard layout for the compositor, from the console setting
+if [ -r /etc/default/keyboard ]; then
+  . /etc/default/keyboard
+  export XKB_DEFAULT_MODEL="$XKBMODEL" XKB_DEFAULT_LAYOUT="$XKBLAYOUT" \
+         XKB_DEFAULT_VARIANT="$XKBVARIANT" XKB_DEFAULT_OPTIONS="$XKBOPTIONS"
+fi
+
+# the Carbonian foot defaults, unless the user has a foot.ini of their own
+cfg=
+[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ] || cfg="-c /usr/share/carbonian/foot/foot.ini"
+
+# the console under us shows only the background colour (palette entry 0, the same as the
+# compositor's): cleared, no cursor, so handing the screen over never flashes text
+[ -t 1 ] && printf '\033[H\033[2J\033[3J\033[?25l'
+# its messages go to the journal, never onto the console it is about to cover
+log=; command -v systemd-cat >/dev/null 2>&1 && log="systemd-cat -t carbonian-session"
+# the terminal opens in tmux, session "carbonian", the same one again at the next login (a
+# detached tmux keeps running); ~/.config/carbonian/no-tmux turns this off. carbonian-shell owns the
+# session (-t): it creates it before foot starts and follows it, so graphical guests can live
+# in the panes; foot only attaches (and falls back to the login shell if that fails)
+term="exec foot $cfg"
+tmux_opt=
+if command -v tmux >/dev/null 2>&1 && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/no-tmux" ]; then
+  # it was "main" before: one still running from then is the same session, renamed
+  tmux has-session -t =main 2>/dev/null && ! tmux has-session -t =carbonian 2>/dev/null &&
+    tmux rename-session -t =main carbonian
+  tmux_opt="-t carbonian"
+  term="$term sh -c 'tmux attach-session -t carbonian || exec \"\${SHELL:-/bin/sh}\" -l'"
+fi
+# Without graphics (booted with carbonian.text, no GPU driver, or the compositor failed or was
+# stopped by carbonian-rescue): the same tmux session, on the console, so nothing is lost.
+text_session() {
+  [ -t 1 ] && printf '\033[?25h'
+  [ -n "$tmux_opt" ] && exec tmux new-session -A -s carbonian -e CARBONIAN_LOGIN_PANE=1
+  exec "$SHELL" -l
+}
+grep -qw carbonian.text /proc/cmdline 2>/dev/null && text_session
+if [ -e /dev/dri/card0 ] && command -v carbonian-shell >/dev/null 2>&1 && command -v foot >/dev/null 2>&1; then
+  started=$(date +%s)
+  # it ended; a rescue (carbonian-rescue) stopped it, or this is a logout
+  if $log carbonian-shell $tmux_opt -s "$term" &&
+      [ "$(cat /run/carbonian-rescue/at 2>/dev/null || echo 0)" -lt "$started" ]; then
+    [ -t 1 ] && printf '\033[H\033[2J\033[3J\033[?25l'   # and on the way back to the login
+    exit 0
+  fi
+fi
+text_session

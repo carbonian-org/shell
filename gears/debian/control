@@ -1,0 +1,20 @@
+Source: carbonian-gears
+Section: graphics
+Priority: optional
+Maintainer: Carbonian Build <carbonian@localhost>
+Build-Depends: debhelper-compat (= 13), meson, pkgconf, libwayland-dev,
+ wayland-protocols, libegl-dev, libgles-dev
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+
+Package: carbonian-gears
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, libegl-mesa0
+Description: Carbonian GL tools: the three gears and a GL info report
+ carbonian-gears (also as glgears) draws the classic glxgears scene with OpenGL
+ ES 2 through EGL on Wayland, on the GPU, and prints the frame rate every five
+ seconds. A check that GL clients reach the Carbonian shell, and a demo.
+ .
+ carbonian-glinfo reports the EGL and OpenGL ES the GPU offers (renderer,
+ versions, limits, dmabuf formats, extensions) straight from the render node,
+ without a display server, so it works over ssh and in scripts.

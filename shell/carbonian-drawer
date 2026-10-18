@@ -1,0 +1,71 @@
+#!/bin/sh
+# The Carbonian drawer: tmux session "drawer", one pane per slot, stacked; carbonian-shell slides a
+# terminal on it in from the right (Super+N, or a click on the clock in the status line).
+#   carbonian-drawer [toggle]   open or close it (asks carbonian-shell: carbonian-ctl drawer)
+#   carbonian-drawer ensure     build the session from drawer.conf if it is not running
+#   carbonian-drawer terminal   ensure, then the terminal on it (what carbonian-shell starts)
+# drawer.conf: ~/.config/carbonian/drawer.conf, else /etc/carbonian/drawer.conf; one slot per line,
+#   name  height  command        (a terminal app; a graphical one docks into the pane)
+# plus "width N%" for the drawer's share of the screen. A slot whose program exits starts again.
+set -u
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/drawer.conf
+[ -r "$conf" ] || conf=/etc/carbonian/drawer.conf
+
+slots() {   # name height command, without comments, blank lines and the width
+	if [ -r "$conf" ]; then
+		grep -vE '^[[:space:]]*(#|$)' "$conf" | grep -vE '^[[:space:]]*width[[:space:]]'
+	else
+		echo "shell 100% ${SHELL:-/bin/sh}"
+	fi
+}
+
+ensure() {
+	tmux has-session -t drawer 2>/dev/null && return 0
+	ids=
+	slots | while read -r name height cmd; do
+		[ -n "$cmd" ] || continue
+		prog=${cmd%% *}
+		# a program that is not installed says so in its slot instead of failing the drawer
+		run="command -v $prog >/dev/null 2>&1 && exec $cmd; printf '%s is not installed.\n' $prog; exec sleep infinity"
+		if ! tmux has-session -t drawer 2>/dev/null; then
+			tmux new-session -d -s drawer -n drawer -x 80 -y 40 "$run"
+			tmux set -t drawer status off \; set -t drawer destroy-unattached off \
+				\; set -w -t drawer: remain-on-exit on \; set -w -t drawer: allow-set-title off \
+				\; set -w -t drawer: pane-border-status top \
+				\; set -w -t drawer: pane-border-format ' #[bold]#{pane_title} ' \
+				\; set-hook -t drawer pane-died 'run-shell -b "carbonian-respawn #{pane_id}"'
+			pane=$(tmux display -p -t drawer: '#{pane_id}')
+		else
+			pane=$(tmux split-window -v -d -t drawer: -P -F '#{pane_id}' "$run")
+		fi
+		tmux select-pane -t "$pane" -T "$name"
+		echo "$pane $height"
+	done > "${XDG_RUNTIME_DIR:-/tmp}/carbonian-drawer.slots"
+	# the heights, now that every slot is there (the last takes what is left)
+	n=$(wc -l < "${XDG_RUNTIME_DIR:-/tmp}/carbonian-drawer.slots")
+	i=0
+	while read -r pane height; do
+		i=$((i + 1))
+		[ "$i" -lt "$n" ] && tmux resize-pane -t "$pane" -y "$height"
+	done < "${XDG_RUNTIME_DIR:-/tmp}/carbonian-drawer.slots"
+	first=$(head -n1 "${XDG_RUNTIME_DIR:-/tmp}/carbonian-drawer.slots" | cut -d' ' -f1)
+	[ -n "$first" ] && tmux select-pane -t "$first"
+	return 0
+}
+
+# ask carbonian-shell through its control socket (carbonian-ctl); a compositor from before the socket
+# gets the old signal (by number: dash's kill knows no RTMIN+n names; glibc's SIGRTMIN is 34)
+ask_shell() {
+	carbonian-ctl "$1" >/dev/null 2>&1 && return
+	for pid in $(pgrep -u "$(id -u)" -x carbonian-shell); do kill -"$2" "$pid"; done
+}
+case "${1:-toggle}" in
+	toggle) ask_shell drawer USR2 ;;
+	ensure) ensure ;;
+	terminal)
+		ensure
+		cfg=
+		[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ] || cfg="-c /usr/share/carbonian/foot/foot.ini"
+		exec foot $cfg --app-id carbonian-drawer tmux attach-session -t drawer ;;
+	*) echo "usage: carbonian-drawer [toggle|ensure|terminal]" >&2; exit 2 ;;
+esac

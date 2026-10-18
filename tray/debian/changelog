@@ -1,0 +1,22 @@
+carbonian-tray (0.1.2) carbonian; urgency=medium
+
+  * An app that registers with a blocking call no longer stalls the tray: its
+    properties are read after the reply, and calls to apps time out after 2 s.
+  * The menu is drawn over the pane that was clicked (tmux shows none without one).
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 18 Oct 2026 03:00:00 -0300
+
+carbonian-tray (0.1.1) carbonian; urgency=medium
+
+  * On the Linux console (no Nerd Font) the status line shows each icon's letter;
+    tmux picks per terminal.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 18 Oct 2026 01:30:00 -0300
+
+carbonian-tray (0.1.0) carbonian; urgency=medium
+
+  * The tray: StatusNotifierWatcher and host (sd-bus); icons as glyphs in
+    tmux's status line, Activate on a left click, the app's dbusmenu as a
+    tmux menu on a right click.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 23:50:00 -0300

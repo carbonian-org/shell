@@ -1,0 +1,9 @@
+#!/usr/bin/make -f
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@
+
+# carbonian-rescue.service is named after the program, not the package: enabled and started
+override_dh_installsystemd:
+	dh_installsystemd --name=carbonian-rescue

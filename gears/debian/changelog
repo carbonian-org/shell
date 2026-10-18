@@ -1,0 +1,34 @@
+carbonian-gears (0.1.4) carbonian; urgency=medium
+
+  * Drawn in the chosen palette (/var/lib/carbonian/palette/palette): its
+    background, and the gears in its accent, cyan and blue.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 23:30:00 -0300
+
+carbonian-gears (0.1.3) carbonian; urgency=medium
+
+  * The frame rate is held at 30 FPS by default (CARBONIAN_GEARS_FPS sets another, 0 turns the
+    limit off): uncapped it kept a virtual GPU so busy that a VM could stall.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 15:30:00 -0300
+
+carbonian-gears (0.1.2) carbonian; urgency=medium
+
+  * Quits on SIGINT/SIGTERM even when its window is covered (blocked in
+    eglSwapBuffers): within a second, or at once on a second signal.
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 22:30:00 -0300
+
+carbonian-gears (0.1.1) carbonian; urgency=medium
+
+  * The scene fits the shorter side of the window, so wide windows show
+    all three gears.
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 21:50:00 -0300
+
+carbonian-gears (0.1.0) carbonian; urgency=medium
+
+  * The three gears in OpenGL ES 2 on Wayland, in the Carbonian palette; glgears.
+  * carbonian-glinfo: EGL/GLES report from the render node (or -w: Wayland).
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 21:00:00 -0300

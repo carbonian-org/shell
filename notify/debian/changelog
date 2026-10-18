@@ -1,0 +1,13 @@
+carbonian-notify (0.2.0) carbonian; urgency=medium
+
+  * The bell in the tray: a StatusNotifierItem that asks for attention while
+    there are notifications; a click opens the drawer.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 18 Oct 2026 00:10:00 -0300
+
+carbonian-notify (0.1.0) carbonian; urgency=medium
+
+  * The notification center: org.freedesktop.Notifications server (sd-bus) with
+    a history, toasts in tmux's status line, and the list for the drawer.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 23:30:00 -0300

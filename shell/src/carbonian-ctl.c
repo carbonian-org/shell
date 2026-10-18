@@ -1,0 +1,51 @@
+// carbonian-ctl: a word to carbonian-shell through its control socket ($XDG_RUNTIME_DIR/carbonian-shell.sock),
+// its answer printed. One line out, one line back: "ok ..." or "error: ...".
+//   carbonian-ctl widgets|drawer|quick|launcher [open|close]   (alone: open it, or close it if open)
+//   carbonian-ctl overview [open|close]
+//   carbonian-ctl palette        read the palette again (carbonian-palette does it)
+//   carbonian-ctl state          what is open
+// CARBONIAN_SHELL_SOCK names another socket (the login screen's, for one).
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+	if (argc < 2) {
+		fprintf(stderr, "usage: carbonian-ctl widgets|drawer|quick|launcher|overview [open|close] | palette | state\n");
+		return 2;
+	}
+	struct sockaddr_un addr = {.sun_family = AF_UNIX};
+	const char *path = getenv("CARBONIAN_SHELL_SOCK"), *rt = getenv("XDG_RUNTIME_DIR");
+	if (path != NULL) {
+		snprintf(addr.sun_path, sizeof addr.sun_path, "%s", path);
+	} else if (rt != NULL) {
+		snprintf(addr.sun_path, sizeof addr.sun_path, "%s/carbonian-shell.sock", rt);
+	} else {
+		fprintf(stderr, "carbonian-ctl: no XDG_RUNTIME_DIR, no CARBONIAN_SHELL_SOCK\n");
+		return 2;
+	}
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (fd < 0 || connect(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
+		fprintf(stderr, "carbonian-ctl: no carbonian-shell at %s\n", addr.sun_path);
+		return 3;
+	}
+	char line[256] = "";
+	for (int i = 1; i < argc; i++) {
+		if (strlen(line) + strlen(argv[i]) + 2 >= sizeof line) break;
+		if (i > 1) strcat(line, " ");
+		strcat(line, argv[i]);
+	}
+	strcat(line, "\n");
+	if (write(fd, line, strlen(line)) < 0) return 3;
+	char reply[512];
+	size_t n = 0;
+	ssize_t r;
+	while (n < sizeof reply - 1 && (r = read(fd, reply + n, sizeof reply - 1 - n)) > 0) n += (size_t)r;
+	reply[n] = 0;
+	close(fd);
+	fputs(reply, strncmp(reply, "ok", 2) == 0 ? stdout : stderr);
+	return strncmp(reply, "ok", 2) == 0 ? 0 : 1;
+}

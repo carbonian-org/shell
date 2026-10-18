@@ -1,0 +1,10 @@
+#!/bin/sh
+# Start again the program of a panel's pane that ended (the drawer, widgets, quick settings and
+# launcher sessions run it from their pane-died hook). A program that ends within seconds of
+# its start (2 s) waits a little first (3 s), so one that fails at once does not restart in a loop.
+#   carbonian-respawn PANE-ID
+p=$1
+now=$(date +%s)
+last=$(tmux show -pqv -t "$p" @carbonian-started 2>/dev/null)
+[ -n "$last" ] && [ $((now - last)) -lt 2 ] && sleep 3
+tmux set -p -t "$p" @carbonian-started "$(date +%s)" \; respawn-pane -k -t "$p" 2>/dev/null

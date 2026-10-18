@@ -1,0 +1,34 @@
+#!/bin/sh
+# Carbonian login screen on a KMS display: carbonian-shell in greeter mode, run by greetd.
+# Falls back to the console greeter (carbonian-greet) without a display or when it cannot start.
+
+# keyboard layout for the compositor, from the console setting
+if [ -r /etc/default/keyboard ]; then
+  . /etc/default/keyboard
+  export XKB_DEFAULT_MODEL="$XKBMODEL" XKB_DEFAULT_LAYOUT="$XKBLAYOUT" \
+         XKB_DEFAULT_VARIANT="$XKBVARIANT" XKB_DEFAULT_OPTIONS="$XKBOPTIONS"
+fi
+
+# the console under us shows only the background colour (palette entry 0, the same as the
+# compositor's): cleared, no cursor, so handing the screen over never flashes text
+[ -t 1 ] && printf '\033[H\033[2J\033[3J\033[?25l'
+# its messages go to the journal, never onto the console it is about to cover
+log=; command -v systemd-cat >/dev/null 2>&1 && log="systemd-cat -t carbonian-greeter"
+if [ -e /dev/dri/card0 ]; then
+  # greetd signals this script, not the compositor: pass a stop on, so the login screen
+  # fades out (at shutdown) instead of being cut when its session goes away
+  $log carbonian-shell -g &
+  pid=$!
+  trap 'kill -TERM $pid 2>/dev/null' TERM INT HUP
+  while :; do
+    wait $pid; status=$?
+    kill -0 $pid 2>/dev/null || break   # wait returned for a signal: the shell still runs
+  done
+  [ $status -eq 0 ] && exit 0
+  trap - TERM INT HUP
+fi
+# no compositor login: the console back in text mode (the boot may have left it in graphics
+# mode for a handoff), then the console login
+[ -x /usr/lib/carbonian/carbonian-splash ] && /usr/lib/carbonian/carbonian-splash text
+[ -x /usr/lib/carbonian/carbonian-greet ] && exec /usr/lib/carbonian/carbonian-greet
+exit 1

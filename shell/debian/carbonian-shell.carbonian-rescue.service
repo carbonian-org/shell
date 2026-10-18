@@ -1,0 +1,21 @@
+[Unit]
+Description=Carbonian rescue: Ctrl+Alt+Backspace (held, or twice) stops a hung graphical session
+Documentation=file:///usr/share/doc/carbonian-shell/rescue.md
+After=systemd-udevd.service
+
+[Service]
+ExecStart=/usr/sbin/carbonian-rescue
+Restart=always
+RestartSec=2
+# it reads keyboards, signals the compositor and switches consoles; nothing else
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+# /run/carbonian-rescue/at: when it last stopped a session (carbonian-session reads it)
+RuntimeDirectory=carbonian-rescue
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

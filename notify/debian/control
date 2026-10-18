@@ -1,0 +1,19 @@
+Source: carbonian-notify
+Section: x11
+Priority: optional
+Maintainer: Carbonian Build <carbonian@localhost>
+Build-Depends: debhelper-compat (= 13), meson, pkgconf, libsystemd-dev
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+
+Package: carbonian-notify
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, dbus-user-session | default-dbus-session-bus
+Recommends: tmux
+Provides: notification-daemon
+Description: Carbonian notification center for the terminal
+ The org.freedesktop.Notifications server, started by D-Bus with the first
+ notification. Each one shows for a moment in tmux's status line and stays in
+ a history that "carbonian-notify" lists in the terminal: the top slot of the
+ Carbonian drawer. Enter opens a notification (the app's default action), d
+ dismisses it, D clears them all.

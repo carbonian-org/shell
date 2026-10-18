@@ -1,0 +1,30 @@
+#!/bin/sh
+# Carbonian quick settings: tmux session "quick" running the panel (/usr/lib/carbonian/quick-settings);
+# carbonian-shell shows a terminal on it over the status line's right end (Super+A, Ctrl+Alt+A, a
+# click on the system figures in the status line, four fingers tapped on a touchpad).
+#   carbonian-quick [toggle]   open or close it (asks carbonian-shell: carbonian-ctl quick)
+#   carbonian-quick ensure     start the session if it is not running
+#   carbonian-quick terminal   ensure, then the terminal on it (what carbonian-shell starts)
+set -u
+ensure() {
+	tmux has-session -t quick 2>/dev/null && return 0
+	tmux new-session -d -s quick -n quick -x 64 -y 22 /usr/lib/carbonian/quick-settings
+	tmux set -t quick status off \; set -t quick destroy-unattached off \
+		\; set -w -t quick: remain-on-exit on \; set-hook -t quick pane-died 'run-shell -b "carbonian-respawn #{pane_id}"'
+}
+# ask carbonian-shell through its control socket (carbonian-ctl); a compositor from before the socket
+# gets the old signal (by number: dash's kill knows no RTMIN+n names; glibc's SIGRTMIN is 34)
+ask_shell() {
+	carbonian-ctl "$1" >/dev/null 2>&1 && return
+	for pid in $(pgrep -u "$(id -u)" -x carbonian-shell); do kill -"$2" "$pid"; done
+}
+case "${1:-toggle}" in
+	toggle) ask_shell quick 34 ;;
+	ensure) ensure ;;
+	terminal)
+		ensure
+		cfg=
+		[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ] || cfg="-c /usr/share/carbonian/foot/foot.ini"
+		exec foot $cfg --app-id carbonian-quick tmux attach-session -t quick ;;
+	*) echo "usage: carbonian-quick [toggle|ensure|terminal]" >&2; exit 2 ;;
+esac

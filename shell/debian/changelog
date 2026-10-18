@@ -1,0 +1,439 @@
+carbonian-shell (0.20.2) unstable; urgency=medium
+
+  * The login screen sizes its text to the console's grid (console-font, /run/carbonian/console-grid):
+    the banner sits on the same cells as on the console, as tall, at any screen size.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 18 Oct 2026 19:30:00 -0300
+
+carbonian-shell (0.20.1) carbonian; urgency=medium
+
+  * The overview draws no full-screen canvas: the shade is a rectangle of the
+    scene, each tile has a small canvas for its frame and name (drawn again
+    only when chosen or let go), the search has its own. A hover or a key
+    typed sent 8 MB to the GPU again (tens of ms on a Pi 2).
+  * A click right after the overview or a panel goes, the pointer unmoved,
+    reaches the client again (it went nowhere until the pointer moved).
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 18 Oct 2026 11:40:00 -0300
+
+carbonian-shell (0.20.0) carbonian; urgency=medium
+
+  * A control socket, $XDG_RUNTIME_DIR/carbonian-shell.sock, and carbonian-ctl to
+    speak it: carbonian-ctl widgets|drawer|quick|launcher|overview [open|close],
+    palette, state; one line in, one line out ("ok ..." or "error: ...").
+    The panel scripts and the status line's glyphs use it; the signals stay
+    for a version as a fallback (dash's kill took no RTMIN+n names: quick
+    settings and the overview did not open from their glyphs). The login
+    screen has one too, for the palette.
+  * The overview's pictures stay on the GPU: drawn small there and shown by
+    the scene, never read back. A read back waits for the GPU: closing the
+    widgets stalled the compositor 1.2-1.5 s in the VM (28 ms now), and each
+    switch of spaces and opening of the overview paid it too.
+  * Debug probes: /tmp/carbonian-debug-frames (bursts of frames, with when they
+    began), /tmp/carbonian-debug-commits (commits per client).
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 18 Oct 2026 11:10:00 -0300
+
+carbonian-shell (0.19.1) carbonian; urgency=medium
+
+  * Closed panels are not frozen any more: a frozen program does not act on a
+    logout's SIGTERM, and the user's manager waited 90 s on them (the next
+    login and a reboot with it). carbonian-pause is gone.
+  * The panel scripts signal the compositor through its pid file
+    ($XDG_RUNTIME_DIR/carbonian-shell.pid) with the shell's own kill: pkill read
+    all of /proc, 85-117 ms on a Pi 2 at every click on the status line.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 18 Oct 2026 10:15:00 -0300
+
+carbonian-shell (0.19.0) carbonian; urgency=medium
+
+  * Smooth on a Raspberry Pi 2 (measured there with a frame probe:
+    /tmp/carbonian-debug-frames logs each burst of frames to the journal):
+    - the slide's picture is the terminal's own buffer, held, not a copy (a
+      1920x1080 read back and upload cost tens of ms at each switch);
+    - the overview's and the widgets' small pictures are drawn small on the
+      GPU and only that is read back;
+    - the overview's shade is solid, so once faded in the screen under it is
+      not drawn, and its tiles are canvases of their own, refreshed every
+      second at their size instead of the whole screen;
+    - a dragged border asks tmux one resize at a time (the next once tmux has
+      answered, the latest size wins), and is lit where the pointer has it.
+  * A panel program that fails at once respawns with a pause (carbonian-respawn):
+    it restarted many times a second, each start a systemd scope over D-Bus,
+    half of a Pi 2's CPU with nothing on screen.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 18 Oct 2026 00:30:00 -0300
+
+carbonian-shell (0.18.0) carbonian; urgency=medium
+
+  * The palette is the one chosen with carbonian-palette (carbonian-theme), read at
+    start from /var/lib/carbonian/palette/palette instead of compiled in, and again
+    on SIGRTMIN+3: frames, pills, sheets, the overview, the background and the
+    login screen take a new palette at once.
+  * The boot's shards (taken over from carbonian-splash) are lit in the palette's
+    accent: the drawing's hue turns to the accent's, its light stays.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 23:30:00 -0300
+
+carbonian-shell (0.17.0) carbonian; urgency=medium
+
+  * No title bars: a guest's title floats in at its top-left on hover, its
+    controls at the top-right (the panes' pill). Floating guests get the cut
+    corner and the halo.
+  * Full screen the way a Mac does it: a docked app goes to a space of its own,
+    to the right, and comes home after; a guest of its own covers the screen.
+  * Touchpad: tap to click, natural scrolling, rests while typing
+    (/etc/carbonian/input.conf turns each off). Three fingers sideways move
+    between spaces following the fingers; up: the overview; down: the widgets;
+    a three-finger tap: the drawer. Other gestures go to the apps
+    (pointer-gestures).
+  * Sheets, one at a time: the drawer, the widgets (carbonian-widgets, from the
+    top, columns of terminal apps set in widgets.conf; they do not scroll),
+    quick settings (carbonian-quick: Wi-Fi, Bluetooth, airplane, power mode, the
+    bar's place, volume, brightness, log out, restart, power off) and the
+    launcher (carbonian-launch: fzf over apps and commands, sums by qalc, ?web,
+    >run; what it opens gets a pane in the space on screen).
+  * The overview: every space live (their panes' text, once a second), the
+    widgets above; type to find a program, Enter goes to its pane.
+  * Dragging a border between panes sticks at 1/2, 1/3, 2/3, 1/4 and 3/4.
+  * Ctrl+Alt does what Super does (remote desktops keep Super).
+  * Dialogs keep their size; the data-control protocol (wl-copy from scripts).
+  * The session is called "carbonian" (one still called "main" is renamed).
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 21:00:00 -0300
+
+carbonian-shell (0.16.0) carbonian; urgency=medium
+
+  * Window controls, one look for panes and windows (controls.c): near a tmux
+    pane's top-right corner a pill floats in with float, a space of its own,
+    zoom and close; a guest window's bar shows only its title, and the same
+    pill floats in over its end. Close is dim on the session's only pane.
+  * Floating panes are framed as cards: a bar on the left, a shadow, the
+    border's colour spilling out, a faint wash from the bar, the bottom-right
+    corner cut, and the title on a small uppercase tag. The frame steps aside
+    while tmux drags the pane and fades back where the drag left it.
+  * Guest windows get the cut corner, and when they float the same halo.
+  * Dialogs (a parent, or a fixed size) keep their own size, centred, and are
+    not docked; their frame has close only.
+  * The dock follows pane titles (a control-mode subscription) and keeps each
+    pane's way home from a space of its own in @carbonian-home.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 19:00:00 -0300
+
+carbonian-shell (0.15.0) carbonian; urgency=medium
+
+  * Pane handles: near the top edge of a tmux pane a pill shows two buttons, split
+    it side by side or one above the other; over a border between panes the
+    pointer turns into a resize arrow and the border lights up while dragged.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 18:00:00 -0300
+
+carbonian-shell (0.14.1) carbonian; urgency=medium
+
+  * The package ships carbonian-rescue.service, enabled and started (0.14.0 left it out).
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 18 Oct 2026 02:30:00 -0300
+
+carbonian-shell (0.14.0) carbonian; urgency=medium
+
+  * carbonian-rescue, a root service apart from the compositor: Ctrl+Alt+Backspace held for a
+    second (or pressed twice) stops a hung compositor, never the programs, and switches to
+    tty2 with a line saying what happened. rescue.md lists every way back.
+  * Without graphics (the kernel's carbonian.text, no GPU driver, a failed compositor or a
+    rescue) the session carries on in text: the same tmux session on the console.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 18 Oct 2026 01:30:00 -0300
+
+carbonian-shell (0.13.1) carbonian; urgency=medium
+
+  * The tmux session the shell creates marks its first pane (CARBONIAN_LOGIN_PANE) so the
+    login greets there: tmux now outlives a logout (drawer, tray), and pane ids no longer
+    tell which pane the login opened.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 18 Oct 2026 00:40:00 -0300
+
+carbonian-shell (0.13.0) carbonian; urgency=medium
+
+  * The drawer: a terminal on the tmux session "drawer" slides in from the right, down to the
+    status line (280 ms); its panes are the slots of drawer.conf (carbonian-drawer builds the
+    session). Super+N or a click on the clock opens and closes it (carbonian-drawer toggle, a
+    SIGUSR2); a click anywhere else closes it; the keyboard goes back where it was.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 23:00:00 -0300
+
+carbonian-shell (0.12.0) carbonian; urgency=medium
+
+  * The protocols browsers and toolkits expect: viewporter, single-pixel buffers,
+    presentation time, the primary selection (select to copy, middle click to paste) and
+    xdg-activation (a window that asks for the keyboard gets it, with its tmux pane).
+  * Popups (menus, pickers) are kept on screen: flipped or slid back inside it.
+  * A window geometry declared past the client's own surface is replaced by the surface,
+    instead of being clipped and shifting the window.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 22:30:00 -0300
+
+carbonian-shell (0.11.1) carbonian; urgency=medium
+
+  * Spaces, polished: the status line stays still while the spaces slide (like the Mac's
+    menu bar) and already shows the space coming in; the dots sit in the middle of it.
+  * A guest moving with its pane to the space coming in (Super+M, and back) waits, up to
+    250 ms, until it has drawn itself at its new size, so it never slides in stretched.
+  * With /tmp/carbonian-debug-slide, each slide logs how evenly its frames reached the screen.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 21:00:00 -0300
+
+carbonian-shell (0.11.0) carbonian; urgency=medium
+
+  * Every docked app has a console, its tmux pane: the console button (or Super+`, or the
+    app's own minimize) hides the app and gives the keyboard to the terminal on that pane;
+    a handle over the pane's top-right corner (or Super+` again) brings the app back.
+  * Who draws the title bar is the protocol's call: a client that draws its own (client-side
+    in the KDE server-decoration protocol, or a window geometry inside its buffer) gets a
+    minimal frame, a slim strip with only the shell's buttons (console, float, space). The
+    app's own maximize zooms the tmux pane.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 20:00:00 -0300
+
+carbonian-shell (0.10.0) carbonian; urgency=medium
+
+  * Spaces: the tmux windows of the session, side by side. When tmux switches windows the
+    compositor takes a picture of the terminal at once and slides it out while the window
+    on screen slides in (ease-in-out, 560 ms), the docked guests with them; dots above the
+    status line show the spaces while sliding. Super+Left/Right: previous/next window,
+    Super+Return: a new one.
+  * A docked guest's fourth button (and Super+M) sends it to a space of its own (tmux
+    break-pane) and back to the window it came from (join-pane).
+  * Docked guests are told they are tiled on every side, and the shell offers the KDE
+    server-decoration protocol (server side) that GTK 3 asks for, so GTK apps draw no
+    shadow or title bar of their own and line up with the frame. (Firefox also needs its
+    tabs out of the title bar: a pref shipped by carbonian-theme, not code here.)
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 19:00:00 -0300
+
+carbonian-shell (0.9.0) carbonian; urgency=medium
+
+  * The dock follows tmux in control mode: the compositor owns the tmux session (-t NAME:
+    it creates it before the terminal opens, with the Wayland environment) and stays attached
+    with a control client. tmux pushes layout, pane and window changes down that connection,
+    and the questions and commands use it too: no hooks, no helper program, no process per
+    query. A slow question every 2 s while a guest is docked is the safety net.
+  * carbonian-dock-sync is gone.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 17:00:00 -0300
+
+carbonian-shell (0.8.0) carbonian; urgency=medium
+
+  * The dock: a graphical guest (glgears) lives in the tmux pane it was started from. The
+    compositor asks tmux where the panes are, puts the guest over its pane, follows
+    resizing, zooming, window switches and tmux 3.8 floating panes, and gives the keyboard
+    back to tmux for its keys (Alt+key, the prefix). The frame gains a third button, float
+    or tile (tmux break-pane -W / join-pane); maximize is the tmux zoom.
+  * carbonian-dock-sync: what the tmux hooks run to tell the compositor something changed.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 14:30:00 -0300
+
+carbonian-shell (0.7.1) carbonian; urgency=medium
+
+  * carbonian-session: the terminal opens in tmux (session "main", reattached
+    at the next login) when tmux is installed; ~/.config/carbonian/no-tmux
+    turns it off.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 11:40:00 -0300
+
+carbonian-shell (0.7.0) carbonian; urgency=medium
+
+  * Phase 2, the boot handoff: carbonian-splash leaves the lit shards on the
+    Carbonian background (carbonian-splash 13.0+carbonian13); the login screen's first
+    frame already has them, and they dissolve into the banner. No empty
+    background between the boot and the login.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 10:30:00 -0300
+
+carbonian-shell (0.6.2) carbonian; urgency=medium
+
+  * The output keeps the mode the console is in (the kernel's video= choice,
+    or what fbcon picked) instead of the monitor's preferred mode: no
+    modeset, no size change between the boot and the login screen.
+  * The pointer image is set only when it changes; none on the login screen
+    (on vmwgfx each set was a commit and the pointer lagged).
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 04:30:00 -0300
+
+carbonian-shell (0.6.1) carbonian; urgency=medium
+
+  * GL clients on VMware's vmwgfx (VirtualBox with 3D, VMware): wlroots'
+    dmabuf test fails there while the buffers work, so the shell skips it
+    for that driver only (glgears: ~730 FPS on the host GPU).
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 03:30:00 -0300
+
+carbonian-shell (0.6.0) carbonian; urgency=medium
+
+  * Phase 2 begins: the curtain at shutdown and reboot. logind takes the
+    display from every session as soon as a shutdown starts, so the shell
+    holds a delay inhibitor and, on PrepareForShutdown, raises a curtain in
+    the background colour over everything (login screen, terminal, guests)
+    before letting the shutdown go on. The shutdown animation plays on it.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 02:10:00 -0300
+
+carbonian-shell (0.5.7) carbonian; urgency=medium
+
+  * Login screen at shutdown/reboot: on SIGTERM it fades out to the
+    background and stays (greetd closing its session takes the display, and
+    the console that comes back has that colour); repeated SIGTERMs wait for
+    the fade, and it is gone 2 s later whatever happens. carbonian-greeter
+    passes signals on to the compositor. carbonian-greet 16 asks for the fade
+    from greetd's ExecStop.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 01:40:00 -0300
+
+carbonian-shell (0.5.6) carbonian; urgency=medium
+
+  * Back to 0.5.4's login screen: the black-to-background rise belongs to
+    the boot animation (carbonian-splash 13.0+carbonian10), which ends seconds
+    before the login screen starts; from here it only dipped to black.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 01:10:00 -0300
+
+carbonian-shell (0.5.5) carbonian; urgency=medium
+
+  * Login screen, first start after boot (no /run/carbonian-greet/seen): the
+    boot animation ends on black, so the screen starts black and the
+    background rises to the Carbonian colour before the banner fades in.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 17 Oct 2026 00:50:00 -0300
+
+carbonian-shell (0.5.4) carbonian; urgency=medium
+
+  * Exit status: only 126/127 count as "the session command could not run";
+    foot leaves with 143 on SIGTERM, which sent logouts to the console shell.
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 23:40:00 -0300
+
+carbonian-shell (0.5.3) carbonian; urgency=medium
+
+  * Handover without flashes (checked frame by frame in the x86 VM): the
+    modeset commit carries a first frame in the background colour (wlroots
+    presented an empty, black one), and carbonian-session/carbonian-greeter send
+    the compositor's messages to the journal instead of the console.
+  * Login screen: the banner is reloaded when it changes (at boot the IP
+    shows up after the greeter started).
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 23:20:00 -0300
+
+carbonian-shell (0.5.2) carbonian; urgency=medium
+
+  * Text: the OSC skip really continues (a comment ending in a backslash
+    swallowed the next line).
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 22:40:00 -0300
+
+carbonian-shell (0.5.1) carbonian; urgency=medium
+
+  * Text: OSC sequences (fastfetch's hyperlinks) are skipped, not printed.
+  * Frames: long titles are cut by characters, not bytes.
+  * Exits 1 when the session command could not run (126/127), so
+    carbonian-session falls back to the login shell.
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 22:30:00 -0300
+
+carbonian-shell (0.5.0) carbonian; urgency=medium
+
+  * Phase 1.3, the handover: the session's terminal fades in from the
+    background; carbonian-session and carbonian-greeter leave the console cleared
+    and cursorless (palette entry 0, the compositor's background), so the
+    gaps between the login screen and the session show nothing but that.
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 22:10:00 -0300
+
+carbonian-shell (0.4.2) carbonian; urgency=medium
+
+  * Text: a cleared grid has no cell backgrounds (they were palette colour 0,
+    invisible on the login screen, a dark band over window titles).
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 21:50:00 -0300
+
+carbonian-shell (0.4.1) carbonian; urgency=medium
+
+  * Guest windows get a frame drawn by the shell: a 2 px border (lilac when
+    focused), a title bar with the title, maximize/restore and close. Click
+    focuses; Super+F maximizes or restores, Super+Q closes.
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 21:40:00 -0300
+
+carbonian-shell (0.4.0) carbonian; urgency=medium
+
+  * Renders with GLES2 on the GPU (the lean Carbonian Mesa), pixman as the
+    fallback; GL clients hand over dmabufs.
+  * Guests: windows other than the session's terminal float centred over
+    it with half the screen's area.
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 21:10:00 -0300
+
+carbonian-shell (0.3.2) carbonian; urgency=medium
+
+  * Greeter: the fields really sit under the info column (the banner grid
+    starts at column 0, so the console prompt position was always rejected).
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 20:40:00 -0300
+
+carbonian-shell (0.3.1) carbonian; urgency=medium
+
+  * Greeter: the password field opens as soon as the login name is entered
+    and takes keys while greetd prepares (~1.2 s on a Pi 2); Enter and Esc
+    wait for it. Fields line up with the info column.
+  * carbonian-greeter: the console fallback is /usr/lib/carbonian/carbonian-greet.
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 20:30:00 -0300
+
+carbonian-shell (0.3.0) carbonian; urgency=medium
+
+  * Phase 1.2: the login screen in the compositor. -g draws the login and
+    password fields under the banner, takes the keys itself and talks to
+    greetd over $GREETD_SOCK from the event loop; the logo pulses while the
+    password is checked, ACCESS DENIED / GRANTED is stamped, and the screen
+    fades out before the session starts.
+  * carbonian-greeter: the greetd command (keyboard layout, falls back to
+    carbonian-greet without a display).
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 23:30:00 -0300
+
+carbonian-shell (0.2.0) carbonian; urgency=medium
+
+  * Phase 1.1: text rendering in the compositor (fcft grid with an ANSI parser,
+    canvases in the scene graph); -g shows the login banner, fading in.
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 21:40:00 -0300
+
+carbonian-shell (0.1.4) carbonian; urgency=medium
+
+  * Virtual keyboards (wtype), for scripted QA and demo recordings.
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 19:15:00 -0300
+
+carbonian-shell (0.1.3) carbonian; urgency=medium
+
+  * xdg-output, for clients that need the output geometry (grim).
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 19:00:00 -0300
+
+carbonian-shell (0.1.2) carbonian; urgency=medium
+
+  * Pick the pixman renderer (lean wlroots) even when a GPU render node exists.
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 18:55:00 -0300
+
+carbonian-shell (0.1.1) carbonian; urgency=medium
+
+  * wlr-screencopy for grim (screenshots and QA recordings).
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 18:45:00 -0300
+
+carbonian-shell (0.1.0) carbonian; urgency=medium
+
+  * Phase 0: one terminal over the whole screen on a lean wlroots, Carbonian
+    background, no decorations, VT switching; carbonian-session starts it with
+    foot and falls back to the login shell.
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 16 Oct 2026 18:30:00 -0300

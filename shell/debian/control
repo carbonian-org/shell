@@ -1,0 +1,29 @@
+Source: carbonian-shell
+Section: x11
+Priority: optional
+Maintainer: Carbonian Build <carbonian@localhost>
+Build-Depends: debhelper-compat (= 13), meson, pkgconf, libwlroots-0.18-dev,
+ libwayland-dev, wayland-protocols, libxkbcommon-dev, libpixman-1-dev,
+ libfcft-dev, libdrm-dev, libsystemd-dev, libinput-dev
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+
+Package: carbonian-shell
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, foot, fonts-jetbrains-mono,
+ carbonian-theme (>= 13.0+carbonian10)
+Recommends: tmux (>= 3.5)
+Description: Carbonian compositor: the house the terminal lives in
+ carbonian-shell is the Carbonian Wayland compositor, built on a lean wlroots (GLES2
+ on the GPU through the lean Carbonian Mesa, pixman as the fallback; KMS and
+ libinput). It runs the session's terminal (foot, with the Carbonian palette,
+ JetBrains Mono and ligatures) over the whole screen; other windows are guests,
+ framed and centred over it. The session ends when the terminal exits.
+ carbonian-session starts it from the Carbonian login and falls back to the plain
+ login shell without a KMS display. With -g it is the login screen itself.
+ .
+ The dock: a graphical guest started from a tmux pane lives in that pane. The
+ compositor asks tmux where the panes are and puts the guest over its pane,
+ following splits, zoom, window switches and tmux 3.8 floating panes, and
+ gives the keyboard back to tmux for its keys. carbonian-session opens the
+ terminal in tmux when it is installed.
