@@ -1396,7 +1396,9 @@ static void focus_toplevel(struct toplevel *toplevel) {
 	if (prev) {
 		struct wlr_xdg_toplevel *prev_toplevel = wlr_xdg_toplevel_try_from_wlr_surface(prev);
 		if (prev_toplevel != NULL) {
-			wlr_xdg_toplevel_set_activated(prev_toplevel, false);
+			// the one that had the keyboard may have unmapped meanwhile: wlroots then resets its xdg surface, and a
+			// configure on an uninitialized one is an assertion (the compositor aborts)
+			if (prev_toplevel->base->initialized) wlr_xdg_toplevel_set_activated(prev_toplevel, false);
 			struct wlr_scene_tree *prev_tree = prev_toplevel->base->data;
 			struct toplevel *prev_top = prev_tree ? prev_tree->node.data : NULL;
 			if (prev_top != NULL && prev_top->frame != NULL) {

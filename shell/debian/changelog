@@ -1,3 +1,11 @@
+carbonian-shell (0.24.25) unstable; urgency=medium
+
+  * focus_toplevel no longer asks wlroots to deactivate the toplevel that had the keyboard when that one has unmapped
+    meanwhile: wlroots resets its xdg surface then, and a configure on an uninitialized one is an assertion that aborted
+    the compositor (found by tools/carbonian-stress, with a backtrace from an AddressSanitizer build).
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 16:27:32 -0300
+
 carbonian-shell (0.24.24) unstable; urgency=medium
 
   * carbonian-quick, -launch, -drawer and -widgets ask the compositor only through carbonian-ctl: the fallback
