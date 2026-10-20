@@ -3,12 +3,17 @@
 # a tmux window running `claude --resume ID`, once. By default it ends the tmux server (every pane
 # and what runs in it) and the graphical session, so the login screen comes up and the autologin
 # enters again; -r reboots instead.
-#   carbonian-fresh [-r|-n] [SESSION-ID]    -r: reboot; -n: only arm it, end nothing
-# Without an ID it uses the newest session of the current directory. Settings (one `key value`
-# per line, defaults as comments) in ~/.config/carbonian/resume:
+#   carbonian-fresh [-r|-n] [-p TEXT] [SESSION-ID]    -r: reboot; -n: only arm it, end nothing;
+#                                                     -p: the prompt left typed (not sent) in Claude
+# Without an ID it uses the newest session of the current directory. It resumes in the directory
+# the session was started in. Settings (one `key value` per line, defaults as comments) in
+# ~/.config/carbonian/resume:
 #   command  claude --resume   what runs; the ID is appended
-n=; r=
-case "$1" in -n) n=1; shift ;; -r) r=1; shift ;; esac
+#   prompt   continue where we stopped   typed in the prompt, without Enter
+n=; r=; prompt=
+while :; do
+  case "$1" in -n) n=1; shift ;; -r) r=1; shift ;; -p) prompt=$2; shift 2 ;; *) break ;; esac
+done
 dir=$PWD
 id=$1
 if [ -z "$id" ]; then
@@ -17,9 +22,12 @@ if [ -z "$id" ]; then
   [ -n "$f" ] && id=$(basename "$f" .jsonl)
 fi
 [ -n "$id" ] || { echo "carbonian-fresh: no session id (pass one)" >&2; exit 1; }
+# the directory the session started in (its first record), else here
+j=$(ls "$HOME"/.claude/projects/*/"$id".jsonl 2>/dev/null | head -1)
+[ -n "$j" ] && c=$(grep -m1 -o '"cwd":"[^"]*"' "$j" | cut -d'"' -f4) && [ -d "$c" ] && dir=$c
 d="${XDG_STATE_HOME:-$HOME/.local/state}/carbonian"
 mkdir -p "$d"
-printf '%s\n%s\n' "$id" "$dir" > "$d/resume-once"
+printf '%s\n%s\n%s\n' "$id" "$dir" "$prompt" > "$d/resume-once"
 echo "armed: claude --resume $id (in $dir) at the next login"
 [ -n "$n" ] && exit 0
 [ -n "$r" ] && exec systemctl reboot

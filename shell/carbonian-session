@@ -62,8 +62,11 @@ fi
 # session it named (the flag goes first, so a failure never repeats at every login)
 once="${XDG_STATE_HOME:-$HOME/.local/state}/carbonian/resume-once"
 if [ -n "$tmux_opt" ] && [ -r "$once" ]; then
-  rid=$(sed -n 1p "$once"); rdir=$(sed -n 2p "$once"); rm -f "$once"
-  cmd=$(awk '$1=="command"{$1="";print substr($0,2)}' "${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/resume" 2>/dev/null)
+  rid=$(sed -n 1p "$once"); rdir=$(sed -n 2p "$once"); rprompt=$(sed -n 3p "$once"); rm -f "$once"
+  rcfg="${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/resume"
+  cmd=$(awk '$1=="command"{$1="";print substr($0,2)}' "$rcfg" 2>/dev/null)
+  [ -n "$rprompt" ] || rprompt=$(awk '$1=="prompt"{$1="";print substr($0,2)}' "$rcfg" 2>/dev/null)
+  : "${rprompt:=continue where we stopped}"
   (
     i=0
     while [ "$i" -lt 100 ]; do
@@ -72,6 +75,9 @@ if [ -n "$tmux_opt" ] && [ -r "$once" ]; then
     done
     sleep 6   # the compositor and the first window are up
     PATH="$HOME/.local/bin:$PATH" tmux new-window -t carbonian -n claude -c "$rdir" "${cmd:-claude --resume} $rid"
+    # the prompt waits typed, never sent: the user decides
+    sleep 8
+    tmux send-keys -t carbonian:claude -l "$rprompt"
   ) >/dev/null 2>&1 &
 fi
 # Without graphics (booted with carbonian.text, no GPU driver, or the compositor failed or was
