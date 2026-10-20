@@ -12,12 +12,9 @@
 # A widget whose program exits starts again.
 set -u
 # games live in /usr/games (cbonsai, pipes): the session tmux started from may not have it
-# ask carbonian-shell through its control socket (carbonian-ctl); a compositor from before the socket
-# gets the old signal (by number: dash's kill knows no RTMIN+n names; glibc's SIGRTMIN is 34)
-ask_shell() {
-	carbonian-ctl "$1" >/dev/null 2>&1 && return
-	for pid in $(pgrep -u "$(id -u)" -x carbonian-shell); do kill -"$2" "$pid"; done
-}
+# ask carbonian-shell through its control socket (carbonian-ctl); the scripts come with the compositor, so the socket
+# is always there (the old fallback, a signal to a process found by name, is gone)
+ask_shell() { carbonian-ctl "$1" >/dev/null 2>&1; }
 case ":$PATH:" in *:/usr/games:*) ;; *) PATH=$PATH:/usr/games ;; esac
 export PATH
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/widgets.conf
@@ -87,7 +84,7 @@ ensure() {
 }
 
 case "${1:-toggle}" in
-	toggle) ask_shell widgets USR1 ;;
+	toggle) ask_shell widgets ;;
 	ensure) ensure ;;
 	terminal)
 		ensure

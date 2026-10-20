@@ -54,14 +54,11 @@ ensure() {
 	return 0
 }
 
-# ask carbonian-shell through its control socket (carbonian-ctl); a compositor from before the socket
-# gets the old signal (by number: dash's kill knows no RTMIN+n names; glibc's SIGRTMIN is 34)
-ask_shell() {
-	carbonian-ctl "$1" >/dev/null 2>&1 && return
-	for pid in $(pgrep -u "$(id -u)" -x carbonian-shell); do kill -"$2" "$pid"; done
-}
+# ask carbonian-shell through its control socket (carbonian-ctl); the scripts come with the compositor, so the socket
+# is always there (the old fallback, a signal to a process found by name, is gone)
+ask_shell() { carbonian-ctl "$1" >/dev/null 2>&1; }
 case "${1:-toggle}" in
-	toggle) ask_shell drawer USR2 ;;
+	toggle) ask_shell drawer ;;
 	ensure) ensure ;;
 	terminal)
 		ensure
