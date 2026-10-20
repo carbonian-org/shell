@@ -5579,6 +5579,9 @@ static struct wlr_box sheet_box(struct sheet *sheet) {
 		b.width = screen.width * drawer_width_percent() / 100;
 		b.x = screen.x + screen.width - b.width;
 	}
+	// the widgets come down over the whole screen, the status line too (as on the Mac): no strips
+	// of different sizes above and below them, whichever side the status line is on
+	if (sheet->edge == 't') return b;
 	int y;
 	const struct dock_state *st = shell->dock ? dock_get(shell->dock) : NULL;
 	if (st != NULL && status_row(shell, st, &y)) {
