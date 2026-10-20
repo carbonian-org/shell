@@ -17,6 +17,7 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <dirent.h>
+#include <dlfcn.h>
 #include <stdio.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -236,6 +237,13 @@ struct shell {
 	double night_cur, night_start_k, night_goal;   // kelvin on the screens now, and the fade to the goal
 	long night_fade_start;
 	struct wl_event_source *night_timer;
+	// colour filter (grey, e-ink, ...): the GLES2 renderer's colour matrix (a wlroots patch), faded
+	int filter;                        // the one wanted (FILTERS index; 0 is none)
+	float filter_from_m[9], filter_from_s[3], filter_cur_m[9], filter_cur_s[3];
+	long filter_start;
+	struct wl_event_source *filter_timer;
+	void (*filter_set)(struct wlr_renderer *, const float *, const float *);
+	void (*scanout_set)(struct wlr_scene *, bool);   // wlr_scene_set_direct_scanout (same patch)
 	struct wlr_tablet_manager_v2 *tablets;   // pens: pressure and tilt to apps that ask (tablet-v2)
 	struct wl_listener tool_axis, tool_proximity, tool_tip, tool_button;
 	bool awake;                        // "stay awake": idle never comes (~/.config/carbonian/idle)
@@ -2150,6 +2158,111 @@ static void night_kick(struct shell *shell) {
 // a screen turned on again (power, a mode, hotplug) has a neutral table: warm again at once
 static void night_reapply(struct shell *shell) {
 	if (shell->night_cur < 6500) night_gamma(shell, shell->night_cur);
+}
+
+// ---- colour filter: everything the screens show in grey, e-ink, sepia...: rgb' = M * rgb + S * alpha
+// in the GLES2 renderer's shaders (Carbonian's wlroots patch: wlr_gles2_renderer_set_color_filter;
+// the stock wlroots has none, and then the filter says so). No extra pass over the screen. Changes
+// fade over a third of a second; direct scanout (which would bypass the renderer) is off while
+// a filter is on. The choice is one word in ~/.config/carbonian/filter ----
+
+#define FILTER_FADE_MS 350
+#define LUM(g) (g) * 0.2126f, (g) * 0.7152f, (g) * 0.0722f
+
+static const struct filter_def {
+	const char *name;
+	float m[9], s[3];
+} FILTERS[] = {
+	{"off",       {1, 0, 0, 0, 1, 0, 0, 0, 1}, {0, 0, 0}},
+	{"grayscale", {LUM(1), LUM(1), LUM(1)}, {0, 0, 0}},
+	// e-ink: grey on paper: blacks lifted to a dark grey, whites pulled down to a warm light grey
+	{"eink",      {LUM(0.80f), LUM(0.80f), LUM(0.77f)}, {0.100f, 0.095f, 0.080f}},
+	{"sepia",     {0.291f, 0.569f, 0.140f, 0.258f, 0.508f, 0.124f, 0.201f, 0.395f, 0.097f}, {0, 0, 0}},
+	{"invert",    {-1, 0, 0, 0, -1, 0, 0, 0, -1}, {1, 1, 1}},
+};
+#define NFILTERS ((int)(sizeof FILTERS / sizeof FILTERS[0]))
+
+static void filter_apply(struct shell *shell, const float *m, const float *sh) {
+	if (shell->filter_set == NULL) return;
+	shell->filter_set(shell->renderer, m, sh);
+	struct output *o;
+	wl_list_for_each(o, &shell->outputs, link) {   // nothing on screen changed as far as the scene knows
+		struct wlr_scene_output *so = wlr_scene_get_scene_output(shell->scene, o->wlr_output);
+		if (so != NULL) wlr_damage_ring_add_whole(&so->damage_ring);
+		if (o->wlr_output->enabled) wlr_output_schedule_frame(o->wlr_output);
+	}
+}
+
+static int filter_tick(void *data) {
+	struct shell *shell = data;
+	const struct filter_def *to = &FILTERS[shell->filter];
+	double t = (now_ms() - shell->filter_start) / (double)FILTER_FADE_MS;
+	if (t >= 1) {
+		memcpy(shell->filter_cur_m, to->m, sizeof to->m);
+		memcpy(shell->filter_cur_s, to->s, sizeof to->s);
+		filter_apply(shell, to->m, to->s);
+		if (shell->scanout_set != NULL) shell->scanout_set(shell->scene, shell->filter == 0);
+		return 0;
+	}
+	double e = t * t * (3 - 2 * t);
+	for (int i = 0; i < 9; i++) shell->filter_cur_m[i] = shell->filter_from_m[i] + (to->m[i] - shell->filter_from_m[i]) * e;
+	for (int i = 0; i < 3; i++) shell->filter_cur_s[i] = shell->filter_from_s[i] + (to->s[i] - shell->filter_from_s[i]) * e;
+	filter_apply(shell, shell->filter_cur_m, shell->filter_cur_s);
+	wl_event_source_timer_update(shell->filter_timer, 16);
+	return 0;
+}
+
+// go to filter index i: fade there from where the screens are now (or at once)
+static void filter_go(struct shell *shell, int i, bool fade) {
+	shell->filter = i;
+	if (shell->filter_timer == NULL) {
+		shell->filter_timer = wl_event_loop_add_timer(wl_display_get_event_loop(shell->display), filter_tick, shell);
+	}
+	memcpy(shell->filter_from_m, shell->filter_cur_m, sizeof shell->filter_cur_m);
+	memcpy(shell->filter_from_s, shell->filter_cur_s, sizeof shell->filter_cur_s);
+	shell->filter_start = fade ? now_ms() : now_ms() - FILTER_FADE_MS;
+	if (i != 0 && shell->scanout_set != NULL) shell->scanout_set(shell->scene, false);
+	wl_event_source_timer_update(shell->filter_timer, 1);
+}
+
+static void filter_path(char *path, size_t n) {
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	path[0] = 0;
+	if (xdg && xdg[0]) snprintf(path, n, "%s/carbonian/filter", xdg);
+	else if (home) snprintf(path, n, "%s/.config/carbonian/filter", home);
+}
+
+static void filter_save(struct shell *shell) {
+	char path[512], dir[512];
+	filter_path(path, sizeof path);
+	if (!path[0]) return;
+	snprintf(dir, sizeof dir, "%s", path);
+	char *slash = strrchr(dir, '/');
+	if (slash) { *slash = 0; mkdir(dir, 0755); }
+	FILE *f = fopen(path, "w");
+	if (f == NULL) return;
+	fprintf(f, "%s\n", FILTERS[shell->filter].name);
+	fclose(f);
+}
+
+// once the renderer exists: find the patch, then the saved choice, at once
+static void filter_init(struct shell *shell) {
+	for (int i = 0; i < 9; i++) shell->filter_cur_m[i] = (i % 4 == 0);   // identity
+	void *self = dlopen(NULL, RTLD_NOW);
+	if (self != NULL && wlr_renderer_is_gles2(shell->renderer)) {
+		*(void **)&shell->filter_set = dlsym(self, "wlr_gles2_renderer_set_color_filter");
+		*(void **)&shell->scanout_set = dlsym(self, "wlr_scene_set_direct_scanout");
+	}
+	if (shell->filter_set == NULL || shell->greeter_mode) return;
+	char path[512], word[32] = "";
+	filter_path(path, sizeof path);
+	FILE *f = path[0] ? fopen(path, "r") : NULL;
+	if (f == NULL) return;
+	if (fscanf(f, "%31s", word) != 1) word[0] = 0;
+	fclose(f);
+	for (int i = 1; i < NFILTERS; i++) {
+		if (strcmp(word, FILTERS[i].name) == 0) filter_go(shell, i, false);
+	}
 }
 
 // ---- an app holding the keyboard shortcuts: only while it has the keyboard; Super+Escape gives them
@@ -6335,6 +6448,20 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 			shell->night_from / 60, shell->night_from % 60, shell->night_to / 60, shell->night_to % 60);
 		return out;
 	}
+	if (strcmp(verb, "filter") == 0) {   // filter [off|grayscale|eink|sepia|invert|next|toggle]
+		if (arg != NULL) {
+			if (shell->filter_set == NULL) return "error: this renderer has no colour filter (Carbonian's wlroots patch, GLES2)";
+			int want = -1;
+			if (strcmp(arg, "next") == 0) want = (shell->filter + 1) % NFILTERS;
+			else if (strcmp(arg, "toggle") == 0) want = shell->filter ? 0 : 1;
+			else for (int i = 0; i < NFILTERS; i++) if (strcmp(arg, FILTERS[i].name) == 0) want = i;
+			if (want < 0) return "error: off, grayscale, eink, sepia, invert, next or toggle";
+			filter_go(shell, want, true);
+			filter_save(shell);
+		}
+		snprintf(out, n, "%s %s", shell->filter_set != NULL ? "ok" : "unavailable", FILTERS[shell->filter].name);
+		return out;
+	}
 	if (strcmp(verb, "power") == 0) {   // the screens off and on again (idle), the layout kept
 		if (arg == NULL) return shell->powered_off ? "ok off" : "ok on";
 		bool off = strcmp(arg, "off") == 0;
@@ -6653,6 +6780,7 @@ int main(int argc, char *argv[]) {
 
 	shell.scene = wlr_scene_create();
 	shell.scene_layout = wlr_scene_attach_output_layout(shell.scene, shell.output_layout);
+	filter_init(&shell);
 	palette_load();   // before anything is drawn: the login screen too
 	float bg[4];
 	palette_rgba(PAL_BG, bg);

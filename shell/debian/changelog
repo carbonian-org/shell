@@ -1,3 +1,13 @@
+carbonian-shell (0.24.19) unstable; urgency=medium
+
+  * Colour filters over everything the screens show: grayscale, eink (grey on paper, blacks lifted),
+    sepia and invert, faded in over a third of a second. `carbonian-ctl filter [NAME|next|toggle]`,
+    kept in ~/.config/carbonian/filter. They need Carbonian's wlroots patch (colour filter in the
+    GLES2 renderer, packaging/patches/wlroots-0.20); on a stock wlroots the filter says
+    "unavailable" and everything else is as before. Direct scanout is off while a filter is on.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 08:34:34 -0300
+
 carbonian-shell (0.24.18) unstable; urgency=medium
 
   * The launcher (Super+Space) shows a Nerd Font glyph before every name: apps by their icon name
