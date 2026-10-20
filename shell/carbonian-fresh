@@ -1,0 +1,31 @@
+#!/bin/sh
+# A clean machine, and back to the same Claude Code session: the next login (the autologin) opens
+# a tmux window running `claude --resume ID`, once. By default it ends the tmux server (every pane
+# and what runs in it) and the graphical session, so the login screen comes up and the autologin
+# enters again; -r reboots instead.
+#   carbonian-fresh [-r|-n] [SESSION-ID]    -r: reboot; -n: only arm it, end nothing
+# Without an ID it uses the newest session of the current directory. Settings (one `key value`
+# per line, defaults as comments) in ~/.config/carbonian/resume:
+#   command  claude --resume   what runs; the ID is appended
+n=; r=
+case "$1" in -n) n=1; shift ;; -r) r=1; shift ;; esac
+dir=$PWD
+id=$1
+if [ -z "$id" ]; then
+  proj="$HOME/.claude/projects/$(printf %s "$dir" | tr '/.' '--')"
+  f=$(ls -t "$proj"/*.jsonl 2>/dev/null | head -1)
+  [ -n "$f" ] && id=$(basename "$f" .jsonl)
+fi
+[ -n "$id" ] || { echo "carbonian-fresh: no session id (pass one)" >&2; exit 1; }
+d="${XDG_STATE_HOME:-$HOME/.local/state}/carbonian"
+mkdir -p "$d"
+printf '%s\n%s\n' "$id" "$dir" > "$d/resume-once"
+echo "armed: claude --resume $id (in $dir) at the next login"
+[ -n "$n" ] && exit 0
+[ -n "$r" ] && exec systemctl reboot
+uid=$(id -u)
+sid=$(loginctl list-sessions --no-legend | awk -v u="$uid" '$2 == u && $4 == "seat0" && $6 == "user" { print $1; exit }')
+# detached: this shell is a child of what is being ended
+setsid -f sh -c "tmux kill-server 2>/dev/null; sleep 1; [ -n '$sid' ] && loginctl terminate-session $sid
+  [ -f /etc/carbonian/autologin-test ] && sudo -n systemctl restart --no-block carbonian-autologin-test.service" >/dev/null 2>&1
+echo "ending the session; the login screen and the autologin follow"
