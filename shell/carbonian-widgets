@@ -51,6 +51,7 @@ ensure() {
 			tmux set -t widgets status off \; set -t widgets destroy-unattached off \
 				\; set -w -t widgets: remain-on-exit on \; set -w -t widgets: allow-set-title off \
 				\; set -w -t widgets: pane-border-status top \
+				\; set -w -t widgets: window-style 'fg=white,bg=black' \
 				\; set -w -t widgets: pane-border-format ' #[bold]#{pane_title} ' \
 				\; set -w -t widgets: clock-mode-colour magenta \; set -w -t widgets: clock-mode-style 24 \
 				\; set-hook -t widgets pane-died 'run-shell -b "carbonian-respawn #{pane_id}"'

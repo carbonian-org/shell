@@ -32,6 +32,7 @@ ensure() {
 			tmux set -t drawer status off \; set -t drawer destroy-unattached off \
 				\; set -w -t drawer: remain-on-exit on \; set -w -t drawer: allow-set-title off \
 				\; set -w -t drawer: pane-border-status top \
+				\; set -w -t drawer: window-style 'fg=white,bg=black' \
 				\; set -w -t drawer: pane-border-format ' #[bold]#{pane_title} ' \
 				\; set-hook -t drawer pane-died 'run-shell -b "carbonian-respawn #{pane_id}"'
 			pane=$(tmux display -p -t drawer: '#{pane_id}')
