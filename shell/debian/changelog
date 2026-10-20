@@ -1,3 +1,16 @@
+carbonian-shell (0.24.23) unstable; urgency=medium
+
+  * Three crashes found by a stress test (tools/carbonian-stress in the control repository):
+    - SIGPIPE ended the session when the other end of a pipe or socket was closed (the tmux control client
+      most of all): the compositor now ignores it, and the processes it starts get the default back.
+    - A panel opened before its terminal had mapped (or after it left) gave the keyboard to a toplevel that
+      is not in the windows' list: a NULL dereference in wl_list_remove. focus_toplevel ignores a toplevel that is
+      not mapped, and the list link is always a valid list element.
+    - The hot spot and the monitor panels were missing from the list of panels cleared when a toplevel is
+      destroyed (and from the one closed when the screens change): a use-after-free the next time the panel opened.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 15:21:31 -0300
+
 carbonian-shell (0.24.22) unstable; urgency=medium
 
   * The frame's floating buttons always include maximize and close, also on the minimal frame (an app that

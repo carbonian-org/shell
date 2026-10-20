@@ -1388,6 +1388,11 @@ static void focus_toplevel(struct toplevel *toplevel) {
 	if (prev == surface) {
 		return;
 	}
+	// Not mapped (a panel's terminal that is still starting, or has left): it is not in the list of windows
+	// and has nothing to give the keyboard to. A panel opened this way slides in once it maps.
+	if (!surface->mapped) {
+		return;
+	}
 	if (prev) {
 		struct wlr_xdg_toplevel *prev_toplevel = wlr_xdg_toplevel_try_from_wlr_surface(prev);
 		if (prev_toplevel != NULL) {
@@ -4290,8 +4295,8 @@ static void screen_changed(struct shell *shell) {
 	}
 	screens_terms(shell);
 	// the panels open again where the screen now is
-	struct sheet *sheets[] = {&shell->drawer, &shell->widgets, &shell->quick, &shell->launcher};
-	for (int i = 0; i < 4; i++) if (sheets[i]->open) sheet_set(sheets[i], false);
+	struct sheet *sheets[] = {&shell->drawer, &shell->widgets, &shell->quick, &shell->launcher, &shell->hotspot, &shell->monitor};
+	for (int i = 0; i < 6; i++) if (sheets[i]->open) sheet_set(sheets[i], false);
 	if (shell->dock != NULL) dock_refresh(shell->dock);
 }
 
@@ -5654,6 +5659,7 @@ static void toplevel_unmap(struct wl_listener *listener, void *data) {
 	struct toplevel *toplevel = wl_container_of(listener, toplevel, unmap);
 	ftl_destroy(toplevel);
 	wl_list_remove(&toplevel->link);
+	wl_list_init(&toplevel->link);   // a later wl_list_remove (a second unmap, a focus) is then harmless
 	if (toplevel->sheet) sheet_gone(toplevel);
 	// give the keyboard to the next one down that shows (not an app behind its console)
 	struct toplevel *next;
@@ -5901,9 +5907,10 @@ static void toplevel_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&toplevel->set_title.link);
 	wl_list_remove(&toplevel->set_app_id.link);
 	if (toplevel->fade) wl_event_source_remove(toplevel->fade);
+	// every panel, the hot spot and the monitor too: one left pointing at a freed toplevel is read at the next open
 	struct sheet *sheets[] = {&toplevel->shell->drawer, &toplevel->shell->widgets, &toplevel->shell->quick,
-		&toplevel->shell->launcher};
-	for (int i = 0; i < 4; i++) {
+		&toplevel->shell->launcher, &toplevel->shell->hotspot, &toplevel->shell->monitor};
+	for (int i = 0; i < 6; i++) {
 		if (sheets[i]->top == toplevel) sheets[i]->top = NULL;   // gone before it mapped
 		if (sheets[i]->back == toplevel) sheets[i]->back = NULL;
 	}
@@ -5926,6 +5933,7 @@ static void handle_new_toplevel(struct wl_listener *listener, void *data) {
 
 	struct toplevel *toplevel = calloc(1, sizeof(*toplevel));
 	toplevel->shell = shell;
+	wl_list_init(&toplevel->link);   // in the windows' list only while mapped; never a zeroed link
 	toplevel->xdg_toplevel = xdg_toplevel;
 	toplevel->frame_tree = wlr_scene_tree_create(shell->live);
 	toplevel->frame_tree->node.data = toplevel;
@@ -6105,6 +6113,7 @@ static pid_t spawn(const char *cmd) {
 		sigset_t none;
 		sigemptyset(&none);
 		sigprocmask(SIG_SETMASK, &none, NULL);
+		signal(SIGPIPE, SIG_DFL);   // the compositor ignores it (main); a child does not
 		setsid();
 		execl("/bin/sh", "/bin/sh", "-c", cmd, (char *)NULL);
 		_exit(127);
@@ -6947,6 +6956,9 @@ static void unlisten(struct wl_listener *l) {
 }
 
 int main(int argc, char *argv[]) {
+	// A write to a socket or pipe the other side closed (the tmux control client, a control-socket client
+	// that gave up) must fail with EPIPE, not kill the compositor: SIGPIPE's default action ends the session.
+	signal(SIGPIPE, SIG_IGN);
 	{
 		struct timespec ts;
 		clock_gettime(CLOCK_MONOTONIC, &ts);

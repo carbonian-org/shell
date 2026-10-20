@@ -218,6 +218,7 @@ static bool connect_tmux(struct dock *d, bool force) {
 		sigset_t none;
 		sigemptyset(&none);
 		sigprocmask(SIG_SETMASK, &none, NULL);
+		signal(SIGPIPE, SIG_DFL);   // the compositor ignores it (main); a child does not
 		int null = open("/dev/null", O_WRONLY);
 		dup2(sv[1], 0);
 		dup2(sv[1], 1);
@@ -440,6 +441,7 @@ void dock_command(struct dock *d, const char *arg, ...) {
 		sigset_t none;
 		sigemptyset(&none);
 		sigprocmask(SIG_SETMASK, &none, NULL);
+		signal(SIGPIPE, SIG_DFL);   // the compositor ignores it (main); a child does not
 		int null = open("/dev/null", O_RDWR);
 		if (null >= 0) {
 			dup2(null, 0);
@@ -465,6 +467,7 @@ bool dock_ensure_session(struct dock *d, const char *name) {
 		sigset_t none;
 		sigemptyset(&none);
 		sigprocmask(SIG_SETMASK, &none, NULL);
+		signal(SIGPIPE, SIG_DFL);   // the compositor ignores it (main); a child does not
 		int null = open("/dev/null", O_RDWR);
 		if (null >= 0) {
 			dup2(null, 0);
