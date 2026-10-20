@@ -6,6 +6,7 @@
 #   carbonian-monitor [toggle]   open or close it (asks carbonian-shell: carbonian-ctl monitor)
 #   carbonian-monitor ensure     build the session if it is not running
 #   carbonian-monitor terminal   ensure, then the terminal on it (what carbonian-shell starts)
+# The program only runs while the panel shows it: tmux stops it when the pane loses the focus.
 # The program is carbonian-sysmon's (carbonian-theme): btop, or htop on a small machine, with a
 # configuration of its own in ~/.config/carbonian/monitor. Without carbonian-sysmon, btop: it reads
 # ~/.config/carbonian/monitor/btop/btop.conf, made from /etc/carbonian/monitor/btop.conf the first
@@ -29,7 +30,12 @@ ensure() {
 	tmux set -t monitor status off \; set -t monitor destroy-unattached off \
 		\; set -w -t monitor: remain-on-exit on \; set -w -t monitor: allow-set-title off \
 		\; set -w -t monitor: window-style 'fg=white,bg=black' \
-		\; set-hook -t monitor pane-died 'run-shell -b "carbonian-respawn #{pane_id}"'
+		\; set-hook -t monitor pane-died 'run-shell -b "carbonian-respawn #{pane_id}"' \
+		\; set-hook -t monitor pane-focus-out 'run-shell -b "kill -STOP #{pane_pid}"' \
+		\; set-hook -t monitor pane-focus-in 'run-shell -b "kill -CONT #{pane_pid}"'
+	# out of sight it is stopped (SIGSTOP, from the pane's focus: focus-events is on in tmux.conf),
+	# and it goes on when the panel shows it again; it starts hidden, so stopped
+	tmux run-shell -b -t monitor: 'kill -STOP #{pane_pid}'
 }
 # ask carbonian-shell through its control socket (carbonian-ctl)
 ask_shell() {
