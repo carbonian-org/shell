@@ -1,3 +1,18 @@
+carbonian-shell (0.24.5) unstable; urgency=medium
+
+  * Restarting the shell no longer ends the terminal sessions: carbonian-session moves the tmux
+    server out of the login's scope into the user's manager (it needs linger; a real log off is
+    carbonian-logout, in carbonian-theme).
+  * A slow three-finger pull with a hand's tremor no longer flickers: the swipe's axis is taken
+    when one way wins by 1.5x, the direction of a dragged space is fixed after 16 px (and turns after
+    40 px the other way), and the picture follows the fingers by an exponential low-pass.
+  * The widgets cover the whole screen, the status line too (as on the Mac), so there are no
+    strips of different sizes above and below them.
+  * The panes of the widgets and the drawer keep the panel's background: tmux dimmed the inactive
+    ones with the palette's idle tone.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 00:30:00 -0300
+
 carbonian-shell (0.24.4) unstable; urgency=medium
 
   * No slide while the session's terminal fades in: the prompt blinked (whole, dark, whole).
