@@ -1,0 +1,51 @@
+#!/bin/sh
+# The Carbonian hot spot: tmux session "hotspot", one pane running the program in hotspot.conf;
+# carbonian-shell shows a terminal on it as a panel of 80% of the screen, over a shadow, when Super
+# is held alone for a moment (a click outside closes it).
+#   carbonian-hotspot [toggle]   open or close it (asks carbonian-shell: carbonian-ctl hotspot)
+#   carbonian-hotspot ensure     build the session from hotspot.conf if it is not running
+#   carbonian-hotspot terminal   ensure, then the terminal on it (what carbonian-shell starts)
+# hotspot.conf: ~/.config/carbonian/hotspot.conf, else /etc/carbonian/hotspot.conf; its first line that
+# is not a comment is the program (a terminal app). Without one, a shell. If the program exits it
+# starts again. ~/.config/carbonian/hotspot-hold: how many seconds Super is held (1 to 10).
+set -u
+# programs of the rice live in /usr/games (cbonsai) and /usr/local/bin
+for d in /usr/local/bin /usr/games; do case ":$PATH:" in *:$d:*) ;; *) PATH=$PATH:$d ;; esac; done
+export PATH
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/hotspot.conf
+[ -r "$conf" ] || conf=/etc/carbonian/hotspot.conf
+
+program() {
+	if [ -r "$conf" ]; then
+		grep -vE '^[[:space:]]*(#|$)' "$conf" | head -n1
+	fi
+}
+
+ensure() {
+	tmux has-session -t hotspot 2>/dev/null && return 0
+	cmd=$(program)
+	[ -n "$cmd" ] || cmd=${SHELL:-/bin/sh}
+	prog=${cmd%% *}
+	# a program that is not installed says so in the panel instead of failing it
+	# the pane runs in tmux's environment, not this script's: it gets this PATH
+	run="PATH='$PATH'; export PATH; command -v $prog >/dev/null 2>&1 && exec $cmd; printf '%s is not installed.\n' $prog; exec sleep infinity"
+	tmux new-session -d -s hotspot -n hotspot -x 120 -y 36 "$run"
+	tmux set -t hotspot status off \; set -t hotspot destroy-unattached off \
+		\; set -w -t hotspot: remain-on-exit on \; set -w -t hotspot: allow-set-title off \
+		\; set -w -t hotspot: window-style 'fg=white,bg=black' \
+		\; set-hook -t hotspot pane-died 'run-shell -b "carbonian-respawn #{pane_id}"'
+}
+# ask carbonian-shell through its control socket (carbonian-ctl)
+ask_shell() {
+	carbonian-ctl "$1" >/dev/null 2>&1
+}
+case "${1:-toggle}" in
+	toggle) ask_shell hotspot ;;
+	ensure) ensure ;;
+	terminal)
+		ensure
+		cfg=
+		[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ] || cfg="-c /usr/share/carbonian/foot/foot.ini"
+		exec foot $cfg --app-id carbonian-hotspot tmux attach-session -t hotspot ;;
+	*) echo "usage: carbonian-hotspot [toggle|ensure|terminal]" >&2; exit 2 ;;
+esac

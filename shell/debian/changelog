@@ -1,3 +1,13 @@
+carbonian-shell (0.24.6) unstable; urgency=medium
+
+  * The hot spot: a panel of 80% of the screen over a shadow, with a thicker edge, over a dimmed
+    screen. It opens when the pointer rests in the lower left corner of a screen for a moment, and
+    again closes it (a click outside does too); the corner glows faintly as the pointer nears.
+    It is a tmux session of its own (carbonian-hotspot), its program in hotspot.conf; carbonian-ctl
+    hotspot opens or closes it.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 01:00:00 -0300
+
 carbonian-shell (0.24.5) unstable; urgency=medium
 
   * Restarting the shell no longer ends the terminal sessions: carbonian-session moves the tmux

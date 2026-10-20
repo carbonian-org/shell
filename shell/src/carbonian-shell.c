@@ -140,6 +140,9 @@ struct sheet {
 	struct toplevel *back;             // who had the keyboard before it opened
 	struct wlr_scene_rect *edges[4];   // its lilac edge (one rect, or four for a card)
 	int nedges;
+	int bw;                            // the edge's thickness (2 px; 4 for the hot spot)
+	struct wlr_scene_rect *dim;        // the hot spot: the screen under it, dimmed (a sibling, under it)
+	struct wlr_scene_rect *shadow[3];  // the hot spot's shadow: three layers, each wider and fainter
 };
 
 struct shell {
@@ -321,6 +324,10 @@ struct shell {
 	struct sheet widgets;              // from the top: the widgets (carbonian-widgets)
 	struct sheet quick;                // the quick settings card (carbonian-quick)
 	struct sheet launcher;             // the launcher card, in the middle (carbonian-launch)
+	struct sheet hotspot;              // the hot spot: 80% of the screen over a shadow, from the lower left corner (carbonian-hotspot)
+	struct wl_event_source *hotcorner_timer;   // the pointer rested in the screen's lower left corner this long
+	bool hotcorner_in;               // it is in the corner now (it opens the hot spot once per visit)
+	struct canvas *corner_glow;      // the faint glow in that corner, brighter as the pointer nears it
 	struct overview *overview;         // every space at once (three fingers up, Super+Up)
 	struct wlr_buffer *widgets_picture;   // the widgets as they last closed, small (for it)
 	// the overview live: the spaces not on screen drawn from their panes' text, once a second
@@ -1069,7 +1076,7 @@ static void screen_tmux(struct shell *shell, struct output *o, const char *what)
 // closes) nor in the overview or on the login screen.
 static void pointer_crossed(struct shell *shell) {
 	if (shell->greeter_mode || shell->greeter != NULL || overview_up(shell)) return;
-	if (shell->drawer.open || shell->widgets.open || shell->quick.open || shell->launcher.open) return;
+	if (shell->drawer.open || shell->widgets.open || shell->quick.open || shell->launcher.open || shell->hotspot.open) return;
 	struct output *o = shell->pointer_screen;
 	struct toplevel *top, *pick = NULL;
 	wl_list_for_each(top, &shell->toplevels, link) {   // the list is in focus order: the first is on top
@@ -2562,7 +2569,7 @@ static bool handles_follow(struct shell *shell) {
 	struct wlr_scene_node *hit;
 	struct toplevel *term = terminal_toplevel(shell);
 	const struct dock_state *st = dock_get(shell->dock);
-	bool on = term != NULL && shell->greeter == NULL && !shell->drawer.open && !shell->widgets.open && !shell->quick.open && !shell->launcher.open &&
+	bool on = term != NULL && shell->greeter == NULL && !shell->drawer.open && !shell->widgets.open && !shell->quick.open && !shell->launcher.open && !shell->hotspot.open &&
 		!shell->slide_start &&
 		!shell->slide_pending && toplevel_at(shell, shell->cursor->x, shell->cursor->y, &hit) == term;
 	int gx = 0, gy = 0;
@@ -2611,7 +2618,91 @@ static bool frames_follow(struct shell *shell) {
 
 static void pointer_crossed(struct shell *shell);
 
+// ---- the hot spot's hot corner: the pointer rests in a screen's lower left corner ----
+//
+// A panel of 80% of the screen over a shadow (carbonian-hotspot: a tmux session of its own, its
+// program in hotspot.conf). The pointer pushed into the lower left corner of a screen and held
+// there a moment opens it, and does again to close it; a click outside closes it too. It acts
+// once per visit: the pointer has to leave the corner before it can ask again.
+#define HOTCORNER_PX 3       // the corner: this many px from the left and the bottom edges
+#define HOTCORNER_MS 280     // the pointer rests there this long
+
+#define CORNER_GLOW_R 55    // the glow's radius (px)
+#define CORNER_GLOW_NEAR 85 // it starts to show when the pointer is this near the corner (px)
+
+static void corner_glow_drop(struct shell *shell) {   // (the palette changed: drawn again at the next use)
+	if (shell->corner_glow != NULL) canvas_destroy(shell->corner_glow);
+	shell->corner_glow = NULL;
+}
+
+static struct canvas *corner_glow_get(struct shell *shell) {
+	if (shell->corner_glow != NULL) return shell->corner_glow;
+	struct canvas *c = canvas_create(shell->above, CORNER_GLOW_R, CORNER_GLOW_R);
+	if (c == NULL) return NULL;
+	float acc[4];
+	palette_rgba(PAL_ACCENT, acc);
+	canvas_clear(c);
+	for (int y = 0; y < CORNER_GLOW_R; y++) {
+		for (int x = 0; x < CORNER_GLOW_R; x++) {
+			// distance from the screen's corner (the canvas' lower left), 0..1 over the radius
+			double d = hypot(x + 0.5, (CORNER_GLOW_R - y) - 0.5) / CORNER_GLOW_R;
+			if (d >= 1) continue;
+			double a = 0.6 * (1 - d) * (1 - d);   // soft: quadratic falloff
+			uint32_t A = (uint32_t)(a * 255), R = (uint32_t)(acc[0] * a * 255), G = (uint32_t)(acc[1] * a * 255),
+				B = (uint32_t)(acc[2] * a * 255);
+			c->data[y * (c->stride / 4) + x] = (A << 24) | (R << 16) | (G << 8) | B;   // premultiplied
+		}
+	}
+	canvas_commit(c);
+	canvas_set_opacity(c, 0);
+	shell->corner_glow = c;
+	return c;
+}
+
+// the glow follows the pointer's distance to the lower left corner of the screen it is on
+static void corner_glow_update(struct shell *shell, struct wlr_output *wo, struct wlr_box b) {
+	double d = hypot(shell->cursor->x - b.x, b.y + b.height - shell->cursor->y);
+	float o = d >= CORNER_GLOW_NEAR || wo == NULL ? 0 : (float)(1 - d / CORNER_GLOW_NEAR);
+	if (shell->hotcorner_in) o = 1;
+	if (o <= 0 && shell->corner_glow == NULL) return;
+	struct canvas *c = corner_glow_get(shell);
+	if (c == NULL) return;
+	canvas_set_position(c, b.x, b.y + b.height - CORNER_GLOW_R);
+	canvas_set_opacity(c, o * o);   // gentle at first, quicker near the corner
+	if (o > 0) wlr_scene_node_raise_to_top(&c->node->node);
+}
+
+static int hotcorner_fire(void *data) {
+	struct shell *shell = data;
+	if (!shell->hotcorner_in) return 0;
+	if (shell->greeter != NULL || shell->dock == NULL || shell->locked) return 0;
+	sheet_set(&shell->hotspot, !shell->hotspot.open);
+	return 0;
+}
+
+static void hotcorner_check(struct shell *shell) {
+	bool in = false;
+	struct wlr_output *wo = NULL;
+	struct wlr_box b = {0};
+	if (shell->greeter == NULL && !shell->greeter_mode && shell->dock != NULL && !shell->locked) {
+		wo = wlr_output_layout_output_at(shell->output_layout, shell->cursor->x, shell->cursor->y);
+		if (wo != NULL) {
+			wlr_output_layout_get_box(shell->output_layout, wo, &b);
+			in = shell->cursor->x < b.x + HOTCORNER_PX && shell->cursor->y >= b.y + b.height - HOTCORNER_PX;
+		}
+	}
+	if (in != shell->hotcorner_in) {
+		shell->hotcorner_in = in;
+		if (shell->hotcorner_timer == NULL) {
+			shell->hotcorner_timer = wl_event_loop_add_timer(wl_display_get_event_loop(shell->display), hotcorner_fire, shell);
+		}
+		wl_event_source_timer_update(shell->hotcorner_timer, in ? HOTCORNER_MS : 0);
+	}
+	corner_glow_update(shell, wo, b);
+}
+
 static void process_cursor_motion(struct shell *shell, uint32_t time) {
+	hotcorner_check(shell);
 	if (shell->shot_selecting) {
 		if (shell->shot_tree != NULL) shot_place(shell);
 		return;
@@ -2772,7 +2863,8 @@ static void cursor_button(struct wl_listener *listener, void *data) {
 		struct wlr_scene_node *hit;
 		struct toplevel *toplevel = toplevel_at(shell, shell->cursor->x, shell->cursor->y, &hit);
 		struct sheet *open = shell->drawer.open ? &shell->drawer : shell->widgets.open ? &shell->widgets :
-			shell->quick.open ? &shell->quick : shell->launcher.open ? &shell->launcher : NULL;
+			shell->quick.open ? &shell->quick : shell->launcher.open ? &shell->launcher :
+			shell->hotspot.open ? &shell->hotspot : NULL;
 		if (open != NULL && (toplevel == NULL || toplevel->sheet != open)) {   // a click outside closes it
 			sheet_set(open, false);
 			return;
@@ -2981,6 +3073,7 @@ static void overview_open(struct shell *shell) {
 	if (shell->widgets.open) sheet_set(&shell->widgets, false);
 	if (shell->quick.open) sheet_set(&shell->quick, false);
 	if (shell->launcher.open) sheet_set(&shell->launcher, false);
+	if (shell->hotspot.open) sheet_set(&shell->hotspot, false);
 	const struct dock_state *st = dock_get(shell->dock);
 	int spaces[DOCK_MAX_PANES], n = 0, active = -1;
 	for (int i = 0; i < st->npanes; i++) {
@@ -3095,7 +3188,7 @@ static int space_neighbour(struct shell *shell, int dir) {
 
 static bool shell_gestures_ready(struct shell *shell) {
 	return shell->greeter == NULL && shell->dock != NULL && !shell->drawer.open && !shell->quick.open &&
-		!shell->launcher.open &&
+		!shell->launcher.open && !shell->hotspot.open &&
 		!shell->slide_pending && !shell->slide_start && terminal_toplevel(shell) != NULL;
 }
 
@@ -5575,6 +5668,13 @@ static struct wlr_box sheet_box(struct sheet *sheet) {
 		if (st != NULL && st->status_top) b.y = y + ch + ch / 2;
 		return b;
 	}
+	if (sheet->edge == 'h') {   // the hot spot: 80% of the screen, in the middle
+		b.width = screen.width * 80 / 100;
+		b.height = screen.height * 80 / 100;
+		b.x = screen.x + (screen.width - b.width) / 2;
+		b.y = screen.y + (screen.height - b.height) / 2;
+		return b;
+	}
 	if (sheet->edge == 'r') {
 		b.width = screen.width * drawer_width_percent() / 100;
 		b.x = screen.x + screen.width - b.width;
@@ -5601,13 +5701,36 @@ static void sheet_edges_alpha(struct sheet *sheet, float o) {
 	palette_rgba(PAL_ACCENT, c);
 	for (int i = 0; i < 4; i++) c[i] *= o;   // premultiplied
 	for (int i = 0; i < sheet->nedges; i++) wlr_scene_rect_set_color(sheet->edges[i], c);
+	if (sheet->edge != 'h') return;
+	// the hot spot also dims what is under it and casts a shadow, both fading in with it
+	static const float shadow_a[3] = {0.18f, 0.10f, 0.05f};
+	float d[4] = {0, 0, 0, 0.38f * o};
+	if (sheet->dim != NULL) wlr_scene_rect_set_color(sheet->dim, d);
+	for (int i = 0; i < 3; i++) {
+		float sh[4] = {0, 0, 0, shadow_a[i] * o};
+		if (sheet->shadow[i] != NULL) wlr_scene_rect_set_color(sheet->shadow[i], sh);
+	}
+}
+
+// the hot spot's dimmed screen: one rect over the whole screen in use, just under the panel
+static void sheet_dim_fit(struct sheet *sheet) {
+	if (sheet->edge != 'h') return;
+	struct wlr_box sc = output_box(sheet->shell, sheet->shell->panel_screen);
+	if (sheet->dim == NULL) {
+		float none[4] = {0, 0, 0, 0};
+		sheet->dim = wlr_scene_rect_create(sheet->shell->above, sc.width, sc.height, none);
+		if (sheet->dim == NULL) return;
+		if (!sheet->open) wlr_scene_node_set_enabled(&sheet->dim->node, false);
+	}
+	wlr_scene_rect_set_size(sheet->dim, sc.width, sc.height);
+	wlr_scene_node_set_position(&sheet->dim->node, sc.x, sc.y);
 }
 
 static void sheet_place(struct sheet *sheet, float out) {   // out: 0 open, 1 off screen
 	if (sheet->top == NULL) return;
 	struct wlr_box b = sheet_box(sheet);
 	int x = b.x, y = b.y;
-	if (sheet->edge == 'q' || sheet->edge == 'c' || anim_reduced) {   // it rises a little as it fades in
+	if (sheet->edge == 'q' || sheet->edge == 'c' || sheet->edge == 'h' || anim_reduced) {   // it rises a little as it fades in
 		float o = 1 - out;
 		wlr_scene_node_for_each_buffer(&sheet->top->frame_tree->node, set_buffer_opacity, &o);
 		sheet_edges_alpha(sheet, o);
@@ -5641,6 +5764,7 @@ static int sheet_tick(void *data) {
 		sheet->start = 0;
 		if (!sheet->open) {
 			wlr_scene_node_set_enabled(&sheet->top->frame_tree->node, false);
+			if (sheet->dim != NULL) wlr_scene_node_set_enabled(&sheet->dim->node, false);
 			process_cursor_motion(sheet->shell, (uint32_t)now_ms());   // over what it uncovered
 		}
 	}
@@ -5658,7 +5782,7 @@ static bool toplevel_alive(struct shell *shell, struct toplevel *want) {
 // the sheets, all of them (one shows at a time)
 static struct sheet *sheet_n(struct shell *shell, int i) {
 	return i == 0 ? &shell->drawer : i == 1 ? &shell->widgets : i == 2 ? &shell->quick :
-		i == 3 ? &shell->launcher : NULL;
+		i == 3 ? &shell->launcher : i == 4 ? &shell->hotspot : NULL;
 }
 
 static void sheets_close_others(struct sheet *sheet) {
@@ -5708,6 +5832,10 @@ static void sheet_set(struct sheet *sheet, bool open) {
 			return;
 		}
 		wlr_scene_node_set_enabled(&sheet->top->frame_tree->node, true);
+		if (sheet->dim != NULL) {   // the hot spot's dimmed screen, just under it
+			wlr_scene_node_set_enabled(&sheet->dim->node, true);
+			wlr_scene_node_raise_to_top(&sheet->dim->node);
+		}
 		wlr_scene_node_raise_to_top(&sheet->top->frame_tree->node);
 		focus_toplevel(sheet->top);
 	} else if (sheet->top != NULL) {
@@ -5740,6 +5868,7 @@ static struct sheet *sheet_of_pid(struct shell *shell, pid_t pid) {
 	if (shell->widgets.pid != 0 && pid == shell->widgets.pid) return &shell->widgets;
 	if (shell->quick.pid != 0 && pid == shell->quick.pid) return &shell->quick;
 	if (shell->launcher.pid != 0 && pid == shell->launcher.pid) return &shell->launcher;
+	if (shell->hotspot.pid != 0 && pid == shell->hotspot.pid) return &shell->hotspot;
 	return NULL;
 }
 
@@ -5750,12 +5879,24 @@ static void sheet_resize(struct sheet *sheet) {
 	struct wlr_box b = sheet_box(sheet);
 	wlr_xdg_toplevel_set_size(sheet->top->xdg_toplevel, b.width, b.height);
 	if (sheet->nedges == 4) {
-		wlr_scene_rect_set_size(sheet->edges[0], b.width + 4, 2);
-		wlr_scene_rect_set_size(sheet->edges[1], b.width + 4, 2);
-		wlr_scene_rect_set_size(sheet->edges[2], 2, b.height);
-		wlr_scene_rect_set_size(sheet->edges[3], 2, b.height);
-		wlr_scene_node_set_position(&sheet->edges[1]->node, -2, b.height);
+		int bw = sheet->bw > 0 ? sheet->bw : 2;
+		wlr_scene_rect_set_size(sheet->edges[0], b.width + 2 * bw, bw);
+		wlr_scene_rect_set_size(sheet->edges[1], b.width + 2 * bw, bw);
+		wlr_scene_rect_set_size(sheet->edges[2], bw, b.height);
+		wlr_scene_rect_set_size(sheet->edges[3], bw, b.height);
+		wlr_scene_node_set_position(&sheet->edges[0]->node, -bw, -bw);
+		wlr_scene_node_set_position(&sheet->edges[1]->node, -bw, b.height);
+		wlr_scene_node_set_position(&sheet->edges[2]->node, -bw, 0);
 		wlr_scene_node_set_position(&sheet->edges[3]->node, b.width, 0);
+		if (sheet->edge == 'h') {
+			static const int grow[3] = {8, 18, 30};
+			for (int i = 0; i < 3; i++) {
+				if (sheet->shadow[i] == NULL) continue;
+				wlr_scene_rect_set_size(sheet->shadow[i], b.width + 2 * (bw + grow[i]), b.height + 2 * (bw + grow[i]));
+				wlr_scene_node_set_position(&sheet->shadow[i]->node, -bw - grow[i], -bw - grow[i] + 8);
+			}
+			sheet_dim_fit(sheet);
+		}
 	}
 	sheet_place(sheet, sheet_out(sheet));
 }
@@ -5771,21 +5912,39 @@ static void sheet_configure(struct sheet *sheet, struct toplevel *toplevel) {
 	wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, b.width, b.height);
 	float lilac[4];
 	palette_rgba(PAL_ACCENT, lilac);
-	if (sheet->edge == 'q' || sheet->edge == 'c') {
+	if (sheet->edge == 'q' || sheet->edge == 'c' || sheet->edge == 'h') {
+		int bw = sheet->edge == 'h' ? 4 : 2;   // the hot spot's edge is thicker
+		sheet->bw = bw;
 		struct wlr_scene_rect *e[4] = {
-			wlr_scene_rect_create(toplevel->frame_tree, b.width + 4, 2, lilac),
-			wlr_scene_rect_create(toplevel->frame_tree, b.width + 4, 2, lilac),
-			wlr_scene_rect_create(toplevel->frame_tree, 2, b.height, lilac),
-			wlr_scene_rect_create(toplevel->frame_tree, 2, b.height, lilac),
+			wlr_scene_rect_create(toplevel->frame_tree, b.width + 2 * bw, bw, lilac),
+			wlr_scene_rect_create(toplevel->frame_tree, b.width + 2 * bw, bw, lilac),
+			wlr_scene_rect_create(toplevel->frame_tree, bw, b.height, lilac),
+			wlr_scene_rect_create(toplevel->frame_tree, bw, b.height, lilac),
 		};
 		for (int i = 0; i < 4; i++) sheet->edges[i] = e[i];
 		sheet->nedges = 4;
-		wlr_scene_node_set_position(&e[0]->node, -2, -2);
-		wlr_scene_node_set_position(&e[1]->node, -2, b.height);
-		wlr_scene_node_set_position(&e[2]->node, -2, 0);
+		wlr_scene_node_set_position(&e[0]->node, -bw, -bw);
+		wlr_scene_node_set_position(&e[1]->node, -bw, b.height);
+		wlr_scene_node_set_position(&e[2]->node, -bw, 0);
 		wlr_scene_node_set_position(&e[3]->node, b.width, 0);
+		if (sheet->edge == 'h') {
+			// the shadow: three black layers under the panel, each wider and fainter, a little lower
+			static const int grow[3] = {8, 18, 30};
+			float none[4] = {0, 0, 0, 0};
+			for (int i = 0; i < 3; i++) {
+				sheet->shadow[i] = wlr_scene_rect_create(toplevel->frame_tree, b.width + 2 * (bw + grow[i]),
+					b.height + 2 * (bw + grow[i]), none);
+				if (sheet->shadow[i] == NULL) continue;
+				wlr_scene_node_set_position(&sheet->shadow[i]->node, -bw - grow[i], -bw - grow[i] + 8);
+				wlr_scene_node_lower_to_bottom(&sheet->shadow[i]->node);
+			}
+			sheet_dim_fit(sheet);
+		}
 		sheet_place(sheet, 1);
-		if (!sheet->open) wlr_scene_node_set_enabled(&toplevel->frame_tree->node, false);   // started ahead: hidden
+		if (!sheet->open) {   // started ahead: hidden
+			wlr_scene_node_set_enabled(&toplevel->frame_tree->node, false);
+			if (sheet->dim != NULL) wlr_scene_node_set_enabled(&sheet->dim->node, false);
+		}
 		return;
 	}
 	struct wlr_scene_rect *edge = sheet->edge == 'r' ?
@@ -5802,9 +5961,11 @@ static void sheet_configure(struct sheet *sheet, struct toplevel *toplevel) {
 static void sheet_mapped(struct toplevel *toplevel) {
 	struct sheet *sheet = toplevel->sheet;
 	struct shell *shell = sheet->shell;
+	if (sheet->dim != NULL && sheet->open) wlr_scene_node_raise_to_top(&sheet->dim->node);
 	wlr_scene_node_raise_to_top(&toplevel->frame_tree->node);
 	if (!sheet->open) {   // started ahead, or closed again while it started: it waits, hidden
 		wlr_scene_node_set_enabled(&toplevel->frame_tree->node, false);
+		if (sheet->dim != NULL) wlr_scene_node_set_enabled(&sheet->dim->node, false);
 		wl_list_remove(&toplevel->link);   // at the bottom of the list: the keyboard stays where it is
 		wl_list_insert(shell->toplevels.prev, &toplevel->link);
 		return;
@@ -5823,6 +5984,10 @@ static void sheet_gone(struct toplevel *toplevel) {
 	sheet->start = 0;
 	sheet->held = -1;
 	sheet->pid = 0;
+	sheet->nedges = 0;   // they went with its tree
+	for (int i = 0; i < 3; i++) sheet->shadow[i] = NULL;
+	if (sheet->dim != NULL) wlr_scene_node_destroy(&sheet->dim->node);
+	sheet->dim = NULL;
 	struct toplevel *term = terminal_toplevel(shell);
 	if (term != NULL) focus_toplevel(term);
 }
@@ -5852,6 +6017,7 @@ static int handle_drawer_signal(int signal, void *data) {
 static int handle_palette_signal(int signal, void *data) {
 	struct shell *shell = data;
 	if (!palette_load()) return 0;
+	corner_glow_drop(shell);   // the hot corner's glow is in the accent: drawn again at its next use
 	float c[4];
 	palette_rgba(PAL_BG, c);
 	wlr_scene_rect_set_color(shell->background, c);
@@ -6036,7 +6202,8 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 	}
 	if (shell->locked && strcmp(verb, "state") != 0) return "error: locked";
 	struct sheet *sheet = strcmp(verb, "drawer") == 0 ? &shell->drawer : strcmp(verb, "widgets") == 0 ? &shell->widgets :
-		strcmp(verb, "quick") == 0 ? &shell->quick : strcmp(verb, "launcher") == 0 ? &shell->launcher : NULL;
+		strcmp(verb, "quick") == 0 ? &shell->quick : strcmp(verb, "launcher") == 0 ? &shell->launcher :
+		strcmp(verb, "hotspot") == 0 ? &shell->hotspot : NULL;
 	bool want;
 	if (sheet != NULL || strcmp(verb, "overview") == 0) {
 		if (shell->greeter != NULL || shell->dock == NULL) return "error: no session here";
@@ -6108,12 +6275,12 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 	}
 	if (strcmp(verb, "display") == 0) return screens_set(shell, arg, strtok_r(NULL, " \t\r", &save), out, n);
 	if (strcmp(verb, "state") == 0) {
-		snprintf(out, n, "ok %s drawer=%d widgets=%d quick=%d launcher=%d overview=%d",
+		snprintf(out, n, "ok %s drawer=%d widgets=%d quick=%d launcher=%d overview=%d hotspot=%d",
 			shell->greeter != NULL ? "login" : "session", shell->drawer.open, shell->widgets.open,
-			shell->quick.open, shell->launcher.open, overview_up(shell));
+			shell->quick.open, shell->launcher.open, overview_up(shell), shell->hotspot.open);
 		return out;
 	}
-	return "error: unknown (widgets, drawer, quick, launcher, overview, palette, display, hints, animations, toasts, toast, dnd, state)";
+	return "error: unknown (widgets, drawer, quick, launcher, hotspot, overview, palette, display, hints, animations, toasts, toast, dnd, state)";
 }
 
 static int ctl_readable(int fd, uint32_t mask, void *data) {
@@ -6492,6 +6659,7 @@ int main(int argc, char *argv[]) {
 	sheet_init(&shell, &shell.quick, "quick", "exec carbonian-quick terminal", 'q', loop);
 	wl_event_loop_add_signal(loop, SIGRTMIN, handle_quick_signal, &shell);    // carbonian-quick toggle
 	sheet_init(&shell, &shell.launcher, "launcher", "exec carbonian-launch terminal", 'c', loop);
+	sheet_init(&shell, &shell.hotspot, "hotspot", "exec carbonian-hotspot terminal", 'h', loop);
 	wl_event_loop_add_signal(loop, SIGRTMIN + 1, handle_launcher_signal, &shell);   // carbonian-launch toggle
 	wl_event_loop_add_signal(loop, SIGRTMIN + 2, handle_overview_signal, &shell);   // carbonian-launch overview
 	wl_event_loop_add_signal(loop, SIGRTMIN + 3, handle_palette_signal, &shell);    // carbonian-palette
