@@ -25,18 +25,20 @@ ensure() {
 	fi
 	# a program that is not installed says so in the panel instead of failing it; the pane runs in
 	# tmux's environment, not this script's: it gets this PATH, and btop its own configuration
-	run="PATH='$PATH'; export PATH; command -v carbonian-sysmon >/dev/null 2>&1 && exec carbonian-sysmon monitor; command -v btop >/dev/null 2>&1 && XDG_CONFIG_HOME='$cfg_dir' exec btop; printf 'btop is not installed.\n'; exec sleep infinity"
+	run="PATH='$PATH'; export PATH; command -v carbonian-sysmon >/dev/null 2>&1 && { carbonian-sysmon monitor; exit; }; command -v btop >/dev/null 2>&1 && XDG_CONFIG_HOME='$cfg_dir' exec btop; printf 'btop is not installed.\n'; exec sleep infinity"
 	tmux new-session -d -s monitor -n monitor -x 120 -y 36 "$run"
 	tmux set -t monitor status off \; set -t monitor destroy-unattached off \
 		\; set -w -t monitor: remain-on-exit on \; set -w -t monitor: allow-set-title off \
 		\; set -w -t monitor: window-style 'fg=white,bg=black' \
 		\; set-hook -t monitor pane-died 'run-shell -b "carbonian-respawn #{pane_id}"' \
-		\; set-hook -w -t monitor: pane-focus-out 'run-shell -b "kill -TTOU #{pane_pid}"' \
-		\; set-hook -w -t monitor: pane-focus-in 'run-shell -b "kill -CONT #{pane_pid}"'
-	# Out of sight it is stopped, from the pane's focus (focus-events is on in tmux.conf; the hooks
-	# are window options), and it goes on when the panel shows it again. SIGTTOU, not SIGSTOP: tmux
-	# continues a pane's program that any other signal stopped. It starts hidden, so stopped.
-	tmux run-shell -t monitor: 'kill -TTOU #{pane_pid}'
+		\; set-hook -w -t monitor: pane-focus-out 'run-shell -b "pkill -STOP -P #{pane_pid}"' \
+		\; set-hook -w -t monitor: pane-focus-in 'run-shell -b "pkill -CONT -P #{pane_pid}"'
+	# Out of sight the program is stopped, from the pane's focus (focus-events is on in tmux.conf;
+	# the hooks are window options), and it goes on when the panel shows it again. It runs as the
+	# child of the pane's shell: tmux continues a pane's own process when it stops, and the kernel
+	# ignores SIGTTOU / SIGTSTP in a session leader. It starts hidden, so stopped.
+	pid=$(tmux display -p -t monitor: '#{pane_pid}')
+	for i in 1 2 3 4 5 6 7 8 9 10; do pkill -STOP -P "$pid" && break; sleep 0.2; done
 }
 # ask carbonian-shell through its control socket (carbonian-ctl)
 ask_shell() {
