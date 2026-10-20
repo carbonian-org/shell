@@ -2240,10 +2240,12 @@ static void night_reapply(struct shell *shell) {
 #define FILTER_FADE_MS 350
 #define LUM(g) (g) * 0.2126f, (g) * 0.7152f, (g) * 0.0722f
 
-static const struct filter_def {
-	const char *name;
+struct filter_def {
+	char name[32];
 	float m[9], s[3];
-} FILTERS[] = {
+};
+
+static const struct filter_def FILTERS_BUILTIN[] = {
 	{"off",       {1, 0, 0, 0, 1, 0, 0, 0, 1}, {0, 0, 0}},
 	{"grayscale", {LUM(1), LUM(1), LUM(1)}, {0, 0, 0}},
 	// e-ink: grey on paper: blacks lifted to a dark grey, whites pulled down to a warm light grey
@@ -2251,7 +2253,48 @@ static const struct filter_def {
 	{"sepia",     {0.291f, 0.569f, 0.140f, 0.258f, 0.508f, 0.124f, 0.201f, 0.395f, 0.097f}, {0, 0, 0}},
 	{"invert",    {-1, 0, 0, 0, -1, 0, 0, 0, -1}, {1, 1, 1}},
 };
-#define NFILTERS ((int)(sizeof FILTERS / sizeof FILTERS[0]))
+#define MAX_FILTERS 24
+
+// the table in use: the built-in ones, then those of filters.conf (a name already there is replaced;
+// "off" never is)
+static struct filter_def FILTERS[MAX_FILTERS];
+static int NFILTERS;
+
+// filters.conf (/etc/carbonian, then ~/.config/carbonian), one per line:
+//   filter NAME m11 m12 m13 m21 m22 m23 m31 m32 m33 [s1 s2 s3]     rgb' = M * rgb + S * alpha
+static void filters_load(void) {
+	NFILTERS = (int)(sizeof FILTERS_BUILTIN / sizeof FILTERS_BUILTIN[0]);
+	memcpy(FILTERS, FILTERS_BUILTIN, sizeof FILTERS_BUILTIN);
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	char user[512] = "";
+	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/filters.conf", xdg);
+	else if (home) snprintf(user, sizeof user, "%s/.config/carbonian/filters.conf", home);
+	const char *files[] = {"/etc/carbonian/filters.conf", user};
+	for (int k = 0; k < 2; k++) {
+		FILE *f = files[k][0] ? fopen(files[k], "r") : NULL;
+		if (f == NULL) continue;
+		char line[300];
+		while (fgets(line, sizeof line, f)) {
+			char key[16], name[32];
+			float v[12] = {0};
+			if (line[0] == '#') continue;
+			int got = sscanf(line, "%15s %31s %f %f %f %f %f %f %f %f %f %f %f %f", key, name,
+				&v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9], &v[10], &v[11]);
+			if (got < 11 || strcmp(key, "filter") != 0 || strcmp(name, "off") == 0 ||
+					strcmp(name, "next") == 0 || strcmp(name, "toggle") == 0 || strcmp(name, "reload") == 0) continue;
+			int at = -1;
+			for (int i = 1; i < NFILTERS; i++) if (strcmp(FILTERS[i].name, name) == 0) at = i;
+			if (at < 0) {
+				if (NFILTERS >= MAX_FILTERS) continue;
+				at = NFILTERS++;
+			}
+			snprintf(FILTERS[at].name, sizeof FILTERS[at].name, "%s", name);
+			memcpy(FILTERS[at].m, v, sizeof FILTERS[at].m);
+			memcpy(FILTERS[at].s, v + 9, sizeof FILTERS[at].s);   // zeros when the line has no shift
+		}
+		fclose(f);
+	}
+}
 
 static void filter_apply(struct shell *shell, const float *m, const float *sh) {
 	if (shell->filter_set == NULL) return;
@@ -2318,6 +2361,7 @@ static void filter_save(struct shell *shell) {
 
 // once the renderer exists: find the patch, then the saved choice, at once
 static void filter_init(struct shell *shell) {
+	filters_load();
 	for (int i = 0; i < 9; i++) shell->filter_cur_m[i] = (i % 4 == 0);   // identity
 	void *self = dlopen(NULL, RTLD_NOW);
 	if (self != NULL && wlr_renderer_is_gles2(shell->renderer)) {
@@ -6639,14 +6683,24 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		snprintf(out, n, "ok %d rules", shell->nrules);
 		return out;
 	}
-	if (strcmp(verb, "filter") == 0) {   // filter [off|grayscale|eink|sepia|invert|next|toggle]
+	if (strcmp(verb, "filter") == 0) {   // filter [NAME|next|toggle|reload]: the names are filters.conf's and the built-in ones
+		if (arg != NULL && strcmp(arg, "reload") == 0) {   // filters.conf again; the one on screen follows its (new) matrix
+			char cur[32];
+			snprintf(cur, sizeof cur, "%s", FILTERS[shell->filter].name);
+			filters_load();
+			int again = 0;
+			for (int i = 0; i < NFILTERS; i++) if (strcmp(cur, FILTERS[i].name) == 0) again = i;
+			if (shell->filter_set != NULL) filter_go(shell, again, false);
+			snprintf(out, n, "ok %d filters", NFILTERS);
+			return out;
+		}
 		if (arg != NULL) {
 			if (shell->filter_set == NULL) return "error: this renderer has no colour filter (Carbonian's wlroots patch, GLES2)";
 			int want = -1;
 			if (strcmp(arg, "next") == 0) want = (shell->filter + 1) % NFILTERS;
 			else if (strcmp(arg, "toggle") == 0) want = shell->filter ? 0 : 1;
 			else for (int i = 0; i < NFILTERS; i++) if (strcmp(arg, FILTERS[i].name) == 0) want = i;
-			if (want < 0) return "error: off, grayscale, eink, sepia, invert, next or toggle";
+			if (want < 0) return "error: a filter of filters.conf (off, grayscale, eink, sepia, invert...), next, toggle or reload";
 			filter_go(shell, want, true);
 			filter_save(shell);
 		}

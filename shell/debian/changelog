@@ -1,3 +1,11 @@
+carbonian-shell (0.24.21) unstable; urgency=medium
+
+  * Colour filters of your own: filters.conf (`filter NAME m11..m33 [s1 s2 s3]`, /etc/carbonian then
+    ~/.config/carbonian); `carbonian-ctl filter reload` reads it again. The built-in ones (grayscale, eink,
+    sepia, invert) are in the same table.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 10:24:40 -0300
+
 carbonian-shell (0.24.20) unstable; urgency=medium
 
   * Window rules: rules.conf (`rule PATTERN space|fullscreen|console`, on the app_id or title:GLOB; the
