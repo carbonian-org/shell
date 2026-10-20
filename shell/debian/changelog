@@ -1,3 +1,10 @@
+carbonian-shell (0.24.10) unstable; urgency=medium
+
+  * The hardware monitor runs carbonian-sysmon when there is one (carbonian-theme 52): htop on a
+    machine under 2 GiB of memory (the Pi 2), btop elsewhere.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 01:01:00 -0300
+
 carbonian-shell (0.24.9) unstable; urgency=medium
 
   * The key hints also say what is not a Super key: Print and Shift Print (the screenshots), the

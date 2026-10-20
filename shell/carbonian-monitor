@@ -6,8 +6,10 @@
 #   carbonian-monitor [toggle]   open or close it (asks carbonian-shell: carbonian-ctl monitor)
 #   carbonian-monitor ensure     build the session if it is not running
 #   carbonian-monitor terminal   ensure, then the terminal on it (what carbonian-shell starts)
-# btop reads ~/.config/carbonian/monitor/btop/btop.conf, made from /etc/carbonian/monitor/btop.conf the
-# first time (and written by btop when it quits: it is yours to change).
+# The program is carbonian-sysmon's (carbonian-theme): btop, or htop on a small machine, with a
+# configuration of its own in ~/.config/carbonian/monitor. Without carbonian-sysmon, btop: it reads
+# ~/.config/carbonian/monitor/btop/btop.conf, made from /etc/carbonian/monitor/btop.conf the first
+# time (and written by btop when it quits: it is yours to change).
 set -u
 # programs of the rice live in /usr/games (cbonsai) and /usr/local/bin
 for d in /usr/local/bin /usr/games; do case ":$PATH:" in *:$d:*) ;; *) PATH=$PATH:$d ;; esac; done
@@ -22,7 +24,7 @@ ensure() {
 	fi
 	# a program that is not installed says so in the panel instead of failing it; the pane runs in
 	# tmux's environment, not this script's: it gets this PATH, and btop its own configuration
-	run="PATH='$PATH'; export PATH; command -v btop >/dev/null 2>&1 && XDG_CONFIG_HOME='$cfg_dir' exec btop; printf 'btop is not installed.\n'; exec sleep infinity"
+	run="PATH='$PATH'; export PATH; command -v carbonian-sysmon >/dev/null 2>&1 && exec carbonian-sysmon monitor; command -v btop >/dev/null 2>&1 && XDG_CONFIG_HOME='$cfg_dir' exec btop; printf 'btop is not installed.\n'; exec sleep infinity"
 	tmux new-session -d -s monitor -n monitor -x 120 -y 36 "$run"
 	tmux set -t monitor status off \; set -t monitor destroy-unattached off \
 		\; set -w -t monitor: remain-on-exit on \; set -w -t monitor: allow-set-title off \
