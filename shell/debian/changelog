@@ -1,3 +1,11 @@
+carbonian-shell (0.24.22) unstable; urgency=medium
+
+  * The frame's floating buttons always include maximize and close, also on the minimal frame (an app that
+    draws its own bar: Chromium, Firefox). The theme empties the button layout of GTK and Chromium, so those apps
+    often had no close at all and the window could not be closed with the pointer.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 14:44:05 -0300
+
 carbonian-shell (0.24.21) unstable; urgency=medium
 
   * Colour filters of your own: filters.conf (`filter NAME m11..m33 [s1 s2 s3]`, /etc/carbonian then

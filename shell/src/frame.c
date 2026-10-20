@@ -97,8 +97,7 @@ static void outline(pixman_image_t *img, uint32_t rgb, int x, int y, int s, int 
 int frame_title_height(const struct frame *f) { return f->title_h; }
 
 // The controls, left to right, as on a tmux pane: for a docked guest its console, float (or
-// tile), a space of its own (or back); then maximize (not for a dialog, nor when the app draws
-// its own bar: the app has it) and close (the same).
+// tile), a space of its own (or back); then maximize (not for a dialog) and close.
 static int controls_of(const struct frame *f, struct controls *c) {
 	*c = (struct controls){.hover = f->hover, .floating = f->floating, .away = f->in_space,
 		.zoomed = f->maximized};
@@ -107,8 +106,10 @@ static int controls_of(const struct frame *f, struct controls *c) {
 		if (CARBONIAN_FLOATING) c->kind[c->n++] = CONTROL_FLOAT;
 		c->kind[c->n++] = CONTROL_SPACE;
 	}
-	if (!f->minimal && !f->dialog) c->kind[c->n++] = CONTROL_MAX;
-	if (!f->minimal) c->kind[c->n++] = CONTROL_CLOSE;
+	// the pill always has maximize and close, also when the app draws its own bar: the theme empties the
+	// button layout of GTK and Chromium (carbonian-theme's gschema override), so the app often has neither
+	if (!f->dialog) c->kind[c->n++] = CONTROL_MAX;
+	c->kind[c->n++] = CONTROL_CLOSE;
 	return c->n;
 }
 
