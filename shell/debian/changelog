@@ -1,3 +1,11 @@
+carbonian-shell (0.24.18) unstable; urgency=medium
+
+  * The launcher (Super+Space) shows a Nerd Font glyph before every name: apps by their icon name
+    or category (browser, editor, graphics, video, music, office, games, settings...), commands
+    with a shell prompt glyph.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 08:03:27 -0300
+
 carbonian-shell (0.24.17) unstable; urgency=medium
 
   * Apps that draw their own shadow or margin (Chromium, Firefox, GTK) no longer spill out of the frame

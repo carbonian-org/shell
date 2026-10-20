@@ -15,7 +15,8 @@ case ":$PATH:" in *:/usr/games:*) ;; *) PATH=$PATH:/usr/games ;; esac
 export PATH
 SEARCH=${CARBONIAN_SEARCH:-https://duckduckgo.com/?q=}
 
-# every app (.desktop: name, then how to start it) and every command on the PATH
+# every app (.desktop: name, then how to start it) and every command on the PATH, each with a
+# Nerd Font glyph before its name (the apps': by icon or category; the commands': a shell prompt)
 items() {
 	for dir in "${XDG_DATA_HOME:-$HOME/.local/share}/applications" /usr/local/share/applications /usr/share/applications; do
 		[ -d "$dir" ] || continue
@@ -26,16 +27,37 @@ items() {
 				main && $1 == "Name" && name == "" { name = substr($0, 6) }
 				main && $1 == "Exec" && exec == "" { exec = substr($0, 6) }
 				main && $1 == "Terminal" { term = $2 }
+				main && $1 == "Icon" && icon == "" { icon = tolower(substr($0, 6)) }
+				main && $1 == "Categories" && cats == "" { cats = ";" tolower(substr($0, 12)) }
 				main && ($1 == "NoDisplay" || $1 == "Hidden") && $2 == "true" { hide = 1 }
 				END {
 					if (name == "" || exec == "" || hide) exit
 					gsub(/ ?%[fFuUdDnNickvm]/, "", exec)
-					printf "app\t%s\t%s\n", name, exec
+					printf "app\t%s\t%s\t%s\n", name, exec, glyph(icon, cats)
+				}
+				# a Nerd Font glyph for the app: by its icon name first, then by its category
+				function glyph(i, c) {
+					if (i ~ /firefox/) return ""
+					if (i ~ /chrom/) return ""
+					if (i ~ /gimp|inkscape|krita/) return ""
+					if (c ~ /;webbrowser;/) return ""
+					if (c ~ /;filemanager;/) return ""
+					if (c ~ /;terminalemulator;/) return ""
+					if (c ~ /;texteditor;/) return ""
+					if (c ~ /;(development|ide);/) return ""
+					if (c ~ /;(graphics|photography);/) return ""
+					if (c ~ /;(video|player|tv);/) return ""
+					if (c ~ /;(audio|music);/) return ""
+					if (c ~ /;office;/) return ""
+					if (c ~ /;game;/) return ""
+					if (c ~ /;(settings|system);/) return ""
+					if (c ~ /;network;/) return ""
+					return ""
 				}' "$f"
 		done
-	done | sort -t "$(printf '\t')" -k2,2 -u
+	done | sort -t "$(printf '\t')" -k2,2 -u | awk -F '\t' '{ printf "%s\t%s  %s\t%s\n", $1, $4, $2, $3 }'
 	echo "$PATH" | tr ':' '\n' | while read -r d; do [ -d "$d" ] && ls "$d"; done 2>/dev/null |
-		sort -u | awk '/^[A-Za-z][A-Za-z0-9_+-]*$/ { printf "cmd\t%s\t%s\n", $0, $0 }'
+		sort -u | awk '/^[A-Za-z][A-Za-z0-9_+-]*$/ { printf "cmd\t  %s\t%s\n", $0, $0 }'
 }
 
 # a new pane in the space on screen, running the line
