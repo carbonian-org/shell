@@ -1,3 +1,14 @@
+carbonian-shell (0.24.20) unstable; urgency=medium
+
+  * Window rules: rules.conf (`rule PATTERN space|fullscreen|console`, on the app_id or title:GLOB; the
+    user's file first, then /etc/carbonian). `carbonian-ctl rules [reload]`.
+  * Animation curves: animations.conf (`curve ease-out|ease-in-out|snappy|soft|linear|bezier X1 Y1 X2 Y2`).
+  * Foreign toplevel management (zwlr_foreign_toplevel_manager_v1): bars and switchers made by others
+    list the windows, bring one forward, close it, minimize it (to its pane's console). Not offered to
+    sandboxed apps.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 09:13:49 -0300
+
 carbonian-shell (0.24.19) unstable; urgency=medium
 
   * Colour filters over everything the screens show: grayscale, eink (grey on paper, blacks lifted),

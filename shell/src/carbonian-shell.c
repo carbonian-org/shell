@@ -16,7 +16,9 @@
 #include <getopt.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <ctype.h>
 #include <dirent.h>
+#include <fnmatch.h>
 #include <dlfcn.h>
 #include <stdio.h>
 #include <errno.h>
@@ -57,6 +59,7 @@
 #include <wlr/types/wlr_switch.h>
 #include <wlr/types/wlr_output_management_v1.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
+#include <wlr/types/wlr_foreign_toplevel_management_v1.h>
 #include <wlr/types/wlr_xdg_foreign_registry.h>
 #include <wlr/types/wlr_xdg_foreign_v1.h>
 #include <wlr/types/wlr_xdg_foreign_v2.h>
@@ -144,6 +147,15 @@ struct sheet {
 	int bw;                            // the edge's thickness (2 px; 4 for the hot spot)
 	struct wlr_scene_rect *dim;        // the hot spot: the screen under it, dimmed (a sibling, under it)
 	struct wlr_scene_rect *shadow[3];  // the hot spot's shadow: three layers, each wider and fainter
+};
+
+// a window rule (rules.conf): which windows (app_id or title glob), and what happens to them
+enum rule_action { RULE_SPACE, RULE_FULLSCREEN, RULE_CONSOLE };
+#define MAX_RULES 64
+struct window_rule {
+	char pat[96];
+	bool title;      // the pattern is for the title, not the app_id
+	int action;
 };
 
 struct shell {
@@ -244,6 +256,9 @@ struct shell {
 	struct wl_event_source *filter_timer;
 	void (*filter_set)(struct wlr_renderer *, const float *, const float *);
 	void (*scanout_set)(struct wlr_scene *, bool);   // wlr_scene_set_direct_scanout (same patch)
+	struct wlr_foreign_toplevel_manager_v1 *ftl_manager;   // other programs' bars and switchers see the windows
+	struct window_rule rules[MAX_RULES];
+	int nrules;
 	struct wlr_tablet_manager_v2 *tablets;   // pens: pressure and tilt to apps that ask (tablet-v2)
 	struct wl_listener tool_axis, tool_proximity, tool_tip, tool_button;
 	bool awake;                        // "stay awake": idle never comes (~/.config/carbonian/idle)
@@ -430,6 +445,9 @@ struct toplevel {
 	struct wl_listener request_maximize;
 	struct wl_listener request_fullscreen;
 	struct wl_listener request_minimize;
+	struct wl_listener set_app_id;
+	struct wlr_foreign_toplevel_handle_v1 *ftl;   // its handle for foreign toplevel management
+	struct wl_listener ftl_activate, ftl_close, ftl_minimize;
 };
 
 struct popup {
@@ -595,8 +613,47 @@ static int anim_index(void) {
 	return anim_mode;
 }
 
+// the curve every animation follows (animations.conf: /etc/carbonian, then ~/.config/carbonian):
+//   curve ease-out | ease-in-out | snappy | soft | linear | bezier X1 Y1 X2 Y2   (CSS's cubic-bezier)
+static struct { bool bezier; float x1, y1, x2, y2; } anim_curve;   // not bezier: the cubic ease-out
+
+static void anim_curve_set(const char *name, const float *p) {
+	anim_curve.bezier = true;
+	if (strcmp(name, "ease-out") == 0) anim_curve.bezier = false;
+	else if (strcmp(name, "linear") == 0) { anim_curve.x1 = 0; anim_curve.y1 = 0; anim_curve.x2 = 1; anim_curve.y2 = 1; }
+	else if (strcmp(name, "ease-in-out") == 0) { anim_curve.x1 = 0.65f; anim_curve.y1 = 0; anim_curve.x2 = 0.35f; anim_curve.y2 = 1; }
+	else if (strcmp(name, "snappy") == 0) { anim_curve.x1 = 0.2f; anim_curve.y1 = 0.9f; anim_curve.x2 = 0.1f; anim_curve.y2 = 1; }
+	else if (strcmp(name, "soft") == 0) { anim_curve.x1 = 0.25f; anim_curve.y1 = 0.1f; anim_curve.x2 = 0.25f; anim_curve.y2 = 1; }
+	else if (strcmp(name, "bezier") == 0 && p != NULL) {
+		anim_curve.x1 = fminf(fmaxf(p[0], 0), 1); anim_curve.x2 = fminf(fmaxf(p[2], 0), 1);   // time stays monotonic
+		anim_curve.y1 = fminf(fmaxf(p[1], 0), 1); anim_curve.y2 = fminf(fmaxf(p[3], 0), 1);   // no overshoot past the edges
+	}
+}
+
+static void anim_curve_load(void) {
+	anim_curve.bezier = false;
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	char user[512] = "";
+	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/animations.conf", xdg);
+	else if (home) snprintf(user, sizeof user, "%s/.config/carbonian/animations.conf", home);
+	const char *files[] = {"/etc/carbonian/animations.conf", user};   // the user's last: it wins
+	for (int i = 0; i < 2; i++) {
+		FILE *f = files[i][0] ? fopen(files[i], "r") : NULL;
+		if (f == NULL) continue;
+		char line[200];
+		while (fgets(line, sizeof line, f)) {
+			char key[32], name[32];
+			float p[4] = {0};
+			if (line[0] == '#' || sscanf(line, "%31s %31s %f %f %f %f", key, name, &p[0], &p[1], &p[2], &p[3]) < 2) continue;
+			if (strcmp(key, "curve") == 0) anim_curve_set(name, p);
+		}
+		fclose(f);
+	}
+}
+
 static void anim_load(struct shell *shell) {
 	anim_set(0);
+	anim_curve_load();
 	if (shell->greeter_mode) return;   // the login screen: always its own pace
 	char path[512], word[16] = "";
 	anim_path(path, sizeof path);
@@ -936,7 +993,19 @@ static void toast_draw(struct shell *shell, struct toast *t) {
 static float ease_out(float t) {
 	if (t > 1) t = 1;
 	if (t < 0) t = 0;
-	return 1 - (1 - t) * (1 - t) * (1 - t);
+	if (!anim_curve.bezier) return 1 - (1 - t) * (1 - t) * (1 - t);
+	// a cubic Bezier from (0,0) to (1,1): find the parameter whose x is t, answer its y
+	float s = t;
+	for (int i = 0; i < 8; i++) {
+		float u = 1 - s;
+		float x = 3 * u * u * s * anim_curve.x1 + 3 * u * s * s * anim_curve.x2 + s * s * s - t;
+		float dx = 3 * u * u * anim_curve.x1 + 6 * u * s * (anim_curve.x2 - anim_curve.x1) + 3 * s * s * (1 - anim_curve.x2);
+		if (fabsf(x) < 1e-4f || fabsf(dx) < 1e-6f) break;
+		s -= x / dx;
+		s = fminf(fmaxf(s, 0), 1);
+	}
+	float u = 1 - s;
+	return 3 * u * u * s * anim_curve.y1 + 3 * u * s * s * anim_curve.y2 + s * s * s;
 }
 
 // where each one is now; true while something moves (the timer runs at the frame rate).
@@ -1328,6 +1397,7 @@ static void focus_toplevel(struct toplevel *toplevel) {
 			if (prev_top != NULL && prev_top->frame != NULL) {
 				frame_set_focused(prev_top->frame, false);
 			}
+			if (prev_top != NULL && prev_top->ftl != NULL) wlr_foreign_toplevel_handle_v1_set_activated(prev_top->ftl, false);
 		}
 	}
 	if (toplevel->frame != NULL) {
@@ -1339,6 +1409,7 @@ static void focus_toplevel(struct toplevel *toplevel) {
 	wl_list_remove(&toplevel->link);
 	wl_list_insert(&shell->toplevels, &toplevel->link);
 	wlr_xdg_toplevel_set_activated(toplevel->xdg_toplevel, true);
+	if (toplevel->ftl != NULL) wlr_foreign_toplevel_handle_v1_set_activated(toplevel->ftl, true);
 	struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(seat);
 	if (keyboard != NULL) {
 		wlr_seat_keyboard_notify_enter(seat, surface,
@@ -2312,7 +2383,7 @@ static bool global_filter(const struct wl_client *client, const struct wl_global
 	static const char *const privileged[] = {
 		"zwlr_screencopy_manager_v1", "zwlr_data_control_manager_v1", "ext_data_control_manager_v1",
 		"ext_image_copy_capture_manager_v1", "ext_output_image_capture_source_manager_v1",
-		"ext_foreign_toplevel_image_capture_source_manager_v1", "zwlr_output_manager_v1",
+		"ext_foreign_toplevel_image_capture_source_manager_v1", "zwlr_output_manager_v1", "zwlr_foreign_toplevel_manager_v1",
 		"zwlr_output_power_manager_v1", "zwp_virtual_keyboard_manager_v1", "zwlr_virtual_pointer_manager_v1",
 		"zwp_input_method_manager_v2", "zwlr_gamma_control_manager_v1", "ext_session_lock_manager_v1",
 		"wp_security_context_manager_v1", "zwlr_export_dmabuf_manager_v1",
@@ -4721,6 +4792,7 @@ static void set_console(struct toplevel *toplevel, bool console) {
 	if (!toplevel->docked || toplevel->console == console) return;
 	struct shell *shell = toplevel->shell;
 	toplevel->console = console;
+	if (toplevel->ftl != NULL) wlr_foreign_toplevel_handle_v1_set_minimized(toplevel->ftl, console);
 	place_toplevel(toplevel);
 	if (console) {
 		struct toplevel *term = session_terminal(shell);
@@ -5403,6 +5475,112 @@ static void startup_mark(const char *what) {
 	fprintf(stderr, "startup +%ld ms: %s\n", now - startup_t0, what);
 }
 
+// ---- foreign toplevel management: bars, switchers and docks made by others see the windows,
+// bring one forward, close it, minimize it (to its pane's console) ----
+
+static void ftl_request_activate(struct wl_listener *listener, void *data) {
+	struct toplevel *toplevel = wl_container_of(listener, toplevel, ftl_activate);
+	if (toplevel->console) set_console(toplevel, false);
+	focus_toplevel(toplevel);
+}
+
+static void ftl_request_close(struct wl_listener *listener, void *data) {
+	struct toplevel *toplevel = wl_container_of(listener, toplevel, ftl_close);
+	wlr_xdg_toplevel_send_close(toplevel->xdg_toplevel);
+}
+
+static void ftl_request_minimize(struct wl_listener *listener, void *data) {
+	struct toplevel *toplevel = wl_container_of(listener, toplevel, ftl_minimize);
+	struct wlr_foreign_toplevel_handle_v1_minimized_event *event = data;
+	set_console(toplevel, event->minimized);
+}
+
+static void toplevel_set_app_id(struct wl_listener *listener, void *data) {
+	struct toplevel *toplevel = wl_container_of(listener, toplevel, set_app_id);
+	if (toplevel->ftl != NULL && toplevel->xdg_toplevel->app_id != NULL) {
+		wlr_foreign_toplevel_handle_v1_set_app_id(toplevel->ftl, toplevel->xdg_toplevel->app_id);
+	}
+}
+
+static void ftl_create(struct toplevel *toplevel) {
+	if (toplevel->shell->ftl_manager == NULL || toplevel->ftl != NULL || toplevel->sheet || toplevel->screen_term) return;
+	toplevel->ftl = wlr_foreign_toplevel_handle_v1_create(toplevel->shell->ftl_manager);
+	if (toplevel->ftl == NULL) return;
+	if (toplevel->xdg_toplevel->title != NULL) wlr_foreign_toplevel_handle_v1_set_title(toplevel->ftl, toplevel->xdg_toplevel->title);
+	if (toplevel->xdg_toplevel->app_id != NULL) wlr_foreign_toplevel_handle_v1_set_app_id(toplevel->ftl, toplevel->xdg_toplevel->app_id);
+	wlr_foreign_toplevel_handle_v1_set_minimized(toplevel->ftl, toplevel->console);
+	toplevel->ftl_activate.notify = ftl_request_activate;
+	wl_signal_add(&toplevel->ftl->events.request_activate, &toplevel->ftl_activate);
+	toplevel->ftl_close.notify = ftl_request_close;
+	wl_signal_add(&toplevel->ftl->events.request_close, &toplevel->ftl_close);
+	toplevel->ftl_minimize.notify = ftl_request_minimize;
+	wl_signal_add(&toplevel->ftl->events.request_minimize, &toplevel->ftl_minimize);
+}
+
+// no listener may be left on a handle that goes (wlroots 0.20 asserts it)
+static void ftl_destroy(struct toplevel *toplevel) {
+	if (toplevel->ftl == NULL) return;
+	wl_list_remove(&toplevel->ftl_activate.link);
+	wl_list_remove(&toplevel->ftl_close.link);
+	wl_list_remove(&toplevel->ftl_minimize.link);
+	wlr_foreign_toplevel_handle_v1_destroy(toplevel->ftl);
+	toplevel->ftl = NULL;
+}
+
+// ---- window rules: rules.conf, `rule PATTERN ACTION`, the user's first (~/.config/carbonian), then
+// /etc/carbonian; the first rule that matches a new window wins. PATTERN is a glob on the app_id,
+// or title:GLOB on the title; ACTION is space (a space of its own), fullscreen, or console (starts
+// minimized, in its pane's console) ----
+
+static void rules_load(struct shell *shell) {
+	shell->nrules = 0;
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	char user[512] = "";
+	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/rules.conf", xdg);
+	else if (home) snprintf(user, sizeof user, "%s/.config/carbonian/rules.conf", home);
+	const char *files[] = {user, "/etc/carbonian/rules.conf"};
+	for (int i = 0; i < 2; i++) {
+		FILE *f = files[i][0] ? fopen(files[i], "r") : NULL;
+		if (f == NULL) continue;
+		char line[300];
+		while (fgets(line, sizeof line, f) && shell->nrules < MAX_RULES) {
+			char key[16], pat[96], act[16];
+			if (line[0] == '#' || sscanf(line, "%15s %95s %15s", key, pat, act) != 3 || strcmp(key, "rule") != 0) continue;
+			struct window_rule *r = &shell->rules[shell->nrules];
+			if (strncmp(pat, "title:", 6) == 0) { r->title = true; snprintf(r->pat, sizeof r->pat, "%s", pat + 6); }
+			else { r->title = false; snprintf(r->pat, sizeof r->pat, "%s", pat); }
+			if (strcmp(act, "space") == 0) r->action = RULE_SPACE;
+			else if (strcmp(act, "fullscreen") == 0) r->action = RULE_FULLSCREEN;
+			else if (strcmp(act, "console") == 0) r->action = RULE_CONSOLE;
+			else continue;
+			shell->nrules++;
+		}
+		fclose(f);
+	}
+}
+
+static void rules_apply(struct toplevel *toplevel) {
+	struct shell *shell = toplevel->shell;
+	const char *app = toplevel->xdg_toplevel->app_id, *title = toplevel->xdg_toplevel->title;
+	for (int i = 0; i < shell->nrules; i++) {
+		const struct window_rule *r = &shell->rules[i];
+		const char *what = r->title ? title : app;
+		if (what == NULL) continue;
+		char lw[200], lp[96];   // the match ignores case
+		snprintf(lw, sizeof lw, "%s", what);
+		snprintf(lp, sizeof lp, "%s", r->pat);
+		for (char *c = lw; *c; c++) *c = (char)tolower((unsigned char)*c);
+		for (char *c = lp; *c; c++) *c = (char)tolower((unsigned char)*c);
+		if (fnmatch(lp, lw, 0) != 0) continue;
+		switch (r->action) {
+		case RULE_SPACE: if (toplevel->docked && toplevel->home_window[0] == 0) dock_toggle_space(toplevel); break;
+		case RULE_FULLSCREEN: set_fullscreen(toplevel, true); break;
+		case RULE_CONSOLE: set_console(toplevel, true); break;
+		}
+		return;
+	}
+}
+
 static void toplevel_map(struct wl_listener *listener, void *data) {
 	struct toplevel *toplevel = wl_container_of(listener, toplevel, map);
 	static bool first_terminal = true;
@@ -5423,12 +5601,14 @@ static void toplevel_map(struct wl_listener *listener, void *data) {
 		return;
 	}
 	if (toplevel->screen_term) return;   // it shows; the keyboard stays where it is (a click gives it)
+	ftl_create(toplevel);
 	focus_toplevel(toplevel);
 	if (toplevel->docked) dock_refresh(toplevel->shell->dock);
 }
 
 static void toplevel_unmap(struct wl_listener *listener, void *data) {
 	struct toplevel *toplevel = wl_container_of(listener, toplevel, unmap);
+	ftl_destroy(toplevel);
 	wl_list_remove(&toplevel->link);
 	if (toplevel->sheet) sheet_gone(toplevel);
 	// give the keyboard to the next one down that shows (not an app behind its console)
@@ -5549,6 +5729,7 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 				wlr_scene_node_reparent(&toplevel->frame_tree->node, toplevel->shell->above);
 			}
 			if (toplevel->xdg_toplevel->requested.fullscreen) set_fullscreen(toplevel, true);
+			rules_apply(toplevel);
 		} else {
 			wlr_xdg_toplevel_set_maximized(toplevel->xdg_toplevel, true);
 			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, box.width, box.height);
@@ -5663,6 +5844,7 @@ static void toplevel_request_fullscreen(struct wl_listener *listener, void *data
 static void toplevel_set_title(struct wl_listener *listener, void *data) {
 	struct toplevel *toplevel = wl_container_of(listener, toplevel, set_title);
 	if (toplevel->frame) frame_set_title(toplevel->frame, toplevel->xdg_toplevel->title);
+	if (toplevel->ftl != NULL && toplevel->xdg_toplevel->title != NULL) wlr_foreign_toplevel_handle_v1_set_title(toplevel->ftl, toplevel->xdg_toplevel->title);
 }
 
 static void toplevel_destroy(struct wl_listener *listener, void *data) {
@@ -5671,7 +5853,9 @@ static void toplevel_destroy(struct wl_listener *listener, void *data) {
 		toplevel->screen->term = NULL;
 		toplevel->screen->term_pid = 0;
 	}
+	ftl_destroy(toplevel);
 	wl_list_remove(&toplevel->set_title.link);
+	wl_list_remove(&toplevel->set_app_id.link);
 	if (toplevel->fade) wl_event_source_remove(toplevel->fade);
 	struct sheet *sheets[] = {&toplevel->shell->drawer, &toplevel->shell->widgets, &toplevel->shell->quick,
 		&toplevel->shell->launcher};
@@ -5715,6 +5899,8 @@ static void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	wl_signal_add(&xdg_toplevel->events.destroy, &toplevel->destroy);
 	toplevel->set_title.notify = toplevel_set_title;
 	wl_signal_add(&xdg_toplevel->events.set_title, &toplevel->set_title);
+	toplevel->set_app_id.notify = toplevel_set_app_id;
+	wl_signal_add(&xdg_toplevel->events.set_app_id, &toplevel->set_app_id);
 	toplevel->request_maximize.notify = toplevel_request_state;
 	wl_signal_add(&xdg_toplevel->events.request_maximize, &toplevel->request_maximize);
 	toplevel->request_fullscreen.notify = toplevel_request_fullscreen;
@@ -6448,6 +6634,11 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 			shell->night_from / 60, shell->night_from % 60, shell->night_to / 60, shell->night_to % 60);
 		return out;
 	}
+	if (strcmp(verb, "rules") == 0) {   // rules [reload]: the window rules again; how many there are
+		if (arg != NULL && strcmp(arg, "reload") == 0) rules_load(shell);
+		snprintf(out, n, "ok %d rules", shell->nrules);
+		return out;
+	}
 	if (strcmp(verb, "filter") == 0) {   // filter [off|grayscale|eink|sepia|invert|next|toggle]
 		if (arg != NULL) {
 			if (shell->filter_set == NULL) return "error: this renderer has no colour filter (Carbonian's wlroots patch, GLES2)";
@@ -6829,6 +7020,8 @@ int main(int argc, char *argv[]) {
 	// a portal's dialog over the window that asked for it (xdg-foreign: Flatpak, Firefox)
 	struct wlr_xdg_foreign_registry *foreign = wlr_xdg_foreign_registry_create(shell.display);
 	wlr_xdg_foreign_v1_create(shell.display, foreign);
+	shell.ftl_manager = wlr_foreign_toplevel_manager_v1_create(shell.display);
+	rules_load(&shell);
 	wlr_xdg_foreign_v2_create(shell.display, foreign);
 	shell.idle = wlr_idle_notifier_v1_create(shell.display);
 	shell.idle_inhibit = wlr_idle_inhibit_v1_create(shell.display);
