@@ -933,12 +933,12 @@ static float ease_out(float t) {
 
 // where each one is now; true while something moves (the timer runs at the frame rate).
 // A deck of cards: the oldest at the corner and on top, each newer one a row lower (towards the middle
-// of the screen) and tucked underneath, its lower edge peeking out; when the top one goes, the next
-// moves up. A card leaving keeps its place and slides away.
+// of the screen) and tucked underneath, only the black end of it peeking out (no text, so reading the
+// top one is not disturbed); when the top one goes, the next moves up. A card leaving keeps its place and slides away.
 static bool toasts_layout(struct shell *shell, long now) {
 	struct wlr_box b = output_box(shell, focus_screen(shell));
 	int margin = shell->frame_font ? text_font_cell_height(shell->frame_font) : 16;
-	int step = margin * 3 / 2;   // a row and a half: the lower card's last line of text shows whole
+	int step = margin / 2 + 2;   // half a row and the edge: only the black end of the card underneath shows, no text
 	int bar = margin * 2;   // the status line and a gap, at the bottom
 	bool moving = false;
 	int active = 0;

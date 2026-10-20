@@ -1,3 +1,10 @@
+carbonian-shell (0.24.15) unstable; urgency=medium
+
+  * In the notifications' deck only the black end of each card underneath shows (half a row and the
+    edge, no text), so the top card reads undisturbed.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 02:30:00 -0300
+
 carbonian-shell (0.24.14) unstable; urgency=medium
 
   * The notifications pile as a deck of cards (mode "pile"): the oldest on top, each newer one tucked
