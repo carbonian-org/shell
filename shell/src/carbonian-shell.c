@@ -179,6 +179,9 @@ struct shell {
 	char swipe_axis;                   // 'h' or 'v' once it is clear; 0 before
 	double swipe_dx, swipe_dy;         // how far the fingers went, px
 	int swipe_to;                      // the space it is heading to: -1, 0 (none: rubber band), +1
+	int swipe_dir;                     // the way the space is dragged once it is clear: +1 next, -1 previous, 0 not yet
+	double swipe_sx;                   // where the dragged space is, smoothed (px)
+	uint32_t swipe_ms;                 // time of the last update, for the smoothing
 	struct wl_event_source *swipe_timer;   // the space springs back when the swipe falls short
 	int swipe_back_from;
 	struct canvas *swipe_new;          // "new space", in the gap past the last space
@@ -3068,6 +3071,7 @@ static bool overview_up(struct shell *shell) {
 
 #define SWIPE_SCALE 1.6            // px of travel per px of finger movement
 #define SWIPE_COMMIT 0.12          // of the screen's width
+#define SWIPE_SMOOTH_MS 45.0       // time constant of the low-pass on a dragged space (ms)
 #define SWIPE_BACK_MS 220
 #define SWIPE_NEW_REACH 0.30       // past the last space the space gives this far (of the width)...
 #define SWIPE_NEW_ARM 0.12         // ...and from here on, letting go makes a new one
@@ -3207,6 +3211,9 @@ static void handle_swipe_begin(struct wl_listener *listener, void *data) {
 		shell->swipe_fired = false;
 		shell->swipe_dx = shell->swipe_dy = 0;
 		shell->swipe_to = 0;
+		shell->swipe_dir = 0;
+		shell->swipe_sx = 0;
+		shell->swipe_ms = 0;
 		swipe_new_hide(shell);
 		wl_event_source_timer_update(shell->swipe_timer, 0);
 		return;
@@ -3223,8 +3230,14 @@ static void handle_swipe_update(struct wl_listener *listener, void *data) {
 	}
 	shell->swipe_dx += event->dx * SWIPE_SCALE;
 	shell->swipe_dy += event->dy * SWIPE_SCALE;
-	if (shell->swipe_axis == 0 && hypot(shell->swipe_dx, shell->swipe_dy) > 24) {
-		shell->swipe_axis = fabs(shell->swipe_dx) >= fabs(shell->swipe_dy) ? 'h' : 'v';
+	// the axis is taken once one way clearly wins: fingers pulled slowly drift sideways, and a
+	// tremor at the start must not turn a pull down into a drag of the space; if it stays unclear,
+	// the larger movement decides a little later
+	double ax = fabs(shell->swipe_dx), ay = fabs(shell->swipe_dy), len = hypot(ax, ay);
+	if (shell->swipe_axis == 0 && len > 24) {
+		if (ax > 1.5 * ay) shell->swipe_axis = 'h';
+		else if (ay > 1.5 * ax) shell->swipe_axis = 'v';
+		else if (len > 64) shell->swipe_axis = ax >= ay ? 'h' : 'v';
 	}
 	if (shell->swipe_axis == 'v') {
 		// up and down are decided once, a little way in, and then play to the end, like the
@@ -3245,15 +3258,30 @@ static void handle_swipe_update(struct wl_listener *listener, void *data) {
 	}
 	if (shell->swipe_screen != NULL) return;   // that screen changes space at the end: no slide there
 	if (shell->swipe_axis != 'h' || shell->widgets.open || overview_up(shell) || shell->slide_pending || shell->slide_start) return;
-	// the space follows the fingers; towards an edge with nothing past it, it only gives a little
+	// the space follows the fingers; towards an edge with nothing past it, it only gives a little.
+	// The way is fixed once the fingers are 16 px off centre and turns only after 40 px the other
+	// way (a hand's tremor around the middle moves nothing), and the picture goes to where the
+	// fingers are by a low-pass (an exponential lerp, the same at any rate of updates)
+	double dx = shell->swipe_dx;
+	int want = dx < 0 ? 1 : -1;   // fingers left: the next one
+	if (shell->swipe_dir == 0) {
+		if (fabs(dx) > 16) shell->swipe_dir = want;
+	} else if (want != shell->swipe_dir && fabs(dx) > 40) {
+		shell->swipe_dir = want;
+	}
+	if (shell->swipe_dir == 0) return;
 	swipe_status_hold(shell);
-	int W = screen_box(shell).width, dir = shell->swipe_dx < 0 ? 1 : -1;   // fingers left: the next one
-	double x = shell->swipe_dx;
+	int W = screen_box(shell).width, dir = shell->swipe_dir;
+	double x = dir > 0 ? fmin(dx, 0) : fmax(dx, 0);   // not back past where it began
 	bool add = dir > 0 && space_neighbour(shell, dir) < 0;   // past the last space: a new one
 	if (add) x = -W * SWIPE_NEW_REACH * (1 - exp(-fabs(x) / (W * 0.25)));
 	else if (space_neighbour(shell, dir) < 0) x = (x < 0 ? -1 : 1) * 60 * (1 - exp(-fabs(x) / 120));
 	if (x > W) x = W;
 	if (x < -W) x = -W;
+	double dt = shell->swipe_ms ? (double)(event->time_msec - shell->swipe_ms) : 16;
+	shell->swipe_ms = event->time_msec;
+	shell->swipe_sx += (x - shell->swipe_sx) * (1 - exp(-fmax(dt, 1) / SWIPE_SMOOTH_MS));
+	x = shell->swipe_sx;
 	wlr_scene_node_set_position(&shell->live->node, (int)lround(x), 0);
 	swipe_new_show(shell, add ? -x : 0);
 }
@@ -3282,7 +3310,7 @@ static void handle_swipe_end(struct wl_listener *listener, void *data) {
 			dock_command(shell->dock, "new-window", NULL);
 			return;
 		}
-		int W = screen_box(shell).width, dir = shell->swipe_dx < 0 ? 1 : -1;
+		int W = screen_box(shell).width, dir = shell->swipe_dir != 0 ? shell->swipe_dir : shell->swipe_dx < 0 ? 1 : -1;
 		int to = space_neighbour(shell, dir);
 		if (to >= 0 && fabs(shell->swipe_dx) > W * SWIPE_COMMIT) {
 			char target[16];
