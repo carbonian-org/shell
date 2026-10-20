@@ -1,6 +1,6 @@
 carbonian-shell (0.24.11) unstable; urgency=medium
 
-  * The hardware monitor stops its program (SIGSTOP) while the panel is hidden, and lets it go on
+  * The hardware monitor stops its program (SIGTTOU) while the panel is hidden, and lets it go on
     when it shows again (the pane's focus): no CPU out of sight, on the Pi 2 above all.
 
  -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 01:22:46 -0300
