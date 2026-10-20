@@ -1,6 +1,6 @@
 // carbonian-ctl: a word to carbonian-shell through its control socket ($XDG_RUNTIME_DIR/carbonian-shell.sock),
 // its answer printed. One line out, one line back: "ok ..." or "error: ...".
-//   carbonian-ctl widgets|drawer|quick|launcher|hotspot [open|close]   (alone: open it, or close it if open)
+//   carbonian-ctl widgets|drawer|quick|launcher|hotspot|monitor [open|close]   (alone: open it, or close it if open)
 //   carbonian-ctl overview [open|close]
 //   carbonian-ctl palette        read the palette again (carbonian-palette does it)
 //   carbonian-ctl state          what is open
@@ -14,7 +14,7 @@
 
 int main(int argc, char **argv) {
 	if (argc < 2) {
-		fprintf(stderr, "usage: carbonian-ctl widgets|drawer|quick|launcher|hotspot|overview [open|close] | palette | display [extend|mirror|internal|external|next|primary NAME] | hints [on|off] | state\n");
+		fprintf(stderr, "usage: carbonian-ctl widgets|drawer|quick|launcher|hotspot|monitor|overview [open|close] | palette | display [extend|mirror|internal|external|next|primary NAME] | hints [on|off] | state\n");
 		return 2;
 	}
 	struct sockaddr_un addr = {.sun_family = AF_UNIX};

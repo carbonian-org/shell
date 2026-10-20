@@ -325,6 +325,7 @@ struct shell {
 	struct sheet quick;                // the quick settings card (carbonian-quick)
 	struct sheet launcher;             // the launcher card, in the middle (carbonian-launch)
 	struct sheet hotspot;              // the hot spot: 80% of the screen over a shadow, from the lower left corner (carbonian-hotspot)
+	struct sheet monitor;              // the hardware monitor, the same style (carbonian-monitor): a click on the system figures
 	struct wl_event_source *hotcorner_timer;   // the pointer rested in the screen's lower left corner this long
 	bool hotcorner_in;               // it is in the corner now (it opens the hot spot once per visit)
 	struct canvas *corner_glow;      // the faint glow in that corner, brighter as the pointer nears it
@@ -1076,7 +1077,7 @@ static void screen_tmux(struct shell *shell, struct output *o, const char *what)
 // closes) nor in the overview or on the login screen.
 static void pointer_crossed(struct shell *shell) {
 	if (shell->greeter_mode || shell->greeter != NULL || overview_up(shell)) return;
-	if (shell->drawer.open || shell->widgets.open || shell->quick.open || shell->launcher.open || shell->hotspot.open) return;
+	if (shell->drawer.open || shell->widgets.open || shell->quick.open || shell->launcher.open || shell->hotspot.open || shell->monitor.open) return;
 	struct output *o = shell->pointer_screen;
 	struct toplevel *top, *pick = NULL;
 	wl_list_for_each(top, &shell->toplevels, link) {   // the list is in focus order: the first is on top
@@ -2569,7 +2570,7 @@ static bool handles_follow(struct shell *shell) {
 	struct wlr_scene_node *hit;
 	struct toplevel *term = terminal_toplevel(shell);
 	const struct dock_state *st = dock_get(shell->dock);
-	bool on = term != NULL && shell->greeter == NULL && !shell->drawer.open && !shell->widgets.open && !shell->quick.open && !shell->launcher.open && !shell->hotspot.open &&
+	bool on = term != NULL && shell->greeter == NULL && !shell->drawer.open && !shell->widgets.open && !shell->quick.open && !shell->launcher.open && !shell->hotspot.open && !shell->monitor.open &&
 		!shell->slide_start &&
 		!shell->slide_pending && toplevel_at(shell, shell->cursor->x, shell->cursor->y, &hit) == term;
 	int gx = 0, gy = 0;
@@ -2864,7 +2865,7 @@ static void cursor_button(struct wl_listener *listener, void *data) {
 		struct toplevel *toplevel = toplevel_at(shell, shell->cursor->x, shell->cursor->y, &hit);
 		struct sheet *open = shell->drawer.open ? &shell->drawer : shell->widgets.open ? &shell->widgets :
 			shell->quick.open ? &shell->quick : shell->launcher.open ? &shell->launcher :
-			shell->hotspot.open ? &shell->hotspot : NULL;
+			shell->hotspot.open ? &shell->hotspot : shell->monitor.open ? &shell->monitor : NULL;
 		if (open != NULL && (toplevel == NULL || toplevel->sheet != open)) {   // a click outside closes it
 			sheet_set(open, false);
 			return;
@@ -3074,6 +3075,7 @@ static void overview_open(struct shell *shell) {
 	if (shell->quick.open) sheet_set(&shell->quick, false);
 	if (shell->launcher.open) sheet_set(&shell->launcher, false);
 	if (shell->hotspot.open) sheet_set(&shell->hotspot, false);
+	if (shell->monitor.open) sheet_set(&shell->monitor, false);
 	const struct dock_state *st = dock_get(shell->dock);
 	int spaces[DOCK_MAX_PANES], n = 0, active = -1;
 	for (int i = 0; i < st->npanes; i++) {
@@ -3188,7 +3190,7 @@ static int space_neighbour(struct shell *shell, int dir) {
 
 static bool shell_gestures_ready(struct shell *shell) {
 	return shell->greeter == NULL && shell->dock != NULL && !shell->drawer.open && !shell->quick.open &&
-		!shell->launcher.open && !shell->hotspot.open &&
+		!shell->launcher.open && !shell->hotspot.open && !shell->monitor.open &&
 		!shell->slide_pending && !shell->slide_start && terminal_toplevel(shell) != NULL;
 }
 
@@ -5782,7 +5784,7 @@ static bool toplevel_alive(struct shell *shell, struct toplevel *want) {
 // the sheets, all of them (one shows at a time)
 static struct sheet *sheet_n(struct shell *shell, int i) {
 	return i == 0 ? &shell->drawer : i == 1 ? &shell->widgets : i == 2 ? &shell->quick :
-		i == 3 ? &shell->launcher : i == 4 ? &shell->hotspot : NULL;
+		i == 3 ? &shell->launcher : i == 4 ? &shell->hotspot : i == 5 ? &shell->monitor : NULL;
 }
 
 static void sheets_close_others(struct sheet *sheet) {
@@ -5869,6 +5871,7 @@ static struct sheet *sheet_of_pid(struct shell *shell, pid_t pid) {
 	if (shell->quick.pid != 0 && pid == shell->quick.pid) return &shell->quick;
 	if (shell->launcher.pid != 0 && pid == shell->launcher.pid) return &shell->launcher;
 	if (shell->hotspot.pid != 0 && pid == shell->hotspot.pid) return &shell->hotspot;
+	if (shell->monitor.pid != 0 && pid == shell->monitor.pid) return &shell->monitor;
 	return NULL;
 }
 
@@ -6203,7 +6206,7 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 	if (shell->locked && strcmp(verb, "state") != 0) return "error: locked";
 	struct sheet *sheet = strcmp(verb, "drawer") == 0 ? &shell->drawer : strcmp(verb, "widgets") == 0 ? &shell->widgets :
 		strcmp(verb, "quick") == 0 ? &shell->quick : strcmp(verb, "launcher") == 0 ? &shell->launcher :
-		strcmp(verb, "hotspot") == 0 ? &shell->hotspot : NULL;
+		strcmp(verb, "hotspot") == 0 ? &shell->hotspot : strcmp(verb, "monitor") == 0 ? &shell->monitor : NULL;
 	bool want;
 	if (sheet != NULL || strcmp(verb, "overview") == 0) {
 		if (shell->greeter != NULL || shell->dock == NULL) return "error: no session here";
@@ -6275,12 +6278,12 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 	}
 	if (strcmp(verb, "display") == 0) return screens_set(shell, arg, strtok_r(NULL, " \t\r", &save), out, n);
 	if (strcmp(verb, "state") == 0) {
-		snprintf(out, n, "ok %s drawer=%d widgets=%d quick=%d launcher=%d overview=%d hotspot=%d",
+		snprintf(out, n, "ok %s drawer=%d widgets=%d quick=%d launcher=%d overview=%d hotspot=%d monitor=%d",
 			shell->greeter != NULL ? "login" : "session", shell->drawer.open, shell->widgets.open,
-			shell->quick.open, shell->launcher.open, overview_up(shell), shell->hotspot.open);
+			shell->quick.open, shell->launcher.open, overview_up(shell), shell->hotspot.open, shell->monitor.open);
 		return out;
 	}
-	return "error: unknown (widgets, drawer, quick, launcher, hotspot, overview, palette, display, hints, animations, toasts, toast, dnd, state)";
+	return "error: unknown (widgets, drawer, quick, launcher, hotspot, monitor, overview, palette, display, hints, animations, toasts, toast, dnd, state)";
 }
 
 static int ctl_readable(int fd, uint32_t mask, void *data) {
@@ -6660,6 +6663,7 @@ int main(int argc, char *argv[]) {
 	wl_event_loop_add_signal(loop, SIGRTMIN, handle_quick_signal, &shell);    // carbonian-quick toggle
 	sheet_init(&shell, &shell.launcher, "launcher", "exec carbonian-launch terminal", 'c', loop);
 	sheet_init(&shell, &shell.hotspot, "hotspot", "exec carbonian-hotspot terminal", 'h', loop);
+	sheet_init(&shell, &shell.monitor, "monitor", "exec carbonian-monitor terminal", 'h', loop);
 	wl_event_loop_add_signal(loop, SIGRTMIN + 1, handle_launcher_signal, &shell);   // carbonian-launch toggle
 	wl_event_loop_add_signal(loop, SIGRTMIN + 2, handle_overview_signal, &shell);   // carbonian-launch overview
 	wl_event_loop_add_signal(loop, SIGRTMIN + 3, handle_palette_signal, &shell);    // carbonian-palette

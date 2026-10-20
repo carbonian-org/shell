@@ -1,0 +1,45 @@
+#!/bin/sh
+# The Carbonian hardware monitor: tmux session "monitor", running btop with a configuration of its
+# own; carbonian-shell shows a terminal on it as a panel of 80% of the screen, over a shadow (the same
+# style as the hot spot), when the system figures in the status line (cpu, mem, temp, net) are
+# clicked. A click outside closes it.
+#   carbonian-monitor [toggle]   open or close it (asks carbonian-shell: carbonian-ctl monitor)
+#   carbonian-monitor ensure     build the session if it is not running
+#   carbonian-monitor terminal   ensure, then the terminal on it (what carbonian-shell starts)
+# btop reads ~/.config/carbonian/monitor/btop/btop.conf, made from /etc/carbonian/monitor/btop.conf the
+# first time (and written by btop when it quits: it is yours to change).
+set -u
+# programs of the rice live in /usr/games (cbonsai) and /usr/local/bin
+for d in /usr/local/bin /usr/games; do case ":$PATH:" in *:$d:*) ;; *) PATH=$PATH:$d ;; esac; done
+export PATH
+cfg_dir=${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/monitor
+
+ensure() {
+	tmux has-session -t monitor 2>/dev/null && return 0
+	if [ ! -e "$cfg_dir/btop/btop.conf" ]; then
+		mkdir -p "$cfg_dir/btop"
+		[ -r /etc/carbonian/monitor/btop.conf ] && cp /etc/carbonian/monitor/btop.conf "$cfg_dir/btop/btop.conf"
+	fi
+	# a program that is not installed says so in the panel instead of failing it; the pane runs in
+	# tmux's environment, not this script's: it gets this PATH, and btop its own configuration
+	run="PATH='$PATH'; export PATH; command -v btop >/dev/null 2>&1 && XDG_CONFIG_HOME='$cfg_dir' exec btop; printf 'btop is not installed.\n'; exec sleep infinity"
+	tmux new-session -d -s monitor -n monitor -x 120 -y 36 "$run"
+	tmux set -t monitor status off \; set -t monitor destroy-unattached off \
+		\; set -w -t monitor: remain-on-exit on \; set -w -t monitor: allow-set-title off \
+		\; set -w -t monitor: window-style 'fg=white,bg=black' \
+		\; set-hook -t monitor pane-died 'run-shell -b "carbonian-respawn #{pane_id}"'
+}
+# ask carbonian-shell through its control socket (carbonian-ctl)
+ask_shell() {
+	carbonian-ctl "$1" >/dev/null 2>&1
+}
+case "${1:-toggle}" in
+	toggle) ask_shell monitor ;;
+	ensure) ensure ;;
+	terminal)
+		ensure
+		cfg=
+		[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ] || cfg="-c /usr/share/carbonian/foot/foot.ini"
+		exec foot $cfg --app-id carbonian-monitor tmux attach-session -t monitor ;;
+	*) echo "usage: carbonian-monitor [toggle|ensure|terminal]" >&2; exit 2 ;;
+esac

@@ -1,3 +1,12 @@
+carbonian-shell (0.24.7) unstable; urgency=medium
+
+  * The hardware monitor: a second panel in the hot spot's style (80% of the screen, thick edge,
+    shadow, the screen dimmed behind), a tmux session of its own running btop (carbonian-monitor).
+    A click on the system figures in the status line (cpu, mem, temp, net) opens it, and another
+    closes it. carbonian-ctl monitor [open|close].
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 01:10:00 -0300
+
 carbonian-shell (0.24.6) unstable; urgency=medium
 
   * The hot spot: a panel of 80% of the screen over a shadow, with a thicker edge, over a dimmed
