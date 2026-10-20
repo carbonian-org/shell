@@ -677,7 +677,7 @@ static int hints_show(void *data) {
 	int n = (int)(sizeof hint_keys / sizeof hint_keys[0]), rows = (n + 1) / 2;
 	const int KEYW = 14, LABW = 24, GAP = 4, PAD = 3;
 	int cols = PAD + 2 * (KEYW + LABW) + GAP + PAD;
-	struct text_grid *g = text_grid_create(cols, rows + 4);
+	struct text_grid *g = text_grid_create(cols, rows + 7);   // the keys, then two lines for what is not a Super key
 	if (g == NULL) return 0;
 	text_grid_move(g, 1, PAD);
 	text_grid_style(g, 5, 0, true);   // the accent
@@ -691,8 +691,21 @@ static int hints_show(void *data) {
 		text_grid_style(g, 7, 0, false);
 		text_grid_puts(g, hint_keys[i][1]);
 	}
+	// what is not a Super key: the screenshots, and the pointer's two places
+	text_grid_move(g, 3 + rows + 1, PAD);
+	text_grid_style(g, 15, 0, true);
+	text_grid_puts(g, "Print");
+	text_grid_style(g, 7, 0, false);
+	text_grid_puts(g, "  screenshot of an area  \xc2\xb7  ");
+	text_grid_style(g, 15, 0, true);
+	text_grid_puts(g, "Shift Print");
+	text_grid_style(g, 7, 0, false);
+	text_grid_puts(g, "  of the screen");
+	text_grid_move(g, 3 + rows + 2, PAD);
+	text_grid_style(g, 7, 0, false);
+	text_grid_puts(g, "lower left corner: hot spot  \xc2\xb7  click cpu / mem in the status line: monitor");
 	int cw = text_font_cell_width(shell->frame_font), ch = text_font_cell_height(shell->frame_font);
-	int w = cols * cw, h = (rows + 4) * ch;
+	int w = cols * cw, h = (rows + 7) * ch;
 	struct canvas *c = canvas_create(shell->above, w, h);
 	if (c == NULL) {
 		text_grid_destroy(g);

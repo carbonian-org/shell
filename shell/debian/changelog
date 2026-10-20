@@ -1,3 +1,10 @@
+carbonian-shell (0.24.9) unstable; urgency=medium
+
+  * The key hints also say what is not a Super key: Print and Shift Print (the screenshots), the
+    lower left corner (the hot spot) and a click on cpu / mem in the status line (the monitor).
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 01:30:00 -0300
+
 carbonian-shell (0.24.8) unstable; urgency=medium
 
   * The key hints (hold Super): the edge and the "Super +" title are the palette's accent, as the
