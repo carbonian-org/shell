@@ -4498,6 +4498,21 @@ static void window_geometry(struct toplevel *toplevel, struct wlr_box *geo) {
 	}
 }
 
+// Puts the window's surface tree at (x, y) so that its geometry's corner lands there, and clips it to
+// the geometry (what a client draws past it, a CSD shadow or margin, is not the window). The tree's
+// own origin is already the corner of the geometry wlroots uses (xdg_surface->geometry); only a
+// declared geometry that was replaced (see above) differs from it.
+static void place_surface(struct toplevel *toplevel, int x, int y, const struct wlr_box *geo) {
+	const struct wlr_box *used = &toplevel->xdg_toplevel->base->geometry;
+	wlr_scene_node_set_position(&toplevel->scene_tree->node, x + used->x - geo->x, y + used->y - geo->y);
+	// the window's own surface is the tree's first child; popups come after it and are not clipped
+	struct wl_list *first = toplevel->scene_tree->children.next;
+	if (first != &toplevel->scene_tree->children) {
+		struct wlr_scene_node *surface = wl_container_of(first, surface, link);
+		wlr_scene_subsurface_tree_set_clip(surface, geo);   // surface coordinates
+	}
+}
+
 static int title_height(struct toplevel *toplevel) {
 	return toplevel->frame ? frame_title_height(toplevel->frame) : 0;
 }
@@ -4510,7 +4525,7 @@ static bool fullscreen_place(struct toplevel *toplevel, const struct dock_pane *
 	window_geometry(toplevel, &geo);
 	wlr_scene_node_set_enabled(&toplevel->frame_tree->node, pane == NULL || pane->window_active);
 	wlr_scene_node_set_position(&toplevel->frame_tree->node, box.x, box.y);
-	wlr_scene_node_set_position(&toplevel->scene_tree->node, -geo.x, -geo.y);
+	place_surface(toplevel, 0, 0, &geo);
 	return true;
 }
 
@@ -4526,7 +4541,7 @@ static void center_toplevel(struct toplevel *toplevel) {
 	int x = toplevel->maximized ? box.x : box.x + (box.width - W) / 2;
 	int y = toplevel->maximized ? box.y : box.y + (box.height - H) / 2;
 	wlr_scene_node_set_position(&toplevel->frame_tree->node, x, y);
-	wlr_scene_node_set_position(&toplevel->scene_tree->node, B - geo.x, B + T - geo.y);
+	place_surface(toplevel, B, B + T, &geo);
 }
 
 // asks a docked guest for the size of its pane; the configure's serial, or 0 when it has it
@@ -4564,7 +4579,7 @@ static void dock_place(struct toplevel *toplevel, const struct dock_pane *pane) 
 	window_geometry(toplevel, &geo);
 	if (toplevel->frame) frame_layout(toplevel->frame, geo.width, geo.height);
 	wlr_scene_node_set_position(&toplevel->frame_tree->node, r.x, r.y);
-	wlr_scene_node_set_position(&toplevel->scene_tree->node, B - geo.x, B + T - geo.y);
+	place_surface(toplevel, B, B + T, &geo);
 }
 
 static void place_toplevel(struct toplevel *toplevel) {
@@ -5612,12 +5627,11 @@ static void popup_commit(struct wl_listener *listener, void *data) {
 		// toplevel's window coordinates)
 		struct toplevel *top = popup_toplevel(popup->xdg_popup);
 		if (top != NULL) {
-			struct wlr_box box = toplevel_box(top), geo;
+			struct wlr_box box = toplevel_box(top);
 			int x, y;
 			wlr_scene_node_coords(&top->scene_tree->node, &x, &y);
-			window_geometry(top, &geo);
-			box.x -= x + geo.x;
-			box.y -= y + geo.y;
+			box.x -= x;   // the tree's origin is the geometry's corner
+			box.y -= y;
 			wlr_xdg_popup_unconstrain_from_box(popup->xdg_popup, &box);
 		}
 		wlr_xdg_surface_schedule_configure(popup->xdg_popup->base);

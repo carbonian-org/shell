@@ -1,3 +1,12 @@
+carbonian-shell (0.24.17) unstable; urgency=medium
+
+  * Apps that draw their own shadow or margin (Chromium, Firefox, GTK) no longer spill out of the frame
+    and sit shifted up and to the left: wlroots already puts the window tree's origin at the corner of
+    the xdg geometry, and the shell subtracted the geometry's offset again. The window's surface is now
+    clipped to its geometry, and popups (menus, lists) keep to their own place, unclipped.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 02:35:00 -0300
+
 carbonian-shell (0.24.16) unstable; urgency=medium
 
   * The login screen composes its own picture instead of reading the console's banner: the crystal on
