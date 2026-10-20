@@ -66,6 +66,7 @@ if [ -n "$tmux_opt" ] && [ -r "$once" ]; then
   rcfg="${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/resume"
   cmd=$(awk '$1=="command"{$1="";print substr($0,2)}' "$rcfg" 2>/dev/null)
   [ -n "$rprompt" ] || rprompt=$(awk '$1=="prompt"{$1="";print substr($0,2)}' "$rcfg" 2>/dev/null)
+  rsubmit=$(awk '$1=="submit"{print $2}' "$rcfg" 2>/dev/null)
   : "${rprompt:=continue where we stopped}"
   (
     i=0
@@ -75,9 +76,10 @@ if [ -n "$tmux_opt" ] && [ -r "$once" ]; then
     done
     sleep 6   # the compositor and the first window are up
     PATH="$HOME/.local/bin:$PATH" tmux new-window -t carbonian -n claude -c "$rdir" "${cmd:-claude --resume} $rid"
-    # the prompt waits typed, never sent: the user decides
+    # the prompt is typed and sent (`submit no` in the resume file leaves it waiting)
     sleep 8
     tmux send-keys -t carbonian:claude -l "$rprompt"
+    [ "$rsubmit" = no ] || { sleep 0.5; tmux send-keys -t carbonian:claude Enter; }
   ) >/dev/null 2>&1 &
 fi
 # Without graphics (booted with carbonian.text, no GPU driver, or the compositor failed or was

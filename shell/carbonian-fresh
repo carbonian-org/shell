@@ -4,12 +4,13 @@
 # and what runs in it) and the graphical session, so the login screen comes up and the autologin
 # enters again; -r reboots instead.
 #   carbonian-fresh [-r|-n] [-p TEXT] [SESSION-ID]    -r: reboot; -n: only arm it, end nothing;
-#                                                     -p: the prompt left typed (not sent) in Claude
+#                                                     -p: the prompt typed and sent in Claude
 # Without an ID it uses the newest session of the current directory. It resumes in the directory
 # the session was started in. Settings (one `key value` per line, defaults as comments) in
 # ~/.config/carbonian/resume:
 #   command  claude --resume   what runs; the ID is appended
-#   prompt   continue where we stopped   typed in the prompt, without Enter
+#   prompt   continue where we stopped   typed in Claude's prompt
+#   submit   yes   send it (Enter); no leaves it typed
 n=; r=; prompt=
 while :; do
   case "$1" in -n) n=1; shift ;; -r) r=1; shift ;; -p) prompt=$2; shift 2 ;; *) break ;; esac
