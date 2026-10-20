@@ -866,7 +866,7 @@ static void toast_draw(struct shell *shell, struct toast *t) {
 	char line[TOAST_COLS * 4 + 1], times[16] = "";
 	if (t->count > 1) snprintf(times, sizeof times, "  ×%d", t->count);
 	text_grid_move(g, 0, pad);
-	text_grid_style(g, t->urgency == 2 ? 1 : 2, 0, true);
+	text_grid_style(g, t->urgency == 2 ? 1 : 5, 0, true);   // red when critical, else the palette's accent (not green)
 	snprintf(line, sizeof line, "%s%.*s%s", t->urgency == 2 ? "! " : "", cols - 2 * pad - 2 - (int)strlen(times),
 		t->app[0] ? t->app : "notification", times);
 	text_grid_puts(g, line);
@@ -911,7 +911,7 @@ static void toast_draw(struct shell *shell, struct toast *t) {
 		.red = (uint16_t)(((palette[0] >> 16) & 0xff) * 257 * a), .green = (uint16_t)(((palette[0] >> 8) & 0xff) * 257 * a),
 		.blue = (uint16_t)((palette[0] & 0xff) * 257 * a), .alpha = (uint16_t)(0xffff * a),
 	};
-	uint32_t ec = palette[t->urgency == 2 ? 1 : 2];
+	uint32_t ec = palette[t->urgency == 2 ? 1 : 5];   // the edge: red when critical, else the accent
 	pixman_color_t edge = {
 		.red = ((ec >> 16) & 0xff) * 257, .green = ((ec >> 8) & 0xff) * 257, .blue = (ec & 0xff) * 257, .alpha = 0xffff,
 	};

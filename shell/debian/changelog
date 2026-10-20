@@ -1,3 +1,10 @@
+carbonian-shell (0.24.13) unstable; urgency=medium
+
+  * The notifications' edge and app name are the palette's accent (red when critical), not ANSI green:
+    the same slip the key hints had.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 02:00:00 -0300
+
 carbonian-shell (0.24.12) unstable; urgency=medium
 
   * The hot spot is configurable in hotspot.conf, one "key value" per line, units in the value
