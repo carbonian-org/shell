@@ -14,7 +14,7 @@
 
 int main(int argc, char **argv) {
 	if (argc < 2) {
-		fprintf(stderr, "usage: carbonian-ctl widgets|drawer|quick|launcher|overview [open|close] | palette | state\n");
+		fprintf(stderr, "usage: carbonian-ctl widgets|drawer|quick|launcher|overview [open|close] | palette | display [extend|mirror|internal|external|next|primary NAME] | hints [on|off] | state\n");
 		return 2;
 	}
 	struct sockaddr_un addr = {.sun_family = AF_UNIX};

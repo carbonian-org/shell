@@ -2,7 +2,7 @@ Source: carbonian-shell
 Section: x11
 Priority: optional
 Maintainer: Carbonian Build <carbonian@localhost>
-Build-Depends: debhelper-compat (= 13), meson, pkgconf, libwlroots-0.18-dev,
+Build-Depends: debhelper-compat (= 13), meson, pkgconf, libwlroots-0.20-dev,
  libwayland-dev, wayland-protocols, libxkbcommon-dev, libpixman-1-dev,
  libfcft-dev, libdrm-dev, libsystemd-dev, libinput-dev
 Standards-Version: 4.7.0
@@ -11,8 +11,8 @@ Rules-Requires-Root: no
 Package: carbonian-shell
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, foot, fonts-jetbrains-mono,
- carbonian-theme (>= 13.0+carbonian10)
-Recommends: tmux (>= 3.5)
+ carbonian-theme (>= 13.0+carbonian36)
+Recommends: tmux (>= 3.5), libglib2.0-bin, swaylock, swayidle, grim, wl-clipboard, xdg-user-dirs
 Description: Carbonian compositor: the house the terminal lives in
  carbonian-shell is the Carbonian Wayland compositor, built on a lean wlroots (GLES2
  on the GPU through the lean Carbonian Mesa, pixman as the fallback; KMS and

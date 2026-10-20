@@ -5,6 +5,7 @@
 // on a Pi 2): the shade is a rectangle of the scene; each tile has a small canvas for its frame
 // and its name, drawn again only when it is chosen or let go; the pictures are buffers the scene
 // scales; the search has a canvas of its own, drawn again when what it shows changes.
+#include "anim.h"
 #include "overview.h"
 
 #include <stdio.h>
@@ -313,7 +314,7 @@ static void set_opacity(struct overview *o) {
 
 static int tick(void *data) {
 	struct overview *o = data;
-	float t = (now_ms() - o->start) / (float)FADE_MS;
+	float t = anim_t(now_ms() - o->start, FADE_MS);
 	if (t > 1) t = 1;
 	o->o = o->from + (o->to - o->from) * t;
 	set_opacity(o);

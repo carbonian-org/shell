@@ -1,3 +1,204 @@
+carbonian-shell (0.24.4) unstable; urgency=medium
+
+  * No slide while the session's terminal fades in: the prompt blinked (whole, dark, whole).
+  * The login screen: only the crystal pulses while the password is checked.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 22:00:00 -0300
+
+carbonian-shell (0.24.3) unstable; urgency=medium
+
+  * Panels started ahead stay hidden from their first commit, and their accent lines fade with
+    them: green outlines flashed on screen a few seconds after login.
+  * Floating windows and panes are a build option, off by default (meson -Dfloating).
+  * /tmp/carbonian-debug-startup: the start's steps in the log, in milliseconds.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 21:00:00 -0300
+
+carbonian-shell (0.24.2) unstable; urgency=medium
+
+  * Leaves cleanly on wlroots 0.20: every listener comes off before the teardown. It aborted on
+    each exit, so after a login the console showed in text for a few seconds (the login screen's
+    fallback) and a logout fell to the text session.
+  * Past the last space, three fingers to the left find a new one: "+ new space" shows in the
+    gap and, pushed as far as changing space takes, letting go makes it.
+  * Touchpads: a tap-and-drag (selecting text) goes on while the finger lifts for a moment
+    (libinput drag lock, timeout); "drag-lock off" in input.conf.
+  * /tmp/carbonian-debug-geometry: each window's declared geometry in the log.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 17:10:00 -0300
+
+carbonian-shell (0.24.1) unstable; urgency=medium
+
+  * carbonian-ctl caps: what the machine gives the shell (the renderer, explicit sync, colour
+    transforms, each screen's size, refresh, scale, gamma table and VRR); carbonian-survey and
+    carbonian-hwcheck read it.
+  * A gamma table the driver refuses (NVIDIA's HDMI port) is dropped after one try for the
+    renderer's colour transform, instead of failing that screen's every frame.
+  * carbonian-gpu-driver nvidia keeps every GPU on with NVIDIA 560 and later: 580 draws the screens
+    wired to the NVIDIA (tested on a GTX 1050 Ti, with explicit sync).
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 15:00:00 +0000
+
+carbonian-shell (0.24.0) unstable; urgency=medium
+
+  * On wlroots 0.20 (was 0.18), with its new libraries: wayland 1.26, libdrm 2.4.134, pixman 0.46,
+    libxkbcommon 1.13 (carbonian-x86 carries them). The Vulkan renderer is built in.
+  * Night light goes into the screens' gamma tables with each frame's own commit (no commit of its
+    own, which raced the page flips); gamma-control for wlsunset and gammastep.
+  * New protocols: keyboard-shortcuts-inhibit (Super+Esc takes the shortcuts back), tearing-control,
+    security-context (sandboxed apps get no capture, clipboard managers, virtual input, screens,
+    gamma or lock), virtual-pointer, output-power, content-type, alpha-modifier, xdg-dialog,
+    xdg-system-bell (the screen's edge flashes), xdg-toplevel-icon and -tag, ext-image-copy-capture
+    (the sharing mark counts its sessions), ext-data-control; explicit sync where the renderer and
+    the display can.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 14:10:00 +0000
+
+carbonian-shell (0.23.1) unstable; urgency=medium
+
+  * The Print key: the screen dims and the pointer drags an area (a click takes the screen it is on,
+    Enter the screen in use, Escape or the right button nothing); Shift+Print takes the screen in
+    use at once. carbonian-shot saves it to ~/Pictures/Screenshots, copies it, and a notification
+    says where. carbonian-ctl shot opens the picker.
+  * The screen shared or recorded (a client asking wlr-screencopy for frame after frame: a portal's
+    screencast, a recorder): "sharing" in red on the status line, until it stops.
+  * Night light: warmer colours through the screens' gamma tables, fading over two seconds; on, off,
+    or auto between two times of day (~/.config/carbonian/night: "auto 4000 20:00 06:30");
+    carbonian-ctl night, a Night light tile. Screens that come back on are warm again at once.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 13:20:00 +0000
+
+carbonian-shell (0.23.0) unstable; urgency=medium
+
+  * The lock: ext-session-lock. The background covers every screen the moment a lock is asked
+    for; keys, pointer and focus go only to the locker; panels, toasts and commands wait; a locker
+    that dies leaves the session locked and another one is started. carbonian-lock (swaylock in
+    the palette's colours), Super+L, carbonian-ctl lock.
+  * Idle: ext-idle-notify and idle-inhibit (a playing video keeps the screen on). carbonian-idle,
+    started with the session: lock after 10 minutes, screens off after 15, locked before sleep
+    (~/.config/carbonian/idle.conf). carbonian-ctl power on|off turns the screens off and on with
+    the layout kept; carbonian-ctl idle on|off and the Stay awake tile keep the machine awake.
+  * Fractional scaling (wp-fractional-scale): clients draw at 1.25 or 1.5 exactly. A scale per
+    monitor (~/.config/carbonian/scales), carbonian-ctl scale [SCREEN] VALUE|next (only scales that
+    give whole logical pixels), a Scale tile; wlr-randr --scale is kept. tmux's cell sizes are
+    the terminal's physical pixels: taken over its scale, guests dock exactly and the panels fit
+    at any scale; panels are sized again each time they open.
+  * Input methods (fcitx5, IBus): text-input-v3 and input-method-v2, with the candidate list under
+    the app's text cursor.
+  * Pens (tablet-v2): pressure, tilt and the pen's buttons to apps that speak tablet; a mouse for
+    the others.
+  * Games, Blender and VM clients: relative-pointer and pointer-constraints (the pointer locked or
+    kept inside the window with the keyboard).
+  * A vertical swipe is decided a little way in and then plays to the end, like the overview's:
+    the widgets no longer follow the fingers (a fade tracking them flickered).
+  * cursor-shape (apps name the cursor, the theme draws it) and xdg-foreign (a portal's dialog over
+    the window that asked).
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 13:00:00 +0000
+
+carbonian-shell (0.22.2) unstable; urgency=medium
+
+  * A "reduced" animation setting, between fast and off: what slides fades in place instead (the
+    spaces, the other screens' spaces, the panels). Reduced and off also tell GTK and the apps
+    that read GNOME's settings (enable-animations, through gsettings: libglib2.0-bin recommended).
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 08:00:00 +0000
+
+carbonian-shell (0.22.1) unstable; urgency=medium
+
+  * A screen's spaces go home: unplugged, or left out by the mode, they join the main screen tagged
+    with the monitor they came from; when that monitor is back they return to it (all but the
+    one the main screen shows).
+  * Super+Alt+Left/Right: the screen beside becomes the one in use from the keyboard (the pointer
+    jumps to its middle).
+  * The very same notification while its toast is up: one card that counts (x N).
+  * No toasts but critical ones while a guest is full screen on the screen in use.
+  * wlr-output-management: wlr-randr, kanshi and wdisplays see the screens and change them the
+    Carbonian way (which screens are on gives the mode; sizes and refresh rates are set; places
+    follow the main screen). Every screen off is refused.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 07:20:00 +0000
+
+carbonian-shell (0.22.0) unstable; urgency=medium
+
+  * Several screens, spaces of their own: each screen beside the main one has a tmux session of
+    its own (no longer grouped with the main one). Super+Shift+Left/Right moves the space on screen
+    to the screen beside it; leaving extend moves a screen's spaces into the main session.
+  * One rule for several screens: the screen in use is the pointer's. The keyboard follows the
+    pointer from screen to screen; gestures, Super+arrows, panels, new guests, key hints and Super+P's
+    word go there. A change of space on a screen beside the main one slides like the main screen's.
+  * The status line stays still while a space slides, by keys, clicks or the fingers; no dots over
+    it during a slide (it shows the spaces already).
+  * Animation speed: normal, fast or off (carbonian-ctl animations, the Animations tile).
+  * Toasts drawn by the shell: a card at the top or bottom right of the screen in use, several at
+    once or one at a time (carbonian-ctl toasts, the Toasts tile); a click opens the drawer. Critical
+    ones stay until clicked.
+  * Do not disturb: no toasts but critical ones; the notifications still reach the drawer and the
+    bell by the date shows crossed (carbonian-ctl dnd, the Do not disturb tile).
+  * A laptop's lid closed with a screen plugged in: the outside screen only; open, back to the mode
+    remembered for that set of screens.
+  * The session's environment for portals, Chromium and Electron: XDG_CURRENT_DESKTOP=carbonian,
+    handed to systemd, D-Bus and tmux. Chromium and VS Code pick Wayland with no flags.
+  * Dialogs known only after their first frame (a fixed size declared late, a parent named before
+    the parent showed) leave the pane and float centred; an app's second window floats instead of
+    taking the pane its first one holds (GIMP's splash and welcome window).
+  * carbonian-dgpu COMMAND: runs a program on the dedicated GPU (NVIDIA's PRIME offload, or
+    DRI_PRIME for Mesa). carbonian-gpu-driver nouveau|nvidia: which driver the NVIDIA boots with
+    when NVIDIA's own is installed (its screens, or CUDA).
+  * Fixes: the dock follows its own session's client, and the session's terminal is never another
+    screen's (the main screen's slide could take the wrong picture and slide the status line).
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 07:00:00 +0000
+
+carbonian-shell (0.21.1) unstable; urgency=medium
+
+  * Extend gives each screen beside the main one a terminal of its own, on a tmux session grouped
+    with the main one: the same spaces, a current space of its own; two screens can show the same
+    space at once. Leaving extend folds that screen's tabs into the main screen.
+  * The screen in use (the window with the keyboard) decides: guests open, maximize and go full
+    screen there (an app's own choice of screen too), panels open there, Super+Left/Right/Return
+    and the swipe change that screen's space.
+  * Super+P says the mode on screen; one step per 1.5 s. A screen the remembered mode keeps off never
+    gets a first frame (a monitor slept and woke every 4 s); the other screens are covered by the
+    background (a space sliding out no longer slides onto them).
+  * Key hints: hold Super alone and the Super shortcuts show on the screen in use; carbonian-ctl
+    hints on|off, a Key hints tile in the quick settings (on by default).
+  * The quick settings panel is 27 rows (the Screens and Key hints tiles).
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 04:50:00 +0000
+
+carbonian-shell (0.21.0) unstable; urgency=medium
+
+  * Several screens, in four modes: extend (side by side, the main screen first), mirror,
+    internal (the laptop's panel only) and external (the monitors only). The main screen (the
+    terminal, the panels) is the panel when it is on, no longer whichever screen came first.
+    Super+P takes the next mode; carbonian-ctl display [extend|mirror|internal|external|next]
+    sets it or tells it; the quick settings have a Screens tile.
+  * The main screen can be chosen: carbonian-ctl display primary NAME|auto. The mode and the
+    main screen are remembered per set of screens, each known by its make, model and serial
+    (~/.config/carbonian/displays): plug the same monitor in again and they come back.
+  * Never every screen off: when the main one would not come on, back to extend.
+  * gpu all names both GPUs: left to itself wlroots drove the boot GPU only.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 03:45:00 +0000
+
+carbonian-shell (0.20.4) unstable; urgency=medium
+
+  * The GPUs the compositor drives: /etc/carbonian/display.conf "gpu boot" (the default: the
+    GPU that shows the boot; a laptop's dedicated GPU sleeps, leaving the session no longer
+    wakes it, 2.3 s), "gpu all" (screens on any GPU: a laptop's HDMI on its NVIDIA) or
+    "gpu other" (drawn on the dedicated GPU, for testing). /dev/dri/boot-gpu and
+    /dev/dri/other-gpu from a udev rule.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 03:05:00 +0000
+
+carbonian-shell (0.20.3) unstable; urgency=medium
+
+  * Num Lock is on from the start, in the login screen and the session
+    (the LED too); "numlock off" in input.conf turns it off.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 02:18:05 +0000
+
 carbonian-shell (0.20.2) unstable; urgency=medium
 
   * The login screen sizes its text to the console's grid (console-font, /run/carbonian/console-grid):

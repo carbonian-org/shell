@@ -1,3 +1,16 @@
+carbonian-notify (0.2.2) unstable; urgency=medium
+
+  * Toasts by the compositor when it is there (carbonian-shell 0.22: a card in a corner of the
+    screen); the status line of each terminal without it.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 05:50:00 +0000
+
+carbonian-notify (0.2.1) unstable; urgency=medium
+
+  * The count of notifications in tmux's @carbonian-notes: the bell by the date in the status line (outline: none, filled: some).
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 05:40:00 +0000
+
 carbonian-notify (0.2.0) carbonian; urgency=medium
 
   * The bell in the tray: a StatusNotifierItem that asks for attention while

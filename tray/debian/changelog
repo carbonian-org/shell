@@ -1,3 +1,16 @@
+carbonian-tray (0.1.4) unstable; urgency=medium
+
+  * An app's menu stays open once the button comes up (display-menu -O): a two-finger tap opened
+    it and let it go at once.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 16:20:00 -0300
+
+carbonian-tray (0.1.3) unstable; urgency=medium
+
+  * The notifications' bell is not drawn among the tray's icons: it has its own place by the date.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 19 Oct 2026 05:40:00 +0000
+
 carbonian-tray (0.1.2) carbonian; urgency=medium
 
   * An app that registers with a blocking call no longer stalls the tray: its

@@ -90,6 +90,8 @@ static void render(void) {
 	for (int i = 0; i < nitems && o + 200 < sizeof out; i++) {
 		const struct item *it = &items[i];
 		if (strcmp(it->status, "Passive") == 0) continue;
+		// the notifications' bell has its own place, by the date (tmux.conf, @carbonian-notes)
+		if (strcmp(it->id, "carbonian-notify") == 0) continue;
 		char glyph[32], letter[8];
 		glyph_for(it, glyph, sizeof glyph, letter, sizeof letter);
 		// tmux draws the status line for each terminal: the glyph in foot, the letter on the
@@ -268,7 +270,8 @@ static int method_menu(sd_bus_message *m, void *data, sd_bus_error *err) {
 	char *argv[256];
 	char store[64][512];
 	int a = 0, k = 0;
-	argv[a++] = "tmux"; argv[a++] = "display-menu"; argv[a++] = "-c"; argv[a++] = (char *)client;
+	argv[a++] = "tmux"; argv[a++] = "display-menu"; argv[a++] = "-O";   // stays open: a click chooses
+	argv[a++] = "-c"; argv[a++] = (char *)client;
 	argv[a++] = "-t"; argv[a++] = (char *)pane;   // a menu is drawn over a pane: without one, nothing shows
 	argv[a++] = "-x"; argv[a++] = "R"; argv[a++] = "-y"; argv[a++] = "S";
 	argv[a++] = "-T"; snprintf(store[k], sizeof store[k], "#[fg=magenta,bold] %s ", it->title[0] ? it->title : it->id);

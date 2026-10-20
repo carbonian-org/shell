@@ -76,6 +76,7 @@ struct greeter {
 	char msg[512];
 	enum msg_kind msg_kind;
 	bool checking;                  // the password is with greetd: pulse
+	int info_col;                   // the banner's info column (OS, Build, Host): it never pulses
 	bool locked;                    // no typing (a request or an animation is on)
 	bool leaving;                   // stopping: fade out, then just wait to be closed
 
@@ -142,11 +143,16 @@ static void draw_banner(struct greeter *g) {
 	struct text_grid *b = g->banner;
 	struct canvas *c = g->banner_canvas;
 	canvas_clear(c);
-	uint32_t pal[16];
+	uint32_t pulsed[16];
 	float k = 1;
 	if (g->checking) k = 0.6f + 0.4f * cosf((now_ms() - g->checking_start) * 0.35f / 60);
-	pulse_palette(pal, k);
-	text_render(b, g->font, pal, c->image, 0, 0, b->min_row, b->min_col, b->max_row, b->max_col, 1);
+	pulse_palette(pulsed, k);
+	int split = g->info_col > b->min_col && g->info_col <= b->max_col ? g->info_col : b->max_col + 1;
+	text_render(b, g->font, pulsed, c->image, 0, 0, b->min_row, b->min_col, b->max_row, split - 1, 1);
+	if (split <= b->max_col) {   // the info: still
+		text_render(b, g->font, palette, c->image, (split - b->min_col) * g->cw, 0,
+			b->min_row, split, b->max_row, b->max_col, 1);
+	}
 	canvas_commit(c);
 }
 
@@ -745,6 +751,7 @@ static void layout(struct greeter *g) {
 		pcol = b->min_col + (b->max_col - b->min_col) / 3;
 	}
 	int fx = bx + (pcol - b->min_col) * g->cw, fy = by + (prow - b->min_row) * g->ch;
+	g->info_col = pcol;
 
 	float opacity = g->banner_canvas ? g->banner_canvas->node->opacity : 0;
 	if (g->banner_canvas) canvas_destroy(g->banner_canvas);

@@ -1,4 +1,5 @@
 // A window frame drawn by the compositor: see frame.h.
+#include "anim.h"
 #include "frame.h"
 
 #include <math.h>
@@ -103,7 +104,7 @@ static int controls_of(const struct frame *f, struct controls *c) {
 		.zoomed = f->maximized};
 	if (f->docked) {
 		c->kind[c->n++] = CONTROL_CONSOLE;
-		c->kind[c->n++] = CONTROL_FLOAT;
+		if (CARBONIAN_FLOATING) c->kind[c->n++] = CONTROL_FLOAT;
 		c->kind[c->n++] = CONTROL_SPACE;
 	}
 	if (!f->minimal && !f->dialog) c->kind[c->n++] = CONTROL_MAX;
@@ -136,7 +137,7 @@ static void tag_show(struct frame *f) {
 static int pill_tick(void *data) {
 	struct frame *f = data;
 	long now = now_ms();
-	float t = (float)(now - f->start) / FADE_MS, u = (float)(now - f->to_start) / FADE_MS;
+	float t = anim_t(now - f->start, FADE_MS), u = anim_t(now - f->to_start, FADE_MS);
 	if (t > 1) t = 1;
 	if (u > 1) u = 1;
 	f->o = f->from + (f->to - f->from) * t;

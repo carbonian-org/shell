@@ -1,0 +1,17 @@
+#!/bin/sh
+# carbonian-dgpu COMMAND [ARGS]: run a program on the other GPU (a laptop's dedicated one) while the
+# compositor stays on the GPU that shows the boot. NVIDIA's own driver: its PRIME render offload
+# (OpenGL, EGL and Vulkan); any Mesa driver (nouveau, amdgpu, i915): DRI_PRIME.
+# CUDA needs none of this: it finds the NVIDIA GPU by itself.
+if [ $# -eq 0 ]; then
+  echo "usage: carbonian-dgpu COMMAND [ARGS]   (run COMMAND on the dedicated GPU)" >&2
+  exit 2
+fi
+if [ -e /sys/module/nvidia_drm ]; then
+  export __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia __VK_LAYER_NV_optimus=NVIDIA_only
+  [ -r /usr/share/glvnd/egl_vendor.d/10_nvidia.json ] &&
+    export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+else
+  export DRI_PRIME=1
+fi
+exec "$@"

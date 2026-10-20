@@ -1,12 +1,14 @@
 project('carbonian-shell', 'c',
-  version: '0.20.1',
+  version: '0.24.1',
   license: 'MIT',
   meson_version: '>=0.60',
   default_options: ['c_std=c11', 'warning_level=2', 'buildtype=release'])
 
 add_project_arguments('-DWLR_USE_UNSTABLE', '-Wno-unused-parameter', language: 'c')
+# floating windows and panes (float button, Super+T): off by default until the mode is reworked
+add_project_arguments('-DCARBONIAN_FLOATING=' + (get_option('floating') ? '1' : '0'), language: 'c')
 
-wlroots = dependency('wlroots-0.18')
+wlroots = dependency('wlroots-0.20')
 wayland_server = dependency('wayland-server')
 xkbcommon = dependency('xkbcommon')
 fcft = dependency('fcft')
@@ -22,7 +24,7 @@ scanner = find_program(
 # the wlroots headers include the generated server headers of these protocols
 protodir = wl_protocols.get_variable('pkgdatadir')
 protocol_headers = []
-foreach x : ['virtual-keyboard-unstable-v1']
+foreach x : ['virtual-keyboard-unstable-v1', 'wlr-output-management-unstable-v1', 'input-method-unstable-v2', 'wlr-virtual-pointer-unstable-v1', 'wlr-output-power-management-unstable-v1', 'wlr-gamma-control-unstable-v1', 'wlr-data-control-unstable-v1']
   protocol_headers += custom_target(x + '-protocol.h',
     input: 'protocols' / x + '.xml', output: x + '-protocol.h',
     command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
@@ -34,6 +36,32 @@ foreach p : [
     ['stable/xdg-shell/xdg-shell.xml', 'xdg-shell-protocol.h'],
     ['unstable/xdg-decoration/xdg-decoration-unstable-v1.xml', 'xdg-decoration-unstable-v1-protocol.h'],
     ['unstable/xdg-output/xdg-output-unstable-v1.xml', 'xdg-output-unstable-v1-protocol.h'],
+    ['staging/cursor-shape/cursor-shape-v1.xml', 'cursor-shape-v1-protocol.h'],
+    ['unstable/tablet/tablet-unstable-v2.xml', 'tablet-unstable-v2-protocol.h'],
+    ['unstable/tablet/tablet-unstable-v2.xml', 'tablet-v2-protocol.h'],
+    ['unstable/xdg-foreign/xdg-foreign-unstable-v1.xml', 'xdg-foreign-unstable-v1-protocol.h'],
+    ['unstable/xdg-foreign/xdg-foreign-unstable-v2.xml', 'xdg-foreign-unstable-v2-protocol.h'],
+    ['unstable/idle-inhibit/idle-inhibit-unstable-v1.xml', 'idle-inhibit-unstable-v1-protocol.h'],
+    ['staging/ext-idle-notify/ext-idle-notify-v1.xml', 'ext-idle-notify-v1-protocol.h'],
+    ['unstable/relative-pointer/relative-pointer-unstable-v1.xml', 'relative-pointer-unstable-v1-protocol.h'],
+    ['unstable/pointer-constraints/pointer-constraints-unstable-v1.xml', 'pointer-constraints-unstable-v1-protocol.h'],
+    ['staging/ext-session-lock/ext-session-lock-v1.xml', 'ext-session-lock-v1-protocol.h'],
+    ['staging/fractional-scale/fractional-scale-v1.xml', 'fractional-scale-v1-protocol.h'],
+    ['unstable/text-input/text-input-unstable-v3.xml', 'text-input-unstable-v3-protocol.h'],
+    ['unstable/keyboard-shortcuts-inhibit/keyboard-shortcuts-inhibit-unstable-v1.xml', 'keyboard-shortcuts-inhibit-unstable-v1-protocol.h'],
+    ['staging/tearing-control/tearing-control-v1.xml', 'tearing-control-v1-protocol.h'],
+    ['staging/security-context/security-context-v1.xml', 'security-context-v1-protocol.h'],
+    ['staging/content-type/content-type-v1.xml', 'content-type-v1-protocol.h'],
+    ['staging/alpha-modifier/alpha-modifier-v1.xml', 'alpha-modifier-v1-protocol.h'],
+    ['staging/xdg-dialog/xdg-dialog-v1.xml', 'xdg-dialog-v1-protocol.h'],
+    ['staging/xdg-system-bell/xdg-system-bell-v1.xml', 'xdg-system-bell-v1-protocol.h'],
+    ['staging/xdg-toplevel-icon/xdg-toplevel-icon-v1.xml', 'xdg-toplevel-icon-v1-protocol.h'],
+    ['staging/xdg-toplevel-tag/xdg-toplevel-tag-v1.xml', 'xdg-toplevel-tag-v1-protocol.h'],
+    ['staging/ext-image-capture-source/ext-image-capture-source-v1.xml', 'ext-image-capture-source-v1-protocol.h'],
+    ['staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml', 'ext-image-copy-capture-v1-protocol.h'],
+    ['staging/ext-foreign-toplevel-list/ext-foreign-toplevel-list-v1.xml', 'ext-foreign-toplevel-list-v1-protocol.h'],
+    ['staging/ext-data-control/ext-data-control-v1.xml', 'ext-data-control-v1-protocol.h'],
+    ['staging/linux-drm-syncobj/linux-drm-syncobj-v1.xml', 'linux-drm-syncobj-v1-protocol.h'],
   ]
   protocol_headers += custom_target(p[1],
     input: protodir / p[0], output: p[1],
@@ -41,13 +69,16 @@ foreach p : [
 endforeach
 
 executable('carbonian-shell',
-  ['src/carbonian-shell.c', 'src/text.c', 'src/canvas.c', 'src/greeter.c', 'src/frame.c', 'src/shutdown.c', 'src/handoff.c', 'src/dock.c', 'src/panes.c', 'src/controls.c', 'src/overview.c', 'src/palette.c', protocol_headers],
+  ['src/carbonian-shell.c', 'src/text.c', 'src/canvas.c', 'src/greeter.c', 'src/frame.c', 'src/shutdown.c', 'src/handoff.c', 'src/dock.c', 'src/panes.c', 'src/controls.c', 'src/overview.c', 'src/palette.c', 'src/ime.c', protocol_headers],
   dependencies: [wlroots, wayland_server, xkbcommon, fcft, pixman, libdrm, libm, libsystemd, libinput],
   install: true)
 
-install_data('carbonian-session', 'carbonian-greeter', 'carbonian-drawer', 'carbonian-widgets', 'carbonian-quick', 'carbonian-launch', 'carbonian-respawn', install_dir: get_option('bindir'),
+install_data('carbonian-session', 'carbonian-greeter', 'carbonian-drawer', 'carbonian-widgets', 'carbonian-quick', 'carbonian-launch', 'carbonian-respawn', 'carbonian-dgpu', 'carbonian-gpu-driver', 'carbonian-lock', 'carbonian-idle', 'carbonian-shot', install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x')
 
 # the way out of a hung graphical session (a root service, apart from the compositor)
 executable('carbonian-rescue', 'src/carbonian-rescue.c', install: true, install_dir: get_option('sbindir'))
 executable('carbonian-ctl', 'src/carbonian-ctl.c', install: true)
+
+install_data('carbonian-gpu-env', install_dir: get_option('prefix') / 'lib' / 'carbonian')
+install_data('70-carbonian-gpu.rules', install_dir: get_option('prefix') / 'lib' / 'udev' / 'rules.d')

@@ -30,7 +30,7 @@ struct dock_pane {
 
 struct dock_state {
 	bool valid;             // tmux answered, and a client is attached
-	int cell_w, cell_h;     // pixels
+	double cell_w, cell_h;  // logical pixels: tmux tells the terminal's own (physical) ones, over its scale
 	int cols, rows;         // the client's size, cells
 	int win_rows;           // the window area: what is left after the status line
 	bool status_top;
@@ -43,6 +43,8 @@ struct dock_state {
 typedef void (*dock_update_fn)(void *data, const struct dock_state *state);
 
 struct dock *dock_create(struct wl_event_loop *loop, dock_update_fn update, void *data);
+// the main terminal's scale (fractional): tmux's cell sizes are in its buffer's pixels
+void dock_set_scale(struct dock *d, double scale);
 void dock_destroy(struct dock *d);
 const struct dock_state *dock_get(const struct dock *d);
 

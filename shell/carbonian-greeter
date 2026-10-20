@@ -2,6 +2,9 @@
 # Carbonian login screen on a KMS display: carbonian-shell in greeter mode, run by greetd.
 # Falls back to the console greeter (carbonian-greet) without a display or when it cannot start.
 
+# the GPUs it drives (/etc/carbonian/display.conf: "gpu boot|all|other")
+[ -r /usr/lib/carbonian/carbonian-gpu-env ] && . /usr/lib/carbonian/carbonian-gpu-env
+
 # keyboard layout for the compositor, from the console setting
 if [ -r /etc/default/keyboard ]; then
   . /etc/default/keyboard

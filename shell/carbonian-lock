@@ -1,0 +1,11 @@
+#!/bin/sh
+# carbonian-lock [-f]: lock the session. The locker is swaylock in the palette's colours
+# (/var/lib/carbonian/palette/swaylock, made by carbonian-palette), unless you have a
+# ~/.config/swaylock/config of your own. carbonian-shell holds the lock (ext-session-lock): if
+# the locker dies, the session stays locked and another one is started.
+#   -f   return once the screen is locked (before a suspend)
+cfg=/var/lib/carbonian/palette/swaylock
+[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/swaylock/config" ] && cfg=
+[ -r "$cfg" ] || cfg=
+command -v swaylock >/dev/null 2>&1 || { echo "carbonian-lock: swaylock is not installed" >&2; exit 1; }
+exec swaylock ${cfg:+-C "$cfg"} "$@"

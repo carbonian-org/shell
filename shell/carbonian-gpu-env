@@ -1,0 +1,24 @@
+# Sourced by carbonian-greeter and carbonian-session: which GPUs the compositor drives.
+# /etc/carbonian/display.conf (and ~/.config/carbonian/display.conf for the session) says
+#   gpu boot    the GPU that shows the boot only (the default): a laptop's dedicated GPU sleeps,
+#               leaving the session is quick; screens wired to the other GPU stay dark
+#   gpu all     every GPU: screens on any of them (a laptop's HDMI on its NVIDIA, for one);
+#               the boot GPU still draws
+#   gpu other   every GPU, drawn on the other one (the dedicated): for testing it
+# Programs choose for themselves either way (DRI_PRIME=1 runs one on the other GPU).
+# /dev/dri/boot-gpu and /dev/dri/other-gpu come from 70-carbonian-gpu.rules.
+carbonian_gpu=boot
+for f in /etc/carbonian/display.conf ${HOME:+"${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/display.conf"}; do
+  [ -r "$f" ] || continue
+  v=$(sed -n 's/^[[:space:]]*gpu[[:space:]][[:space:]]*\([a-z]*\).*/\1/p' "$f" | tail -n 1)
+  [ -n "$v" ] && carbonian_gpu=$v
+done
+if [ -z "${WLR_DRM_DEVICES:-}" ] && [ -e /dev/dri/boot-gpu ]; then
+  case $carbonian_gpu in
+    boot) export WLR_DRM_DEVICES=/dev/dri/boot-gpu ;;
+    # every GPU named: left to itself wlroots drove the boot GPU only (Dell 7567, wlroots 0.18),
+    # and the HDMI on the NVIDIA showed its framebuffer's noise
+    all) [ -e /dev/dri/other-gpu ] && export WLR_DRM_DEVICES=/dev/dri/boot-gpu:/dev/dri/other-gpu ;;
+    other) [ -e /dev/dri/other-gpu ] && export WLR_DRM_DEVICES=/dev/dri/other-gpu:/dev/dri/boot-gpu ;;
+  esac
+fi

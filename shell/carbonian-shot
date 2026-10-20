@@ -1,0 +1,20 @@
+#!/bin/sh
+# carbonian-shot [X Y W H]: a screenshot of the area given (logical pixels, as the Print key's
+# picker gives it) or, with nothing, of every screen; into ~/Pictures/Screenshots and the
+# clipboard, and a notification says where.
+command -v grim >/dev/null 2>&1 || { echo "carbonian-shot: grim is not installed" >&2; exit 1; }
+dir=$(xdg-user-dir PICTURES 2>/dev/null)
+[ -n "$dir" ] && [ "$dir" != "$HOME" ] || dir=$HOME/Pictures
+dir=$dir/Screenshots
+mkdir -p "$dir" || exit 1
+f=$dir/Screenshot-$(date +%Y-%m-%d-%H%M%S).png
+if [ $# -eq 4 ]; then
+	grim -g "$1,$2 ${3}x$4" "$f" || exit 1
+else
+	grim "$f" || exit 1
+fi
+command -v wl-copy >/dev/null 2>&1 && wl-copy --type image/png < "$f"
+busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications \
+	org.freedesktop.Notifications Notify susssasa{sv}i \
+	Screenshot 0 "" "Screenshot" "Saved and copied: ${f#$HOME/}" 0 0 4000 >/dev/null 2>&1
+exit 0

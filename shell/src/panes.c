@@ -1,4 +1,5 @@
 // Pane handles: see panes.h.
+#include "anim.h"
 #include "panes.h"
 
 #include <math.h>
@@ -22,6 +23,9 @@
 
 enum { NONE, SIDE, STACK };         // the pill's buttons: split side by side, one above the other
 enum { CTL_NONE, CTL_FLOAT, CTL_SPACE, CTL_MAX, CTL_CLOSE };   // the controls, left to right
+// without floating panes (meson -Dfloating=false) the pill starts at "space"
+#define CTL_FIRST (CARBONIAN_FLOATING ? CTL_FLOAT : CTL_SPACE)
+#define CTL_COUNT (CTL_CLOSE - CTL_FIRST + 1)
 #define DRIFT 5
 #define FRAMES 8                    // floating panes framed at most
 #define SHADOW 16                   // how far the shadow reaches, px
@@ -164,9 +168,13 @@ static void draw_pill(struct pane_handles *h) {
 static void draw_ctl(struct pane_handles *h) {
 	struct controls c = {
 		.n = 4, .kind = {CONTROL_FLOAT, CONTROL_SPACE, CONTROL_MAX, CONTROL_CLOSE},
-		.hover = h->ctl_button - 1, .floating = h->ctl_floating, .away = h->ctl_away,
+		.hover = h->ctl_button == CTL_NONE ? -1 : h->ctl_button - CTL_FIRST, .floating = h->ctl_floating, .away = h->ctl_away,
 		.zoomed = h->ctl_zoomed, .close_off = h->ctl_last,
 	};
+	if (!CARBONIAN_FLOATING) {   // the same, without the float button
+		c.n = 3;
+		c.kind[0] = CONTROL_SPACE; c.kind[1] = CONTROL_MAX; c.kind[2] = CONTROL_CLOSE;
+	}
 	canvas_clear(h->ctl);
 	controls_draw(h->ctl->image, h->pill_h, &c);
 	canvas_commit(h->ctl);
@@ -436,18 +444,18 @@ static void ctl_show(struct pane_handles *h) {
 static int fade_tick(void *data) {
 	struct pane_handles *h = data;
 	long now = now_ms();
-	float t = (float)(now - h->fade_start) / FADE_MS;
+	float t = anim_t(now - h->fade_start, FADE_MS);
 	if (t > 1) t = 1;
 	h->opacity = h->from + (h->to - h->from) * t;
 	if (h->pill) {
 		canvas_set_opacity(h->pill, h->opacity);
 		wlr_scene_node_set_enabled(&h->pill->node->node, h->opacity > 0);
 	}
-	float u = (float)(now - h->ctl_start) / FADE_MS;
+	float u = anim_t(now - h->ctl_start, FADE_MS);
 	if (u > 1) u = 1;
 	h->ctl_opacity = h->ctl_from + (h->ctl_to - h->ctl_from) * u;
 	ctl_show(h);
-	float v = (float)(now - h->fo_start) / FADE_MS;
+	float v = anim_t(now - h->fo_start, FADE_MS);
 	if (v > 1) v = 1;
 	h->fo = h->fo_from + (h->fo_to - h->fo_from) * v;
 	frames_opacity(h);
@@ -603,7 +611,7 @@ const char *pane_handles_motion(struct pane_handles *h, bool on, double x, doubl
 		h->pill = h->pills[h->vert];
 		h->pill_hover = -1;
 		if (h->ctl) canvas_destroy(h->ctl);
-		h->ctl_w = controls_width(H, 4);
+		h->ctl_w = controls_width(H, CTL_COUNT);
 		h->ctl = canvas_create(h->tree, h->ctl_w, H);
 		h->ctl->node->point_accepts_input = no_input;
 		h->ctl_drawn = -1;
@@ -686,7 +694,8 @@ const char *pane_handles_motion(struct pane_handles *h, bool on, double x, doubl
 		h->ctl_last = st->npanes <= 1;
 		h->ctl_away = c->home[0] != 0;
 		h->ctl_button = CTL_NONE;
-		h->ctl_button = CTL_FLOAT + controls_at(h->pill_h, 4, x - h->ctl_x, y - h->ctl_y);   // -1: none
+		int k = controls_at(h->pill_h, CTL_COUNT, x - h->ctl_x, y - h->ctl_y);   // -1: none
+		h->ctl_button = k < 0 ? CTL_NONE : CTL_FIRST + k;
 		int drawn = h->ctl_button | h->ctl_zoomed << 4 | h->ctl_floating << 5 | h->ctl_last << 6 | h->ctl_away << 7;
 		if (drawn != h->ctl_drawn) {
 			h->ctl_drawn = drawn;

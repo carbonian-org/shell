@@ -1,0 +1,78 @@
+#!/bin/sh
+# carbonian-gpu-driver nouveau|nvidia|status: which driver the NVIDIA GPU boots with, when NVIDIA's
+# own driver is installed next to nouveau (Debian 13: nvidia-driver 550).
+#   nouveau   the compositor drives every GPU (gpu all): a screen on the NVIDIA's ports works;
+#             no CUDA
+#   nvidia    NVIDIA's driver: CUDA, and carbonian-dgpu runs programs on it. With 560 or later the
+#             compositor drives every GPU (gpu all) and the NVIDIA's screens work; with 550 it
+#             stays on the boot GPU (gpu boot) and they stay dark
+# Takes effect at the next boot.
+set -e
+grubcfg=/etc/default/grub.d/zz-carbonian-gpu-driver.cfg   # after carbonian.cfg, which sets the line
+unit=/etc/systemd/system/carbonian-nouveau.service
+display=/etc/carbonian/display.conf
+mods=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm,nvidia_peermem
+
+current() {
+  if [ -e "$grubcfg" ]; then echo nouveau; else echo nvidia; fi
+}
+set_gpu() {
+  if grep -q '^gpu ' "$display" 2>/dev/null; then sed -i "s/^gpu .*/gpu $1/" "$display"
+  else mkdir -p "${display%/*}"; echo "gpu $1" >> "$display"; fi
+}
+
+case "${1:-status}" in
+  status)
+    echo "next boot: $(current)"
+    echo "now: $(lsmod | awk '$1 == "nvidia" || $1 == "nouveau" {print $1}' | head -1)"
+    ;;
+  nouveau)
+    [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+    mkdir -p "${grubcfg%/*}"
+    # the kernel itself refuses NVIDIA's modules (modprobe -i, as nvidia-drm loads them, skips
+    # modprobe.d); nouveau is loaded by name, past the blacklist the NVIDIA packages ship
+    # (systemd-modules-load honours it, modprobe on the command line does not)
+    echo "GRUB_CMDLINE_LINUX_DEFAULT=\"\$GRUB_CMDLINE_LINUX_DEFAULT module_blacklist=$mods\"" > "$grubcfg"
+    cat > "$unit" <<'U'
+[Unit]
+Description=nouveau for the NVIDIA GPU (carbonian-gpu-driver)
+DefaultDependencies=no
+After=systemd-udevd.service
+Before=sysinit.target greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/sbin/modprobe nouveau
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target
+U
+    systemctl enable carbonian-nouveau.service 2>/dev/null
+    set_gpu all
+    update-grub 2>/dev/null
+    update-initramfs -u
+    echo "nouveau at the next boot"
+    ;;
+  nvidia)
+    [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+    systemctl disable carbonian-nouveau.service 2>/dev/null || true
+    rm -f "$grubcfg" "$unit"
+    # its KMS (Wayland needs it; 550 has it off) and its console framebuffer
+    [ -e /etc/modprobe.d/carbonian-nvidia.conf ] ||
+      printf 'options nvidia-drm modeset=1 fbdev=1
+options nvidia NVreg_PreserveVideoMemoryAllocations=1
+' > /etc/modprobe.d/carbonian-nvidia.conf
+    # 560 and later draw a screen wired to the NVIDIA (tested: 580 on the Dell's GTX 1050 Ti, with
+    # explicit sync); 550 cannot, so the compositor stays on the boot GPU there
+    major=$(modinfo -F version nvidia 2>/dev/null | cut -d. -f1)
+    if [ "${major:-0}" -ge 560 ]; then set_gpu all; else set_gpu boot; fi
+    update-grub 2>/dev/null
+    update-initramfs -u
+    echo "nvidia ${major:-?} at the next boot (gpu $(sed -n 's/^gpu //p' "$display"))"
+    ;;
+  *)
+    echo "usage: carbonian-gpu-driver nouveau|nvidia|status" >&2
+    exit 2
+    ;;
+esac

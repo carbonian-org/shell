@@ -8,7 +8,7 @@
 set -u
 ensure() {
 	tmux has-session -t quick 2>/dev/null && return 0
-	tmux new-session -d -s quick -n quick -x 64 -y 22 /usr/lib/carbonian/quick-settings
+	tmux new-session -d -s quick -n quick -x 64 -y 32 /usr/lib/carbonian/quick-settings
 	tmux set -t quick status off \; set -t quick destroy-unattached off \
 		\; set -w -t quick: remain-on-exit on \; set-hook -t quick pane-died 'run-shell -b "carbonian-respawn #{pane_id}"'
 }

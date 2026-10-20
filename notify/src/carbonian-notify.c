@@ -16,6 +16,9 @@
 #include <signal.h>
 #include <spawn.h>
 #include <stdbool.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -171,8 +174,47 @@ static void tmux_text(char *out, size_t size, const char *s, int max) {
 	out[o] = 0;
 }
 
-// a toast: the notification for a moment in the status line of each terminal on tmux
+// the compositor draws the toast when it can (carbonian-shell's control socket): a card in a
+// corner of the screen. One line, tab-separated; tabs and newlines in the text become spaces.
+static void flat(char *out, size_t n, const char *in) {
+	size_t o = 0;
+	for (; in && *in && o + 1 < n; in++) out[o++] = (*in == '\t' || *in == '\n' || *in == '\r') ? ' ' : *in;
+	out[o] = 0;
+}
+
+static bool toast_shell(const struct note *n) {
+	const char *rt = getenv("XDG_RUNTIME_DIR");
+	if (rt == NULL) return false;
+	struct sockaddr_un addr = {.sun_family = AF_UNIX};
+	snprintf(addr.sun_path, sizeof addr.sun_path, "%s/carbonian-shell.sock", rt);
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (fd < 0) return false;
+	if (connect(fd, (struct sockaddr *)&addr, sizeof addr) < 0) {
+		close(fd);
+		return false;
+	}
+	char app[64], sum[200], body[400], line[800];
+	flat(app, sizeof app, n->app);
+	flat(sum, sizeof sum, n->summary);
+	flat(body, sizeof body, n->body);
+	int len = snprintf(line, sizeof line, "toast\t%u\t%d\t%s\t%s\t%s\n", n->id, n->urgency, app, sum, body);
+	if (len >= (int)sizeof line) { line[sizeof line - 2] = '\n'; line[sizeof line - 1] = 0; len = (int)sizeof line - 1; }
+	bool ok = write(fd, line, (size_t)len) == len;
+	char reply[64] = "";
+	if (ok) {
+		struct timeval tv = {.tv_sec = 1};
+		setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+		ssize_t r = read(fd, reply, sizeof reply - 1);
+		ok = r > 2 && strncmp(reply, "ok", 2) == 0;
+	}
+	close(fd);
+	return ok;
+}
+
+// a toast: by the compositor (above); without it, the notification for a moment in the status line
+// of each terminal on tmux
 static void toast(const struct note *n) {
+	if (toast_shell(n)) return;
 	char app[200], sum[600], body[600], msg[1600];
 	tmux_text(app, sizeof app, n->app, 30);
 	tmux_text(sum, sizeof sum, n->summary, 60);
@@ -404,6 +446,10 @@ static int on_watcher(sd_bus_message *m, void *data, sd_bus_error *err) {
 }
 
 static void sni_changed(sd_bus *bus) {
+	// the bell by the date in tmux's status line: filled while there are notifications
+	char cmd[160];
+	snprintf(cmd, sizeof cmd, "tmux set-option -g @carbonian-notes %d 2>/dev/null && tmux refresh-client -S 2>/dev/null", nnotes);
+	if (system(cmd) == -1) { /* no tmux: no status line to tell */ }
 	sd_bus_emit_signal(bus, SNI_PATH, SNI, "NewStatus", "s", nnotes > 0 ? "NeedsAttention" : "Active");
 	sd_bus_emit_signal(bus, SNI_PATH, SNI, "NewIcon", "");
 }
@@ -434,6 +480,7 @@ static int daemon_main(void) {
 		"arg0='org.kde.StatusNotifierWatcher'", on_watcher, NULL);
 	sni_register(bus);
 	daemon_bus = bus;
+	sni_changed(bus);   // the bell by the date: how many there are from the start
 	for (;;) {
 		r = sd_bus_process(bus, NULL);
 		if (r < 0) break;

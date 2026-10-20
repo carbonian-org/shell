@@ -1,0 +1,2 @@
+option('floating', type: 'boolean', value: false,
+  description: 'Floating windows and panes: the float button on frames and panes, Super+T (off until the mode is reworked)')

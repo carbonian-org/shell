@@ -1,0 +1,20 @@
+#!/bin/sh
+# carbonian-idle: what happens when nobody touches the machine. Started by carbonian-shell with the
+# session; swayidle watches idle (ext-idle-notify), which a playing video or "stay awake"
+# (carbonian-ctl idle off, the quick settings) hold back.
+# ~/.config/carbonian/idle.conf, minutes, 0 for never:
+#   lock=10        lock the session
+#   screens=15     turn the screens off (any key or move turns them on)
+# The session is also locked before the machine sleeps (the lid, the power menu).
+lock=10
+screens=15
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/idle.conf
+if [ -r "$conf" ]; then
+	v=$(sed -n 's/^[[:space:]]*lock[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$conf" | tail -n 1); [ -n "$v" ] && lock=$v
+	v=$(sed -n 's/^[[:space:]]*screens[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$conf" | tail -n 1); [ -n "$v" ] && screens=$v
+fi
+command -v swayidle >/dev/null 2>&1 || exit 0
+set -- -w
+[ "$lock" -gt 0 ] && set -- "$@" timeout $((lock * 60)) 'carbonian-ctl lock'
+[ "$screens" -gt 0 ] && set -- "$@" timeout $((screens * 60)) 'carbonian-ctl power off' resume 'carbonian-ctl power on'
+exec swayidle "$@" before-sleep 'carbonian-lock -f' after-resume 'carbonian-ctl power on'

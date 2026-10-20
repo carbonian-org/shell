@@ -4,6 +4,9 @@
 user_shell=$(getent passwd "$(id -un)" | cut -d: -f7)
 export SHELL="${user_shell:-/bin/sh}"
 
+# the GPUs it drives (/etc/carbonian/display.conf: "gpu boot|all|other")
+[ -r /usr/lib/carbonian/carbonian-gpu-env ] && . /usr/lib/carbonian/carbonian-gpu-env
+
 # keyboard layout for the compositor, from the console setting
 if [ -r /etc/default/keyboard ]; then
   . /etc/default/keyboard

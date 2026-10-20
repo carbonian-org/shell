@@ -34,6 +34,7 @@ struct dock {
 	void *data;
 	struct dock_state state;
 
+	double scale;                   // dock_set_scale
 	int fd;                         // the control client (a socketpair end), or -1
 	struct wl_event_source *source;
 	char in[65536];
@@ -99,7 +100,9 @@ static void copy(char *dst, size_t size, const char *src) {
 	snprintf(dst, size, "%s", src);
 }
 
-static void parse(struct dock_state *st, char *text) {
+// want: the session the dock follows (its terminal: other clients, on other sessions, are other
+// screens' terminals and the panels)
+static void parse(struct dock_state *st, char *text, const char *want, double scale) {
 	memset(st, 0, sizeof(*st));
 	char session[128] = "";
 	int win_rows = 0;
@@ -110,10 +113,11 @@ static void parse(struct dock_state *st, char *text) {
 	for (char *save, *line = strtok_r(text, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
 		char *f[21];
 		int n = split(line, f, 21);      // the last field, the title, keeps any '|' it has
-		if (f[0][0] == 'C' && n >= 10 && !have_client && atoi(f[9]) == 0) {
+		if (f[0][0] == 'C' && n >= 10 && !have_client && atoi(f[9]) == 0 &&
+				(want == NULL || !want[0] || strcmp(f[8], want) == 0)) {
 			have_client = true;
-			st->cell_w = atoi(f[1]);
-			st->cell_h = atoi(f[2]);
+			st->cell_w = atoi(f[1]) / (scale > 0 ? scale : 1);
+			st->cell_h = atoi(f[2]) / (scale > 0 ? scale : 1);
 			st->cols = atoi(f[3]);
 			st->rows = atoi(f[4]);
 			st->key_table_root = strcmp(f[5], "root") == 0;
@@ -252,7 +256,7 @@ static void arm_timer(struct dock *d) {
 
 static void deliver(struct dock *d) {
 	d->block[d->block_len] = 0;
-	parse(&d->state, d->block);
+	parse(&d->state, d->block, d->session, d->scale);
 	d->answers++;
 	d->query_inflight = false;
 	if (!d->quiet && d->update) d->update(d->data, &d->state);
@@ -554,9 +558,14 @@ struct dock *dock_create(struct wl_event_loop *loop, dock_update_fn update, void
 	d->update = update;
 	d->data = data;
 	d->fd = -1;
+	d->scale = 1;
 	d->timer = wl_event_loop_add_timer(loop, poll_tick, d);
 	read_pad(d);
 	return d;
+}
+
+void dock_set_scale(struct dock *d, double scale) {
+	if (d != NULL && scale > 0) d->scale = scale;
 }
 
 void dock_destroy(struct dock *d) {
@@ -571,6 +580,7 @@ const struct dock_state *dock_get(const struct dock *d) {
 }
 
 void dock_float_pane(struct dock *d, const char *id) {
+	if (!CARBONIAN_FLOATING) return;   // built without floating panes
 	const struct dock_pane *pane = dock_pane_by_id(d, id);
 	if (pane == NULL) return;
 	const struct dock_state *st = &d->state;

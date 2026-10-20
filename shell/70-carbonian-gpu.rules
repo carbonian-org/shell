@@ -1,0 +1,4 @@
+# carbonian-shell: stable names for the display GPUs (card numbers change from boot to boot),
+# for carbonian-gpu-env: /dev/dri/boot-gpu shows the boot, /dev/dri/other-gpu is the other one
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ATTRS{boot_vga}=="1", SYMLINK+="dri/boot-gpu"
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", ATTRS{boot_vga}=="0", SYMLINK+="dri/other-gpu"
