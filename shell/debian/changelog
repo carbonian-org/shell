@@ -1,3 +1,11 @@
+carbonian-shell (0.24.24) unstable; urgency=medium
+
+  * carbonian-quick, -launch, -drawer and -widgets ask the compositor only through carbonian-ctl: the fallback
+    that found it with pgrep and sent it a signal is gone (the scripts come with the compositor, so the control
+    socket is always there).
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 15:37:32 -0300
+
 carbonian-shell (0.24.23) unstable; urgency=medium
 
   * Three crashes found by a stress test (tools/carbonian-stress in the control repository):
