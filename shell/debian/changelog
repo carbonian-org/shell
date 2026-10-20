@@ -1,3 +1,14 @@
+carbonian-shell (0.24.14) unstable; urgency=medium
+
+  * The notifications pile as a deck of cards (mode "pile"): the oldest on top, each newer one tucked
+    underneath it and a row and a half lower, its last line of text showing, up to five; a sixth
+    sends the oldest away. When the top one goes, the next moves up. The cards are opaque.
+  * A card that had to move (the ones above it went) stayed where it was: the move started again at
+    every frame, comparing its target with where the card was. It keeps the target of the move now.
+  * /tmp/carbonian-debug-toasts logs what happens to each card (on screen, evicted, expired).
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 02:20:00 -0300
+
 carbonian-shell (0.24.13) unstable; urgency=medium
 
   * The notifications' edge and app name are the palette's accent (red when critical), not ANSI green:

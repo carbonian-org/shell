@@ -382,7 +382,7 @@ struct toast {
 	long shown;               // when it came on screen (0: waiting, queue style)
 	long until;               // when it goes
 	long leaving;             // when it started to go (0: not yet)
-	float y, y_from;          // where it is, and where its move started
+	float y, y_from, y_to;    // where it is, where its move started, and where it is going
 	long moved;               // when its move started
 	int w, h;
 };
@@ -768,7 +768,7 @@ static void sheet_set(struct sheet *sheet, bool open);
 #define TOAST_MS 5000
 #define TOAST_CRITICAL_MS (24L * 3600 * 1000)   // critical: until clicked (the spec: no expiry)
 #define TOAST_MOVE_MS 260
-#define TOAST_PILE 4
+#define TOAST_PILE 5          // a deck of at most this many cards (a sixth sends the oldest away)
 #define TOAST_COLS 44
 
 static void toasts_path(char *path, size_t n) {
@@ -906,7 +906,7 @@ static void toast_draw(struct shell *shell, struct toast *t) {
 		return;
 	}
 	const uint32_t *palette = pal.ansi;
-	float a = 0.96f;
+	float a = 1.0f;   // opaque: in the deck, the text of the cards underneath must not show through
 	pixman_color_t bg = {
 		.red = (uint16_t)(((palette[0] >> 16) & 0xff) * 257 * a), .green = (uint16_t)(((palette[0] >> 8) & 0xff) * 257 * a),
 		.blue = (uint16_t)((palette[0] & 0xff) * 257 * a), .alpha = (uint16_t)(0xffff * a),
@@ -931,25 +931,44 @@ static float ease_out(float t) {
 	return 1 - (1 - t) * (1 - t) * (1 - t);
 }
 
-// where each one is now; true while something moves (the timer runs at the frame rate)
+// where each one is now; true while something moves (the timer runs at the frame rate).
+// A deck of cards: the oldest at the corner and on top, each newer one a row lower (towards the middle
+// of the screen) and tucked underneath, its lower edge peeking out; when the top one goes, the next
+// moves up. A card leaving keeps its place and slides away.
 static bool toasts_layout(struct shell *shell, long now) {
 	struct wlr_box b = output_box(shell, focus_screen(shell));
 	int margin = shell->frame_font ? text_font_cell_height(shell->frame_font) : 16;
+	int step = margin * 3 / 2;   // a row and a half: the lower card's last line of text shows whole
 	int bar = margin * 2;   // the status line and a gap, at the bottom
 	bool moving = false;
-	float offset = 0;
+	int active = 0;
+	for (struct toast *t = shell->toasts; t; t = t->next) {
+		if (t->c != NULL && t->shown != 0 && !t->leaving) active++;
+	}
+	struct toast *order[32];   // newest first, for the stacking at the end
+	int n_order = 0;
+	int rank = active;   // the newest takes the last place
 	for (struct toast *t = shell->toasts; t; t = t->next) {
 		if (t->c == NULL || t->shown == 0) continue;
-		// the place in the pile: from the corner, newest first
-		float want = shell->toast_bottom ? b.y + b.height - bar - offset - t->h : b.y + margin + offset;
-		if (t->leaving == 0) offset += t->h + margin / 2;
-		if (t->moved == 0 || fabsf(want - t->y) > 0.5f) {
-			if (t->moved == 0) { t->y = want; t->y_from = want; }
-			else if (fabsf(want - t->y_from) > 0.5f && (now - t->moved) > 0) { t->y_from = t->y; }
+		float want;
+		if (t->leaving) {
+			want = t->y;   // it keeps its place while it goes
+		} else {
+			rank--;
+			want = shell->toast_bottom ? b.y + b.height - bar - t->h - rank * step : b.y + margin + rank * step;
+		}
+		// a move starts when the place it should be at changes (compared with where the last move was
+		// going, not with where the card is now: it would start again at every frame and never get there)
+		if (t->moved == 0) {
+			t->y = t->y_from = t->y_to = want;
+			t->moved = now;
+		} else if (fabsf(want - t->y_to) > 0.5f) {
+			t->y_from = t->y;
+			t->y_to = want;
 			t->moved = now;
 		}
 		float k = ease_out(anim_t(now - t->moved, TOAST_MOVE_MS));
-		float y = t->y_from + (want - t->y_from) * k;
+		float y = t->y_from + (t->y_to - t->y_from) * k;
 		t->y = y;
 		if (k < 1) moving = true;
 		// in from the right edge; out to it, fading
@@ -960,9 +979,14 @@ static bool toasts_layout(struct shell *shell, long now) {
 		int x = (int)lroundf(x_off + (x_rest - x_off) * in + (x_off - x_rest) * out);
 		canvas_set_position(t->c, x, (int)lroundf(y));
 		canvas_set_opacity(t->c, 1 - out);
+		if (n_order < 32) order[n_order++] = t;
 	}
+	// the stacking: the oldest on top, each newer one tucked underneath it (raised newest first)
+	for (int i = 0; i < n_order; i++) wlr_scene_node_raise_to_top(&order[i]->c->node->node);
 	return moving;
 }
+
+static void toast_probe(const char *what, const struct toast *t, int live);
 
 static int toast_tick(void *data) {
 	struct shell *shell = data;
@@ -975,7 +999,10 @@ static int toast_tick(void *data) {
 			toast_free(t);
 			continue;
 		}
-		if (t->shown && !t->leaving && now >= t->until) t->leaving = now;
+		if (t->shown && !t->leaving && now >= t->until) {
+			toast_probe("expired", t, 0);
+			t->leaving = now;
+		}
 		pp = &t->next;
 	}
 	// queue: the oldest waiting one comes on when nothing else shows; pile: the newest few
@@ -991,6 +1018,7 @@ static int toast_tick(void *data) {
 		toast_draw(shell, t);
 		t->shown = now;
 		t->until = now + (t->urgency == 2 ? TOAST_CRITICAL_MS : TOAST_MS);
+		toast_probe("on screen", t, showing);
 	}
 	bool moving = toasts_layout(shell, now);
 	// the next moment anything changes
@@ -1016,6 +1044,12 @@ static void toast_text(char *out, size_t n, const char *in) {   // one line, no 
 
 static bool toasts_layout(struct shell *shell, long now);
 
+static void toast_probe(const char *what, const struct toast *t, int live) {   // (debug: /tmp/carbonian-debug-toasts)
+	if (access("/tmp/carbonian-debug-toasts", F_OK) != 0) return;
+	fprintf(stderr, "toast %s id=%u urgency=%d shown=%d leaving=%d live=%d %.30s\n", what, t ? t->id : 0,
+		t ? t->urgency : 0, t ? t->shown != 0 : 0, t ? t->leaving != 0 : 0, live, t ? t->summary : "");
+}
+
 static void toast_add(struct shell *shell, uint32_t id, int urgency, const char *app, const char *summary, const char *body) {
 	if (shell->greeter_mode || shell->greeter != NULL || shell->drawer.open) return;
 	if (shell->locked) return;   // nothing shows over the lock (the drawer keeps them)
@@ -1029,7 +1063,10 @@ static void toast_add(struct shell *shell, uint32_t id, int urgency, const char 
 	}
 	// the same notification again (an update): the old card goes
 	for (struct toast *t = shell->toasts; t; t = t->next) {
-		if (id != 0 && t->id == id && !t->leaving) t->leaving = t->shown ? now_ms() : 1;
+		if (id != 0 && t->id == id && !t->leaving) {
+			toast_probe("replaced by the same id", t, 0);
+			t->leaving = t->shown ? now_ms() : 1;
+		}
 	}
 	// the very same text while its card is up (a chat's repeated message, a script in a loop):
 	// one card that counts, and stays its time again
@@ -1055,10 +1092,18 @@ static void toast_add(struct shell *shell, uint32_t id, int urgency, const char 
 	toast_text(t->body, sizeof t->body, body);
 	t->next = shell->toasts;
 	shell->toasts = t;
-	// pile: more than fit, the oldest goes now
-	int n = 0;
-	for (struct toast *u = shell->toasts; u; u = u->next) {
-		if (u->shown && !u->leaving && ++n >= TOAST_PILE && !shell->toast_queue) u->leaving = now_ms();
+	// pile: the deck holds TOAST_PILE cards; with it full (counting the new one), the oldest go now
+	if (!shell->toast_queue) {
+		for (;;) {
+			int live = 0;
+			struct toast *oldest = NULL;
+			for (struct toast *u = shell->toasts; u; u = u->next) {
+				if (u->shown && !u->leaving) { live++; oldest = u; }   // the list is newest first: the last is the oldest
+			}
+			if (live < TOAST_PILE || oldest == NULL) break;
+			toast_probe("evicted: the deck is full", oldest, live);
+			oldest->leaving = now_ms();
+		}
 	}
 	if (shell->toast_timer == NULL) {
 		shell->toast_timer = wl_event_loop_add_timer(wl_display_get_event_loop(shell->display), toast_tick, shell);
