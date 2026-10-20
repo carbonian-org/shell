@@ -329,6 +329,10 @@ struct shell {
 	struct wl_event_source *hotcorner_timer;   // the pointer rested in the screen's lower left corner this long
 	bool hotcorner_in;               // it is in the corner now (it opens the hot spot once per visit)
 	struct canvas *corner_glow;      // the faint glow in that corner, brighter as the pointer nears it
+	int hotcorner_corner;            // hotspot.conf "corner": 0 bottom-left, 1 bottom-right, 2 top-left, 3 top-right, -1 none
+	int hotcorner_ms;                // "dwell": how long the pointer rests in it
+	bool corner_glow_off;            // "glow off"
+	int hotspot_size_pct;            // "size": the panels' share of the screen (the hot spot and the monitor)
 	struct overview *overview;         // every space at once (three fingers up, Super+Up)
 	struct wlr_buffer *widgets_picture;   // the widgets as they last closed, small (for it)
 	// the overview live: the spaces not on screen drawn from their panes' text, once a second
@@ -2632,21 +2636,87 @@ static bool frames_follow(struct shell *shell) {
 
 static void pointer_crossed(struct shell *shell);
 
-// ---- the hot spot's hot corner: the pointer rests in a screen's lower left corner ----
+// ---- the hot spot's hot corner: the pointer rests in a corner of a screen ----
 //
 // A panel of 80% of the screen over a shadow (carbonian-hotspot: a tmux session of its own, its
-// program in hotspot.conf). The pointer pushed into the lower left corner of a screen and held
-// there a moment opens it, and does again to close it; a click outside closes it too. It acts
-// once per visit: the pointer has to leave the corner before it can ask again.
-#define HOTCORNER_PX 3       // the corner: this many px from the left and the bottom edges
-#define HOTCORNER_MS 280     // the pointer rests there this long
+// program in hotspot.conf). The pointer pushed into the corner (the lower left one by default) and
+// held there a moment opens it, and does again to close it; a click outside closes it too. It acts
+// once per visit: the pointer has to leave the corner before it can ask again. hotspot.conf
+// (/etc/carbonian/, then ~/.config/carbonian/, which wins) says, one "key value" per line, in this
+// order (when, what, how it looks; the program is for carbonian-hotspot):
+//   corner bottom-left|bottom-right|top-left|top-right|none     dwell 280ms
+//   program <a terminal app>
+//   size 80% (of the screen, 50-100)                            glow on|off
+// and "carbonian-ctl hotspot reload" reads it again. docs/configuration.md has the convention.
+#define HOTCORNER_PX 3       // the corner: this many px from the two edges
+#define HOTCORNER_MS 280     // the pointer rests there this long (the default)
+#define HOTSPOT_SIZE 80      // the panel's share of the screen (the default)
 
 #define CORNER_GLOW_R 55    // the glow's radius (px)
 #define CORNER_GLOW_NEAR 85 // it starts to show when the pointer is this near the corner (px)
 
-static void corner_glow_drop(struct shell *shell) {   // (the palette changed: drawn again at the next use)
+static void corner_glow_drop(struct shell *shell) {   // (the palette or the corner changed: drawn again at the next use)
 	if (shell->corner_glow != NULL) canvas_destroy(shell->corner_glow);
 	shell->corner_glow = NULL;
+}
+
+// a duration: "280ms", "0.3s" or a bare number of ms; -1 when it is not one
+static int conf_duration_ms(const char *v) {
+	char *end;
+	double n = strtod(v, &end);
+	if (end == v || n < 0) return -1;
+	if (strcmp(end, "s") == 0) return (int)(n * 1000);
+	if (*end == 0 || strcmp(end, "ms") == 0) return (int)n;
+	return -1;
+}
+
+static void hotspot_conf_read(struct shell *shell, const char *path) {
+	FILE *f = fopen(path, "r");
+	if (f == NULL) return;
+	char line[256], key[32], val[64];
+	while (fgets(line, sizeof line, f)) {
+		char *eq = strchr(line, '=');   // "key=value" is read as "key value"
+		if (eq != NULL && strchr(line, ' ') == NULL) *eq = ' ';
+		if (sscanf(line, " %31s %63s", key, val) != 2 || key[0] == '#') continue;
+		if (strcmp(key, "corner") == 0) {
+			if (strcmp(val, "bottom-left") == 0) shell->hotcorner_corner = 0;
+			else if (strcmp(val, "bottom-right") == 0) shell->hotcorner_corner = 1;
+			else if (strcmp(val, "top-left") == 0) shell->hotcorner_corner = 2;
+			else if (strcmp(val, "top-right") == 0) shell->hotcorner_corner = 3;
+			else if (strcmp(val, "none") == 0 || strcmp(val, "off") == 0) shell->hotcorner_corner = -1;
+		} else if (strcmp(key, "dwell") == 0) {
+			int ms = conf_duration_ms(val);
+			if (ms >= 100 && ms <= 3000) shell->hotcorner_ms = ms;
+		} else if (strcmp(key, "glow") == 0) {
+			shell->corner_glow_off = strcmp(val, "off") == 0;
+		} else if (strcmp(key, "size") == 0) {
+			int pct = atoi(val);   // "80%" or "80"
+			if (pct >= 50 && pct <= 100) shell->hotspot_size_pct = pct;
+		}
+	}
+	fclose(f);
+}
+
+// the defaults, then /etc/carbonian/hotspot.conf, then the user's
+static void hotspot_conf_load(struct shell *shell) {
+	shell->hotcorner_corner = 0;
+	shell->hotcorner_ms = HOTCORNER_MS;
+	shell->corner_glow_off = false;
+	shell->hotspot_size_pct = HOTSPOT_SIZE;
+	hotspot_conf_read(shell, "/etc/carbonian/hotspot.conf");
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	char path[512] = "";
+	if (xdg && xdg[0]) snprintf(path, sizeof path, "%s/carbonian/hotspot.conf", xdg);
+	else if (home) snprintf(path, sizeof path, "%s/.config/carbonian/hotspot.conf", home);
+	if (path[0]) hotspot_conf_read(shell, path);
+	corner_glow_drop(shell);
+}
+
+// where the corner is on a screen (b), and which way the glow's quarter disc opens
+static void corner_point(struct shell *shell, struct wlr_box b, int *cx, int *cy) {
+	int c = shell->hotcorner_corner;
+	*cx = (c == 1 || c == 3) ? b.x + b.width : b.x;
+	*cy = (c == 0 || c == 1) ? b.y + b.height : b.y;
 }
 
 static struct canvas *corner_glow_get(struct shell *shell) {
@@ -2656,10 +2726,12 @@ static struct canvas *corner_glow_get(struct shell *shell) {
 	float acc[4];
 	palette_rgba(PAL_ACCENT, acc);
 	canvas_clear(c);
+	int corner = shell->hotcorner_corner;
+	double px = (corner == 1 || corner == 3) ? CORNER_GLOW_R : 0, py = (corner == 0 || corner == 1) ? CORNER_GLOW_R : 0;
 	for (int y = 0; y < CORNER_GLOW_R; y++) {
 		for (int x = 0; x < CORNER_GLOW_R; x++) {
-			// distance from the screen's corner (the canvas' lower left), 0..1 over the radius
-			double d = hypot(x + 0.5, (CORNER_GLOW_R - y) - 0.5) / CORNER_GLOW_R;
+			// distance from the screen's corner (the canvas' own corner), 0..1 over the radius
+			double d = hypot(x + 0.5 - px, y + 0.5 - py) / CORNER_GLOW_R;
 			if (d >= 1) continue;
 			double a = 0.6 * (1 - d) * (1 - d);   // soft: quadratic falloff
 			uint32_t A = (uint32_t)(a * 255), R = (uint32_t)(acc[0] * a * 255), G = (uint32_t)(acc[1] * a * 255),
@@ -2673,15 +2745,23 @@ static struct canvas *corner_glow_get(struct shell *shell) {
 	return c;
 }
 
-// the glow follows the pointer's distance to the lower left corner of the screen it is on
+// the glow follows the pointer's distance to the corner of the screen it is on
 static void corner_glow_update(struct shell *shell, struct wlr_output *wo, struct wlr_box b) {
-	double d = hypot(shell->cursor->x - b.x, b.y + b.height - shell->cursor->y);
+	if (shell->corner_glow_off || shell->hotcorner_corner < 0) {
+		if (shell->corner_glow != NULL) canvas_set_opacity(shell->corner_glow, 0);
+		return;
+	}
+	int cx, cy;
+	corner_point(shell, b, &cx, &cy);
+	double d = hypot(shell->cursor->x - cx, shell->cursor->y - cy);
 	float o = d >= CORNER_GLOW_NEAR || wo == NULL ? 0 : (float)(1 - d / CORNER_GLOW_NEAR);
 	if (shell->hotcorner_in) o = 1;
 	if (o <= 0 && shell->corner_glow == NULL) return;
 	struct canvas *c = corner_glow_get(shell);
 	if (c == NULL) return;
-	canvas_set_position(c, b.x, b.y + b.height - CORNER_GLOW_R);
+	bool right = shell->hotcorner_corner == 1 || shell->hotcorner_corner == 3;
+	bool bottom = shell->hotcorner_corner == 0 || shell->hotcorner_corner == 1;
+	canvas_set_position(c, right ? b.x + b.width - CORNER_GLOW_R : b.x, bottom ? b.y + b.height - CORNER_GLOW_R : b.y);
 	canvas_set_opacity(c, o * o);   // gentle at first, quicker near the corner
 	if (o > 0) wlr_scene_node_raise_to_top(&c->node->node);
 }
@@ -2702,7 +2782,10 @@ static void hotcorner_check(struct shell *shell) {
 		wo = wlr_output_layout_output_at(shell->output_layout, shell->cursor->x, shell->cursor->y);
 		if (wo != NULL) {
 			wlr_output_layout_get_box(shell->output_layout, wo, &b);
-			in = shell->cursor->x < b.x + HOTCORNER_PX && shell->cursor->y >= b.y + b.height - HOTCORNER_PX;
+			int c = shell->hotcorner_corner;
+			bool left = shell->cursor->x < b.x + HOTCORNER_PX, right = shell->cursor->x >= b.x + b.width - HOTCORNER_PX;
+			bool top = shell->cursor->y < b.y + HOTCORNER_PX, bottom = shell->cursor->y >= b.y + b.height - HOTCORNER_PX;
+			in = (c == 0 && left && bottom) || (c == 1 && right && bottom) || (c == 2 && left && top) || (c == 3 && right && top);
 		}
 	}
 	if (in != shell->hotcorner_in) {
@@ -2710,7 +2793,7 @@ static void hotcorner_check(struct shell *shell) {
 		if (shell->hotcorner_timer == NULL) {
 			shell->hotcorner_timer = wl_event_loop_add_timer(wl_display_get_event_loop(shell->display), hotcorner_fire, shell);
 		}
-		wl_event_source_timer_update(shell->hotcorner_timer, in ? HOTCORNER_MS : 0);
+		wl_event_source_timer_update(shell->hotcorner_timer, in ? shell->hotcorner_ms : 0);
 	}
 	corner_glow_update(shell, wo, b);
 }
@@ -5684,8 +5767,9 @@ static struct wlr_box sheet_box(struct sheet *sheet) {
 		return b;
 	}
 	if (sheet->edge == 'h') {   // the hot spot: 80% of the screen, in the middle
-		b.width = screen.width * 80 / 100;
-		b.height = screen.height * 80 / 100;
+		int pct = sheet->shell->hotspot_size_pct > 0 ? sheet->shell->hotspot_size_pct : 80;   // hotspot.conf "size"
+		b.width = screen.width * pct / 100;
+		b.height = screen.height * pct / 100;
 		b.x = screen.x + (screen.width - b.width) / 2;
 		b.y = screen.y + (screen.height - b.height) / 2;
 		return b;
@@ -6221,6 +6305,12 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		strcmp(verb, "quick") == 0 ? &shell->quick : strcmp(verb, "launcher") == 0 ? &shell->launcher :
 		strcmp(verb, "hotspot") == 0 ? &shell->hotspot : strcmp(verb, "monitor") == 0 ? &shell->monitor : NULL;
 	bool want;
+	if (strcmp(verb, "hotspot") == 0 && arg != NULL && strcmp(arg, "reload") == 0) {   // hotspot.conf again
+		hotspot_conf_load(shell);
+		if (shell->hotspot.top != NULL) sheet_resize(&shell->hotspot);
+		if (shell->monitor.top != NULL) sheet_resize(&shell->monitor);
+		return "ok reloaded";
+	}
 	if (sheet != NULL || strcmp(verb, "overview") == 0) {
 		if (shell->greeter != NULL || shell->dock == NULL) return "error: no session here";
 		bool now = sheet != NULL ? sheet->open : overview_up(shell);
@@ -6674,6 +6764,7 @@ int main(int argc, char *argv[]) {
 	wl_event_loop_add_signal(loop, SIGUSR1, handle_widgets_signal, &shell);   // carbonian-widgets toggle
 	sheet_init(&shell, &shell.quick, "quick", "exec carbonian-quick terminal", 'q', loop);
 	wl_event_loop_add_signal(loop, SIGRTMIN, handle_quick_signal, &shell);    // carbonian-quick toggle
+	hotspot_conf_load(&shell);
 	sheet_init(&shell, &shell.launcher, "launcher", "exec carbonian-launch terminal", 'c', loop);
 	sheet_init(&shell, &shell.hotspot, "hotspot", "exec carbonian-hotspot terminal", 'h', loop);
 	sheet_init(&shell, &shell.monitor, "monitor", "exec carbonian-monitor terminal", 'h', loop);

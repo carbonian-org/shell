@@ -5,9 +5,9 @@
 #   carbonian-hotspot [toggle]   open or close it (asks carbonian-shell: carbonian-ctl hotspot)
 #   carbonian-hotspot ensure     build the session from hotspot.conf if it is not running
 #   carbonian-hotspot terminal   ensure, then the terminal on it (what carbonian-shell starts)
-# hotspot.conf: ~/.config/carbonian/hotspot.conf, else /etc/carbonian/hotspot.conf; its first line that
-# is not a comment is the program (a terminal app). Without one, a shell. If the program exits it
-# starts again. ~/.config/carbonian/hotspot-hold: how many seconds Super is held (1 to 10).
+# hotspot.conf: ~/.config/carbonian/hotspot.conf, else /etc/carbonian/hotspot.conf; "program <a terminal app>"
+# is what it runs (a shell without one); if it exits it starts again. The corner, the dwell, the
+# size and the glow are the compositor's: they are in the same file (docs/configuration.md).
 set -u
 # programs of the rice live in /usr/games (cbonsai) and /usr/local/bin
 for d in /usr/local/bin /usr/games; do case ":$PATH:" in *:$d:*) ;; *) PATH=$PATH:$d ;; esac; done
@@ -15,10 +15,11 @@ export PATH
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/hotspot.conf
 [ -r "$conf" ] || conf=/etc/carbonian/hotspot.conf
 
-program() {
-	if [ -r "$conf" ]; then
-		grep -vE '^[[:space:]]*(#|$)' "$conf" | head -n1
-	fi
+program() {   # "program <command>" (the settings the compositor reads are skipped); a bare first line still works
+	[ -r "$conf" ] || return 0
+	p=$(sed -n 's/^[[:space:]]*program[[:space:]=][[:space:]]*//p' "$conf" | head -n1)
+	[ -n "$p" ] && { echo "$p"; return 0; }
+	grep -vE '^[[:space:]]*(#|$)' "$conf" | grep -vE '^[[:space:]]*(corner|dwell|glow|size)[[:space:]=]' | head -n1
 }
 
 ensure() {

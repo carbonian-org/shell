@@ -1,3 +1,13 @@
+carbonian-shell (0.24.12) unstable; urgency=medium
+
+  * The hot spot is configurable in hotspot.conf, one "key value" per line, units in the value
+    (docs/configuration.md): corner (bottom-left, bottom-right, top-left, top-right, none), dwell
+    (280ms, 0.3s), size (80%, of the hot spot and the hardware monitor), glow (on, off). The glow
+    opens towards the chosen corner. carbonian-ctl hotspot reload reads the file again.
+  * carbonian-hotspot reads "program <command>" (a bare first line still works).
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 01:50:00 -0300
+
 carbonian-shell (0.24.11) unstable; urgency=medium
 
   * The hardware monitor stops its program (SIGSTOP) while the panel is hidden, and lets it go on
