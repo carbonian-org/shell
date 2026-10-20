@@ -680,7 +680,7 @@ static int hints_show(void *data) {
 	struct text_grid *g = text_grid_create(cols, rows + 4);
 	if (g == NULL) return 0;
 	text_grid_move(g, 1, PAD);
-	text_grid_style(g, 2, 0, true);
+	text_grid_style(g, 5, 0, true);   // the accent
 	text_grid_puts(g, "Super +");
 	for (int i = 0; i < n; i++) {
 		int r = 3 + i / 2, c = PAD + (i % 2) * (KEYW + LABW + GAP);
@@ -704,9 +704,9 @@ static int hints_show(void *data) {
 		.red = (uint16_t)(((palette[0] >> 16) & 0xff) * 257 * a), .green = (uint16_t)(((palette[0] >> 8) & 0xff) * 257 * a),
 		.blue = (uint16_t)((palette[0] & 0xff) * 257 * a), .alpha = (uint16_t)(0xffff * a),
 	};
-	pixman_color_t edge = {
-		.red = ((palette[2] >> 16) & 0xff) * 257, .green = ((palette[2] >> 8) & 0xff) * 257,
-		.blue = (palette[2] & 0xff) * 257, .alpha = 0xffff,
+	pixman_color_t edge = {   // the palette's accent (ANSI magenta), as the panels' edges: not green
+		.red = ((palette[5] >> 16) & 0xff) * 257, .green = ((palette[5] >> 8) & 0xff) * 257,
+		.blue = (palette[5] & 0xff) * 257, .alpha = 0xffff,
 	};
 	pixman_image_fill_rectangles(PIXMAN_OP_SRC, c->image, &bg, 1, &(pixman_rectangle16_t){0, 0, (uint16_t)w, (uint16_t)h});
 	pixman_rectangle16_t edges[4] = {{0, 0, (uint16_t)w, 2}, {0, (int16_t)(h - 2), (uint16_t)w, 2},

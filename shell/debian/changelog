@@ -1,3 +1,10 @@
+carbonian-shell (0.24.8) unstable; urgency=medium
+
+  * The key hints (hold Super): the edge and the "Super +" title are the palette's accent, as the
+    panels' edges are, not ANSI green.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 01:20:00 -0300
+
 carbonian-shell (0.24.7) unstable; urgency=medium
 
   * The hardware monitor: a second panel in the hot spot's style (80% of the screen, thick edge,
