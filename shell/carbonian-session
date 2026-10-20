@@ -36,6 +36,28 @@ if command -v tmux >/dev/null 2>&1 && [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/
   tmux_opt="-t carbonian"
   term="$term sh -c 'tmux attach-session -t carbonian || exec \"\${SHELL:-/bin/sh}\" -l'"
 fi
+# The tmux server belongs to the user's manager, not to this login's scope: whoever ends the login
+# (loginctl terminate-session, a restart of the shell for a test) would kill it with everything in
+# its panes. It is moved as soon as it exists (the first pane has to start with the session's
+# environment, so it is not started apart); with linger on (loginctl enable-linger), the manager
+# stays after the logout, so the panes do too.
+if [ -n "$tmux_opt" ] && command -v busctl >/dev/null 2>&1; then
+  (
+    i=0
+    while [ "$i" -lt 150 ]; do
+      pid=$(tmux display-message -p '#{pid}' 2>/dev/null)
+      if [ -n "$pid" ]; then
+        grep -q 'session-' "/proc/$pid/cgroup" 2>/dev/null &&
+          busctl --user call org.freedesktop.systemd1 /org/freedesktop/systemd1 \
+            org.freedesktop.systemd1.Manager StartTransientUnit "ssa(sv)a(sa(sv))" \
+            carbonian-tmux.scope fail 2 PIDs au 1 "$pid" Description s "Carbonian tmux server" 0 >/dev/null 2>&1
+        break
+      fi
+      sleep 0.2
+      i=$((i + 1))
+    done
+  ) >/dev/null 2>&1 &
+fi
 # Without graphics (booted with carbonian.text, no GPU driver, or the compositor failed or was
 # stopped by carbonian-rescue): the same tmux session, on the console, so nothing is lost.
 text_session() {
