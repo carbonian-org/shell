@@ -1,3 +1,12 @@
+carbonian-shell (0.24.16) unstable; urgency=medium
+
+  * The login screen composes its own picture instead of reading the console's banner: the crystal on
+    the left; on its right, centred on the crystal, the system's name, the machine (model and host) and
+    the login and password fields on one left edge. The OS / Build / TTY table is gone, and the greeter
+    no longer depends on /run/carbonian/console-banner or console-prompt.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 20 Oct 2026 02:45:00 -0300
+
 carbonian-shell (0.24.15) unstable; urgency=medium
 
   * In the notifications' deck only the black end of each card underneath shows (half a row and the

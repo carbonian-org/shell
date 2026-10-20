@@ -20,8 +20,6 @@
 #include "palette.h"
 #include "text.h"
 
-#define BANNER "/run/carbonian/console-banner"   // fastfetch output, written at boot
-#define PROMPT "/run/carbonian/console-prompt"   // "row col" of the fields on the console
 #define CARBONIAN_SESSION "/usr/bin/carbonian-session"
 #define FONT "JetBrains Mono"
 #define FIELD_MAX 256
@@ -64,7 +62,6 @@ struct greeter {
 	int width, height;              // the screen
 	struct text_grid *banner;
 	struct canvas *banner_canvas;   // just the banner's box
-	struct timespec banner_mtime;   // reloaded when it changes (at boot the IP comes later)
 	struct text_grid *fields;
 	struct canvas *fields_canvas;   // FIELD_COLS x FIELD_ROWS cells under the info column
 	struct canvas *shards;          // the boot's shards, handed over (only at the first start)
@@ -109,20 +106,6 @@ static float smoothstep(float t) {
 	return t * t * (3 - 2 * t);
 }
 
-static char *read_file(const char *path, size_t *len) {
-	FILE *f = fopen(path, "rb");
-	if (f == NULL) return NULL;
-	size_t cap = 1 << 14, n = 0, r;
-	char *buf = malloc(cap);
-	while ((r = fread(buf + n, 1, cap - n, f)) > 0) {
-		n += r;
-		if (n == cap) buf = realloc(buf, cap *= 2);
-	}
-	fclose(f);
-	*len = n;
-	return buf;
-}
-
 // ---- drawing ----
 
 // the logo's purple (magenta, bright magenta) dimmed towards the background by k
@@ -137,6 +120,82 @@ static void pulse_palette(uint32_t out[16], float k) {
 		}
 		out[e] = r;
 	}
+}
+
+static void puts_ansi(struct text_grid *t, const char *s);
+
+// The login screen's own composition (it used to read the console's banner, with a table of
+// OS / Build / Host / TTY and the fields hung under it): the crystal on the left; on its right, at the
+// height of its middle, a block with the system's name, the machine, and under them the fields, all on
+// one left edge. The crystal is 24 cells wide and 16 tall; the block is 7 rows (name, machine, a gap,
+// login, password, a gap, the message) and starts 4 rows down, so its middle is the crystal's.
+static const char *const CRYSTAL[] = {
+	"\033[90m              .",
+	"\033[90m             /\033[35m^\033[90m\\",
+	"\033[90m            /\033[35m/|\\\033[90m\\",
+	"\033[90m           /\033[35m/ | \\\033[90m\\",
+	"\033[90m          /\033[35m/ \033[97m.\033[35m|\033[97m.\033[35m \\\033[90m\\",
+	"\033[90m         /\033[35m/  /\033[97m|\033[35m\\  \\\033[90m\\",
+	"\033[90m        /\033[35m/  / \033[97m|\033[35m \\  \\\033[90m\\",
+	"\033[90m       /\033[35m/__/  \033[97m|\033[35m  \\__\\\033[90m\\",
+	"\033[90m       \\\033[35m\\  \\  \033[97m|\033[35m  /  /\033[90m/",
+	"\033[90m        \\\033[35m\\  \\ \033[97m|\033[35m /  /\033[90m/",
+	"\033[90m         \\\033[35m\\  \\\033[97m|\033[35m/  /\033[90m/",
+	"\033[90m          \\\033[35m\\ \033[97m'|'\033[35m /\033[90m/",
+	"\033[90m           \\\033[35m\\ \033[97m|\033[35m /\033[90m/",
+	"\033[90m            \\\033[35m\\\033[97m|\033[35m/\033[90m/",
+	"\033[90m             \\\033[35m'\033[90m/",
+	"\033[90m              '",
+};
+#define CRYSTAL_ROWS ((int)(sizeof CRYSTAL / sizeof CRYSTAL[0]))
+#define CRYSTAL_COLS 24
+#define INFO_GAP 6        // between the crystal and the text
+#define BLOCK_ROW0 4      // the block's first row, in the crystal's rows
+#define FIELDS_ROW0 7     // login and password: three rows under the block's top
+
+// a value read from a file ("KEY=value" of os-release, or a one-line file), without its quotes and
+// newline; "" when there is none
+static void read_value(char *dst, size_t cap, const char *path, const char *key) {
+	dst[0] = 0;
+	FILE *f = fopen(path, "r");
+	if (f == NULL) return;
+	char line[256];
+	while (fgets(line, sizeof line, f)) {
+		char *v = line;
+		if (key != NULL) {
+			size_t kl = strlen(key);
+			if (strncmp(line, key, kl) != 0 || line[kl] != '=') continue;
+			v = line + kl + 1;
+		}
+		size_t n = strcspn(v, "\r\n");
+		v[n] = 0;
+		if (key != NULL && n >= 2 && v[0] == '"' && v[n - 1] == '"') { v[n - 1] = 0; v++; }
+		snprintf(dst, cap, "%.*s", (int)cap - 1, v);
+		break;
+	}
+	fclose(f);
+}
+
+static void compose_banner(struct greeter *g) {
+	struct text_grid *b = g->banner;
+	text_grid_clear(b);
+	for (int i = 0; i < CRYSTAL_ROWS; i++) {
+		text_grid_move(b, GRID_ROW0 + i, GRID_COL0);
+		puts_ansi(b, CRYSTAL[i]);
+	}
+	char name[128], model[128], host[128], line[512];
+	read_value(name, sizeof name, "/etc/os-release", "PRETTY_NAME");
+	if (name[0] == 0) snprintf(name, sizeof name, "Carbonian");
+	read_value(model, sizeof model, "/sys/class/dmi/id/product_name", NULL);
+	if (model[0] == 0) read_value(model, sizeof model, "/proc/device-tree/model", NULL);
+	if (gethostname(host, sizeof host) != 0) host[0] = 0;
+	g->info_col = GRID_COL0 + CRYSTAL_COLS + INFO_GAP;
+	text_grid_move(b, GRID_ROW0 + BLOCK_ROW0, g->info_col);
+	snprintf(line, sizeof line, "\033[1;35m%s\033[0m", name);
+	puts_ansi(b, line);
+	text_grid_move(b, GRID_ROW0 + BLOCK_ROW0 + 1, g->info_col);
+	snprintf(line, sizeof line, "\033[90m%s%s%s\033[0m", model, model[0] && host[0] ? "  \xc2\xb7  " : "", host);
+	puts_ansi(b, line);
 }
 
 static void draw_banner(struct greeter *g) {
@@ -718,40 +777,14 @@ struct greeter *greeter_create(struct wl_event_loop *loop, struct wlr_scene_tree
 // (re)read the banner and place it and the fields
 static void layout(struct greeter *g) {
 	int width = g->width, height = g->height;
-	struct stat st;
-	if (stat(BANNER, &st) == 0) g->banner_mtime = st.st_mtim;
-	size_t len = 0;
-	char *text = read_file(BANNER, &len);
-	text_grid_clear(g->banner);
-	text_grid_move(g->banner, GRID_ROW0, GRID_COL0);
-	if (text) {
-		text_grid_feed(g->banner, text, len);
-		free(text);
-	}
+	compose_banner(g);
 	struct text_grid *b = g->banner;
-	if (b->max_row < 0) {                         // no banner: a one-line placeholder
-		text_grid_move(b, GRID_ROW0, GRID_COL0);
-		puts_ansi(b, "\033[1;35mCarbonian\033[0m");
-	}
 
-	// the banner's box centred, a little above the middle; the fields where the console
-	// greeter puts them (under the info column, two rows below the logo)
+	// the picture centred, a little above the middle; the fields in its block, on the info column's edge
 	int bw = (b->max_col - b->min_col + 1) * g->cw, bh = (b->max_row - b->min_row + 1) * g->ch;
 	int bx = (width - bw) / 2, by = (height - bh) / 2 - 2 * g->ch;
-	int prow = 0, pcol = 0;
-	FILE *f = fopen(PROMPT, "r");
-	int frow, fcol;   // 1-based console cell; the banner file starts at console cell (1, 1)
-	if (f && fscanf(f, "%d %d", &frow, &fcol) == 2) {
-		prow = GRID_ROW0 + frow - 1;
-		pcol = GRID_COL0 + fcol - 1;
-	}
-	if (f) fclose(f);
-	if (prow <= b->max_row || pcol < b->min_col || pcol > b->max_col) {
-		prow = b->max_row + 2;                    // fallback: under the banner, centred-ish
-		pcol = b->min_col + (b->max_col - b->min_col) / 3;
-	}
+	int prow = GRID_ROW0 + FIELDS_ROW0, pcol = g->info_col;
 	int fx = bx + (pcol - b->min_col) * g->cw, fy = by + (prow - b->min_row) * g->ch;
-	g->info_col = pcol;
 
 	float opacity = g->banner_canvas ? g->banner_canvas->node->opacity : 0;
 	if (g->banner_canvas) canvas_destroy(g->banner_canvas);
@@ -764,10 +797,9 @@ static void layout(struct greeter *g) {
 	canvas_set_position(g->fields_canvas, fx, fy);
 }
 
-static bool banner_changed(struct greeter *g) {
-	struct stat st;
-	return stat(BANNER, &st) == 0 && (st.st_mtim.tv_sec != g->banner_mtime.tv_sec ||
-		st.st_mtim.tv_nsec != g->banner_mtime.tv_nsec);
+static bool banner_changed(struct greeter *g) {   // (the picture is composed here: nothing to watch)
+	(void)g;
+	return false;
 }
 
 void greeter_destroy(struct greeter *g) {
