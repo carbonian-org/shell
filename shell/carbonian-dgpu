@@ -3,6 +3,27 @@
 # compositor stays on the GPU that shows the boot. NVIDIA's own driver: its PRIME render offload
 # (OpenGL, EGL and Vulkan); any Mesa driver (nouveau, amdgpu, i915): DRI_PRIME.
 # CUDA needs none of this: it finds the NVIDIA GPU by itself.
+#   carbonian-dgpu auto 'LINE'   run the shell line on the dedicated GPU or not, by the "GPU" tile of the quick
+#                                settings (~/.config/carbonian/dgpu, else "dgpu" in power.conf, else auto):
+#                                auto = only in the performance power mode, always, never. The launcher uses it
+#                                for every app it starts. Nothing changes on a machine with one GPU.
+if [ "${1:-}" = auto ] && [ $# -eq 2 ]; then
+  mode=auto
+  for f in /etc/carbonian/power.conf ${HOME:+"${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/power.conf"}; do
+    [ -r "$f" ] || continue
+    v=$(sed -n 's/^[[:space:]]*dgpu[[:space:]][[:space:]]*\([a-z]*\).*/\1/p' "$f" | tail -n 1)
+    [ -n "$v" ] && mode=$v
+  done
+  [ -r "${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/dgpu" ] && mode=$(head -n 1 "${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/dgpu")
+  if [ -e /dev/dri/other-gpu ]; then
+    case $mode in
+      always) exec "$0" sh -c "$2" ;;
+      auto) command -v powerprofilesctl >/dev/null 2>&1 && [ "$(powerprofilesctl get 2>/dev/null)" = performance ] &&
+              exec "$0" sh -c "$2" ;;
+    esac
+  fi
+  exec sh -c "$2"
+fi
 if [ $# -eq 0 ]; then
   echo "usage: carbonian-dgpu COMMAND [ARGS]   (run COMMAND on the dedicated GPU)" >&2
   exit 2

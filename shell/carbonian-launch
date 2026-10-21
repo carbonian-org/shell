@@ -67,7 +67,8 @@ launch() {
 	# beside the active pane when it is wide (cells are about twice as tall as wide), else below
 	dir=-v
 	[ "$(tmux display -p -t "$space" '#{e|>:#{pane_width},#{e|*:#{pane_height},2}}')" = 1 ] && dir=-h
-	tmux split-window "$dir" -t "$space" -c "$HOME" "$1"
+	# in the performance power mode the app runs on the dedicated GPU, when there is one (carbonian-dgpu auto)
+	tmux split-window "$dir" -t "$space" -c "$HOME" "carbonian-dgpu auto '$(printf '%s' "$1" | sed "s/'/'\\\\''/g")'"
 }
 
 answer() {   # qalc's answer to a sum, or nothing when it is not one

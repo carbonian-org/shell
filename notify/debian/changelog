@@ -1,3 +1,11 @@
+carbonian-notify (0.2.3) unstable; urgency=medium
+
+  * A click on a notification takes the window of the app that sent it back to the screen (the desktop-entry
+    hint, else the app name, through wlrctl / foreign-toplevel).
+  * The list in the drawer takes the mouse: a click opens, the wheel moves.
+
+ -- Carbonian Build <carbonian@localhost>  Wed, 21 Oct 2026 18:01:40 -0300
+
 carbonian-notify (0.2.2) unstable; urgency=medium
 
   * Toasts by the compositor when it is there (carbonian-shell 0.22: a card in a corner of the

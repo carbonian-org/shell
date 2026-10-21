@@ -1,3 +1,11 @@
+carbonian-shell (0.24.27) unstable; urgency=medium
+
+  * carbonian-dgpu auto 'LINE': runs a line on the dedicated GPU by the quick settings' GPU tile
+    (~/.config/carbonian/dgpu, else `dgpu` in power.conf): auto = only in the performance power mode, always, never.
+  * carbonian-launch starts every app through it.
+
+ -- Carbonian Build <carbonian@localhost>  Wed, 21 Oct 2026 18:01:40 -0300
+
 carbonian-shell (0.24.26) unstable; urgency=medium
 
   * carbonian-fresh: arms a one-shot and reboots; the next login opens a tmux window with

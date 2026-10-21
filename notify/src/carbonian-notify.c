@@ -44,6 +44,7 @@ struct note {
 	long when;
 	int urgency;            // 0 low, 1 normal, 2 critical
 	char app[64], summary[256], body[1024], action[64];
+	char entry[64];         // the desktop-entry hint: the app's id, to take the window back on a click
 };
 
 static struct note notes[MAX_NOTES];   // oldest first
@@ -94,7 +95,8 @@ static void history_save(void) {
 		put_field(f, n->app); fputc('\t', f);
 		put_field(f, n->summary); fputc('\t', f);
 		put_field(f, n->body); fputc('\t', f);
-		put_field(f, n->action); fputc('\n', f);
+		put_field(f, n->action); fputc('\t', f);
+		put_field(f, n->entry); fputc('\n', f);
 	}
 	fclose(f);
 	rename(tmp, path);
@@ -110,18 +112,18 @@ static void history_load(void) {
 	char *line = NULL;
 	size_t cap = 0;
 	while (getline(&line, &cap, f) > 0 && nnotes < MAX_NOTES) {
-		char *field[7];
+		char *field[8];
 		int nf = 0;
 		char *p = line;
 		line[strcspn(line, "\n")] = 0;
-		while (nf < 7) {
+		while (nf < 8) {
 			field[nf++] = p;
 			char *t = strchr(p, '\t');
 			if (t == NULL) break;
 			*t = 0;
 			p = t + 1;
 		}
-		if (nf < 7) continue;
+		if (nf < 7) continue;   // an older history has no entry field
 		struct note *n = &notes[nnotes++];
 		n->id = (uint32_t)strtoul(field[0], NULL, 10);
 		n->when = strtol(field[1], NULL, 10);
@@ -130,6 +132,7 @@ static void history_load(void) {
 		get_field(n->summary, sizeof n->summary, field[4], strlen(field[4]));
 		get_field(n->body, sizeof n->body, field[5], strlen(field[5]));
 		get_field(n->action, sizeof n->action, field[6], strlen(field[6]));
+		if (nf > 7) get_field(n->entry, sizeof n->entry, field[7], strlen(field[7]));
 	}
 	free(line);
 	fclose(f);
@@ -257,7 +260,7 @@ static int method_notify(sd_bus_message *m, void *data, sd_bus_error *err) {
 		}
 	}
 	if (r < 0 || (r = sd_bus_message_exit_container(m)) < 0) return r;
-	// hints: only the urgency matters here
+	// hints: the urgency, and desktop-entry (which app it is)
 	if ((r = sd_bus_message_enter_container(m, 'a', "{sv}")) < 0) return r;
 	while ((r = sd_bus_message_enter_container(m, 'e', "sv")) > 0) {
 		const char *key;
@@ -265,6 +268,10 @@ static int method_notify(sd_bus_message *m, void *data, sd_bus_error *err) {
 		if (strcmp(key, "urgency") == 0 && sd_bus_message_enter_container(m, 'v', "y") > 0) {
 			uint8_t u;
 			if (sd_bus_message_read(m, "y", &u) > 0) n.urgency = u;
+			sd_bus_message_exit_container(m);
+		} else if (strcmp(key, "desktop-entry") == 0 && sd_bus_message_enter_container(m, 'v', "s") > 0) {
+			const char *e;
+			if (sd_bus_message_read(m, "s", &e) > 0) snprintf(n.entry, sizeof n.entry, "%s", e);
 			sd_bus_message_exit_container(m);
 		} else if ((r = sd_bus_message_skip(m, "v")) < 0) {
 			return r;
@@ -320,6 +327,30 @@ static int method_info(sd_bus_message *m, void *data, sd_bus_error *err) {
 	return sd_bus_reply_method_return(m, "ssss", "carbonian-notify", "Carbonian", VERSION, "1.2");
 }
 
+// a click on a notification takes the window of the app that sent it back to the screen: the app's id is the
+// desktop-entry hint, else its name, as is and in lower case; wlrctl asks carbonian-shell (foreign-toplevel)
+static void focus_app(const struct note *n) {
+	char cand[4][64];
+	int nc = 0;
+	const char *src[2] = {n->entry, n->app};
+	for (int i = 0; i < 2; i++) {
+		if (src[i][0] == 0) continue;
+		snprintf(cand[nc++], sizeof cand[0], "%s", src[i]);
+		snprintf(cand[nc], sizeof cand[0], "%s", src[i]);
+		for (char *c = cand[nc]; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32;
+		if (strcmp(cand[nc], cand[nc - 1]) != 0) nc++;
+	}
+	for (int i = 0; i < nc; i++) {
+		char match[80];
+		snprintf(match, sizeof match, "app_id:%s", cand[i]);
+		char *argv[] = {"wlrctl", "toplevel", "focus", match, NULL};
+		pid_t pid;
+		int status;
+		if (posix_spawnp(&pid, argv[0], NULL, NULL, argv, environ) != 0) return;
+		if (waitpid(pid, &status, 0) > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0) return;
+	}
+}
+
 // the list asks: open (the app's default action), dismiss one, clear all
 static int method_invoke(sd_bus_message *m, void *data, sd_bus_error *err) {
 	uint32_t id;
@@ -331,6 +362,7 @@ static int method_invoke(sd_bus_message *m, void *data, sd_bus_error *err) {
 		if (notes[i].action[0]) {
 			sd_bus_emit_signal(bus, BUS_PATH, BUS_NAME, "ActionInvoked", "us", id, notes[i].action);
 		}
+		focus_app(&notes[i]);
 		note_remove(i);
 		history_save();
 		emit_closed(bus, id, 2);
@@ -498,7 +530,7 @@ static volatile sig_atomic_t resized = 1;
 
 static void tty_restore(void) {
 	tcsetattr(STDIN_FILENO, TCSAFLUSH, &saved_tty);
-	fputs("\033[?25h\033[?1049l", stdout);
+	fputs("\033[?1006l\033[?1000l\033[?25h\033[?1049l", stdout);
 	fflush(stdout);
 }
 
@@ -580,7 +612,7 @@ static int list_main(void) {
 	tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw);
 	atexit(tty_restore);
 	signal(SIGWINCH, on_winch);
-	fputs("\033[?1049h\033[?25l", stdout);
+	fputs("\033[?1049h\033[?25l\033[?1000h\033[?1006h", stdout);   // the mouse too: a click opens, the wheel moves
 
 	int sel = 0, top = 0;
 	history_load();
@@ -609,11 +641,27 @@ static int list_main(void) {
 			}
 		}
 		if (r > 0 && (fds[0].revents & (POLLIN | POLLHUP))) {
-			char key[8];
-			ssize_t nk = read(STDIN_FILENO, key, sizeof key);
+			char key[32];
+			ssize_t nk = read(STDIN_FILENO, key, sizeof key - 1);
 			if (nk <= 0) break;
+			key[nk] = 0;
 			uint32_t id = sel < nnotes ? notes[nnotes - 1 - sel].id : 0;
-			if (key[0] == 'j' || (nk >= 3 && key[0] == 27 && key[2] == 'B')) {
+			int mb, mx, my;
+			char mend;
+			if (nk >= 6 && key[0] == 27 && key[1] == '[' && key[2] == '<' &&
+					sscanf(key + 3, "%d;%d;%d%c", &mb, &mx, &my, &mend) == 4) {   // SGR mouse: button;column;row, M down m up
+				if (mend == 'M' && mb == 64) {
+					if (sel > 0) sel--;
+				} else if (mend == 'M' && mb == 65) {
+					if (sel + 1 < nnotes) sel++;
+				} else if (mend == 'M' && mb == 0) {   // left button: each note is three rows
+					int k = top + (my - 1) / 3;
+					if (my >= 1 && k < nnotes && (my - 1) / 3 < fit) {
+						sel = k;
+						center_call("Invoke", true, notes[nnotes - 1 - k].id);
+					}
+				}
+			} else if (key[0] == 'j' || (nk >= 3 && key[0] == 27 && key[2] == 'B')) {
 				if (sel + 1 < nnotes) sel++;
 			} else if (key[0] == 'k' || (nk >= 3 && key[0] == 27 && key[2] == 'A')) {
 				if (sel > 0) sel--;
