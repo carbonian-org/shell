@@ -1,5 +1,7 @@
 carbonian-shell (0.24.28) unstable; urgency=medium
 
+  * Overview: dragging a space with the mouse past its neighbours reorders them (a click without moving
+    still goes there, now on release).
   * Overview: Shift+Left/Right moves the chosen space along the row (tmux swap-window); its picture
     and names go with it.
 

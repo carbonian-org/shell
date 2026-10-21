@@ -357,6 +357,9 @@ struct shell {
 	bool corner_glow_off;            // "glow off"
 	int hotspot_size_pct;            // "size": the panels' share of the screen (the hot spot and the monitor)
 	struct overview *overview;         // every space at once (three fingers up, Super+Up)
+	int ov_press;                      // a space pressed in the overview (window index), -1: none
+	double ov_px, ov_py;               // where it was pressed
+	bool ov_drag;                      // dragged far enough to reorder
 	struct wlr_buffer *widgets_picture;   // the widgets as they last closed, small (for it)
 	// the overview live: the spaces not on screen drawn from their panes' text, once a second
 	struct wl_event_source *overview_timer;
@@ -493,6 +496,7 @@ static void fit_background(struct shell *shell) {
 static pid_t spawn(const char *cmd);
 static struct wlr_scene_buffer *picture_of(struct toplevel *term, struct wlr_scene_tree *parent);
 static bool overview_up(struct shell *shell);
+static void overview_reorder(struct shell *shell, int dx);
 static void focus_toplevel(struct toplevel *toplevel);
 static void idle_activity(struct shell *shell);
 static struct wlr_keyboard_shortcuts_inhibitor_v1 *kbd_inhibitor_active(struct shell *shell);
@@ -1708,13 +1712,7 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 					if (searching) break;
 					int dx = syms[i] == XKB_KEY_Left ? -1 : 1;
 					if (wlr_keyboard_get_modifiers(keyboard->wlr_keyboard) & WLR_MODIFIER_SHIFT) {
-						int sw = overview_swap(shell->overview, dx);   // reorder: Shift+arrow
-						if (sw >= 0) {
-							char a[16], b[16];
-							snprintf(a, sizeof a, ":%d", sw / 1000);
-							snprintf(b, sizeof b, ":%d", sw % 1000);
-							dock_command(shell->dock, "swap-window", "-d", "-s", a, "-t", b, NULL);
-						}
+						overview_reorder(shell, dx);   // reorder: Shift+arrow
 					} else {
 						overview_move(shell->overview, dx, 0);
 					}
@@ -3119,7 +3117,17 @@ static void process_cursor_motion(struct shell *shell, uint32_t time) {
 		pointer_crossed(shell);
 	}
 	if (overview_up(shell)) {   // the overview is over everything: no client sees the pointer
-		overview_hover(shell->overview, shell->cursor->x, shell->cursor->y);
+		if (shell->ov_press >= 0) {   // a space held: dragged past a neighbour, they trade places
+			double dx = shell->cursor->x - shell->ov_px, dy = shell->cursor->y - shell->ov_py;
+			if (dx * dx + dy * dy > 64) shell->ov_drag = true;
+			if (shell->ov_drag) {
+				int at = overview_at(shell->overview, shell->cursor->x, shell->cursor->y);
+				int cur = overview_choice(shell->overview);
+				if (at >= 0 && cur >= 0 && at != cur) overview_reorder(shell, at < cur ? -1 : 1);
+			}
+		} else {
+			overview_hover(shell->overview, shell->cursor->x, shell->cursor->y);
+		}
 		if (shell->seat->pointer_state.focused_surface != NULL) wlr_seat_pointer_clear_focus(shell->seat);
 		if (!shell->cursor_ours || shell->our_cursor != (const char *)"default") {
 			wlr_cursor_set_xcursor(shell->cursor, shell->cursor_mgr, "default");
@@ -3242,11 +3250,21 @@ static void cursor_button(struct wl_listener *listener, void *data) {
 		}
 	}
 	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && toast_click(shell, shell->cursor->x, shell->cursor->y)) return;
-	if (overview_up(shell)) {   // a picture: go there; anywhere else: back
+	if (overview_up(shell)) {   // a picture: go there on release (dragged: reorder); anywhere else: back
 		if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
 			int at = overview_at(shell->overview, shell->cursor->x, shell->cursor->y);
 			if (at == -1) overview_close(shell);
-			else overview_go(shell, at);
+			else if (at >= 0) {
+				shell->ov_press = at;
+				shell->ov_px = shell->cursor->x;
+				shell->ov_py = shell->cursor->y;
+				shell->ov_drag = false;
+			} else overview_go(shell, at);
+		} else if (shell->ov_press >= 0) {
+			bool dragged = shell->ov_drag;
+			shell->ov_press = -1;
+			shell->ov_drag = false;
+			if (!dragged) overview_go(shell, overview_at(shell->overview, shell->cursor->x, shell->cursor->y));
 		}
 		return;
 	}
@@ -3460,6 +3478,8 @@ static void overview_open(struct shell *shell) {
 		shell->overview = overview_create(wl_display_get_event_loop(shell->display), shell->above, shell->frame_font);
 	}
 	overview_on_hidden(shell->overview, overview_hidden, shell);
+	shell->ov_press = -1;
+	shell->ov_drag = false;
 	if (shell->drawer.open) sheet_set(&shell->drawer, false);
 	if (shell->widgets.open) sheet_set(&shell->widgets, false);
 	if (shell->quick.open) sheet_set(&shell->quick, false);
@@ -3540,6 +3560,16 @@ static void overview_go(struct shell *shell, int choice) {
 		snprintf(target, sizeof target, ":%d", choice);
 		dock_command(shell->dock, "select-window", "-t", target, NULL);
 	}
+}
+
+// the chosen space trades places with its neighbour, in tmux too
+static void overview_reorder(struct shell *shell, int dx) {
+	int sw = overview_swap(shell->overview, dx);
+	if (sw < 0) return;
+	char a[16], b[16];
+	snprintf(a, sizeof a, ":%d", sw / 1000);
+	snprintf(b, sizeof b, ":%d", sw % 1000);
+	dock_command(shell->dock, "swap-window", "-d", "-s", a, "-t", b, NULL);
 }
 
 static bool overview_up(struct shell *shell) {
@@ -7007,6 +7037,7 @@ int main(int argc, char *argv[]) {
 	wlr_log_init(log, NULL);
 
 	struct shell shell = {0};
+	shell.ov_press = -1;
 	shell.greeter_mode = greeter_mode;
 	shell.handoff = greeter_mode && handoff_pending();
 	shell.display = wl_display_create();
