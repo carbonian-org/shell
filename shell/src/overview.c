@@ -442,6 +442,34 @@ void overview_move(struct overview *o, int dx, int dy) {
 	draw(o);
 }
 
+// the chosen space trades places with its neighbour (dx): the pictures and the names go with them
+int overview_swap(struct overview *o, int dx) {
+	if (!o->open || o->choice == OVERVIEW_WIDGETS || o->choice < 0) return -1;
+	int at = -1;
+	for (int i = 0; i < o->ntiles; i++) {
+		if (o->tiles[i].index == o->choice) at = i;
+	}
+	int to = at + dx;
+	if (at < 0 || to < 0 || to >= o->ntiles || o->tiles[to].index == OVERVIEW_WIDGETS) return -1;
+	int a = o->choice, b = o->tiles[to].index;
+	for (int i = 0; i < o->nkept; i++) {
+		if (o->kept[i].index == a) o->kept[i].index = b;
+		else if (o->kept[i].index == b) o->kept[i].index = a;
+	}
+	for (int i = 0; i < o->nitems; i++) {
+		if (o->items[i].space == a) o->items[i].space = b;
+		else if (o->items[i].space == b) o->items[i].space = a;
+	}
+	if (o->active == a) o->active = b;
+	else if (o->active == b) o->active = a;
+	o->choice = b;
+	o->nfound = 0;
+	for (int i = 0; i < o->ntiles; i++) o->tiles[i].drawn = -1;
+	draw(o);
+	overview_refresh(o);
+	return a * 1000 + b;   // for the caller: tmux swaps these two windows
+}
+
 int overview_choice(const struct overview *o) {
 	return o->choice;
 }

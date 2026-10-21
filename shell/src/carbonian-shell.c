@@ -1704,8 +1704,22 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 			for (int i = 0; i < nsyms; i++) {
 				bool searching = overview_searching(shell->overview);
 				switch (syms[i]) {
-				case XKB_KEY_Left: if (!searching) overview_move(shell->overview, -1, 0); break;
-				case XKB_KEY_Right: if (!searching) overview_move(shell->overview, 1, 0); break;
+				case XKB_KEY_Left: case XKB_KEY_Right: {
+					if (searching) break;
+					int dx = syms[i] == XKB_KEY_Left ? -1 : 1;
+					if (wlr_keyboard_get_modifiers(keyboard->wlr_keyboard) & WLR_MODIFIER_SHIFT) {
+						int sw = overview_swap(shell->overview, dx);   // reorder: Shift+arrow
+						if (sw >= 0) {
+							char a[16], b[16];
+							snprintf(a, sizeof a, ":%d", sw / 1000);
+							snprintf(b, sizeof b, ":%d", sw % 1000);
+							dock_command(shell->dock, "swap-window", "-d", "-s", a, "-t", b, NULL);
+						}
+					} else {
+						overview_move(shell->overview, dx, 0);
+					}
+					break;
+				}
 				case XKB_KEY_Up:
 					if (searching) overview_pick(shell->overview, -1);
 					else overview_move(shell->overview, 0, -1);

@@ -39,6 +39,9 @@ int overview_at(const struct overview *o, double x, double y);
 // the keyboard's choice: move it (-1, +1 along the row; up: the widgets, down: back to the row),
 // and what it is
 void overview_move(struct overview *o, int dx, int dy);
+// trade the chosen space with its neighbour (-1 left, +1 right); -1: nothing moved, else
+// from * 1000 + to (the window indices tmux swaps)
+int overview_swap(struct overview *o, int dx);
 int overview_choice(const struct overview *o);
 // the pointer over one: it is the choice
 void overview_hover(struct overview *o, double x, double y);
