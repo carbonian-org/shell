@@ -485,6 +485,31 @@ static struct wlr_box screen_box(struct shell *shell) {
 	return box;
 }
 
+// layout.conf (/etc/carbonian, then ~/.config/carbonian, which wins): "margin-bottom 8px" leaves that
+// much of the screen's bottom edge under the terminal (the status line rises; the palette's
+// background shows below it). Read once.
+static int margin_bottom(void) {
+	static int margin = -1;
+	if (margin >= 0) return margin;
+	margin = 0;
+	char user[512] = "";
+	const char *home = getenv("HOME");
+	if (home) snprintf(user, sizeof user, "%s/.config/carbonian/layout.conf", home);
+	const char *files[] = {"/etc/carbonian/layout.conf", user};
+	for (int i = 0; i < 2; i++) {
+		FILE *f = files[i][0] ? fopen(files[i], "r") : NULL;
+		if (f == NULL) continue;
+		char line[256], key[64];
+		int v;
+		while (fgets(line, sizeof line, f)) {
+			if (line[0] == '#' || sscanf(line, "%63s %d", key, &v) != 2) continue;
+			if (strcmp(key, "margin-bottom") == 0 && v >= 0 && v <= 200) margin = v;
+		}
+		fclose(f);
+	}
+	return margin;
+}
+
 // the background: under every screen
 static void fit_background(struct shell *shell) {
 	struct wlr_box box = {0};
@@ -1447,7 +1472,7 @@ static void dock_rect(struct shell *shell, const struct dock_pane *pane, struct 
 	const struct dock_state *st = dock_get(shell->dock);
 	struct wlr_box screen = screen_box(shell);
 	int ox, oy;
-	dock_grid_origin(shell->dock, screen.width, screen.height, &ox, &oy);
+	dock_grid_origin(shell->dock, screen.width, screen.height - margin_bottom(), &ox, &oy);
 	int row0 = st->status_top ? st->rows - st->win_rows : 0;
 	rect->x = screen.x + ox + pane->left * st->cell_w;
 	rect->y = screen.y + oy + (row0 + pane->top) * st->cell_h;
@@ -4330,7 +4355,7 @@ static void screen_changed(struct shell *shell) {
 			shell->panel_screen == shell->primary || shell->display_mode != DISPLAY_EXTEND)) shell->panel_screen = NULL;
 	wl_list_for_each(top, &shell->toplevels, link) {
 		if (top == term) {
-			wlr_xdg_toplevel_set_size(top->xdg_toplevel, box.width, box.height);
+			wlr_xdg_toplevel_set_size(top->xdg_toplevel, box.width, box.height - margin_bottom());
 			wlr_scene_node_set_position(&top->frame_tree->node, box.x, box.y);
 		} else if (top->fullscreen) {
 			wlr_xdg_toplevel_set_size(top->xdg_toplevel, box.width, box.height);
@@ -4814,7 +4839,7 @@ static void center_toplevel(struct toplevel *toplevel) {
 	struct wlr_box box = toplevel_box(toplevel);
 	struct wlr_box geo;
 	window_geometry(toplevel, &geo);
-	int B = toplevel->frame ? FRAME_BORDER : 0, T = title_height(toplevel);
+	int B = frame_border(toplevel->frame), T = title_height(toplevel);
 	if (toplevel->frame) frame_layout(toplevel->frame, geo.width, geo.height);
 	int W = geo.width + 2 * B, H = geo.height + 2 * B + T;
 	int x = toplevel->maximized ? box.x : box.x + (box.width - W) / 2;
@@ -4827,7 +4852,7 @@ static void center_toplevel(struct toplevel *toplevel) {
 static uint32_t dock_resize(struct toplevel *toplevel, const struct dock_pane *pane) {
 	struct wlr_box r;
 	dock_rect(toplevel->shell, pane, &r);
-	int B = FRAME_BORDER, T = title_height(toplevel);
+	int B = frame_border(toplevel->frame), T = title_height(toplevel);
 	int cw = r.width - 2 * B, ch = r.height - 2 * B - T;
 	if (cw < 1 || ch < 1 || !toplevel->xdg_toplevel->base->initialized ||
 			(cw == toplevel->dock_w && ch == toplevel->dock_h)) return 0;
@@ -4848,10 +4873,14 @@ static void dock_place(struct toplevel *toplevel, const struct dock_pane *pane) 
 	if (toplevel->frame) {
 		frame_set_console(toplevel->frame, toplevel->console);
 		frame_set_maximized(toplevel->frame, pane->zoomed);
+		int alone = 0;   // panes in its window: alone, or zoomed, it fills the screen
+		const struct dock_state *ds = dock_get(shell->dock);
+		for (int i = 0; i < ds->npanes; i++) alone += ds->panes[i].window_index == pane->window_index && !ds->panes[i].floating;
+		frame_set_borderless(toplevel->frame, !pane->floating && (pane->zoomed || alone <= 1));
 		frame_set_docked(toplevel->frame, true, pane->floating);
 		frame_set_space(toplevel->frame, toplevel->home_window[0] != 0);
 	}
-	int B = FRAME_BORDER, T = title_height(toplevel);
+	int B = frame_border(toplevel->frame), T = title_height(toplevel);
 	if (r.width - 2 * B < 1 || r.height - 2 * B - T < 1) return;
 	dock_resize(toplevel, pane);
 	struct wlr_box geo;
@@ -5426,6 +5455,10 @@ static void slide_begin(void *data) {
 	}
 	struct toplevel *top;
 	wl_list_for_each(top, &shell->toplevels, link) {   // the guests on screen go with the picture
+		if (access("/tmp/carbonian-debug-slide", F_OK) == 0 && top->docked) {
+			fprintf(stderr, "slide_begin guest %s: enabled %d, in live %d\n", top->pane,
+				top->frame_tree->node.enabled, top->frame_tree->node.parent == shell->live);
+		}
 		if (top->docked && top->frame_tree->node.enabled && top->frame_tree->node.parent == shell->live) {
 			wlr_scene_node_reparent(&top->frame_tree->node, shell->leaving);
 			top->leaving = true;
@@ -5510,7 +5543,7 @@ static void toggle_maximize(struct toplevel *toplevel) {
 	}
 	if (!toplevel->floating) return;
 	struct wlr_box box = toplevel_box(toplevel);
-	int B = toplevel->frame ? FRAME_BORDER : 0, T = title_height(toplevel);
+	int B = frame_border(toplevel->frame), T = title_height(toplevel);
 	toplevel->maximized = !toplevel->maximized;
 	wlr_xdg_toplevel_set_maximized(toplevel->xdg_toplevel, toplevel->maximized);
 	if (toplevel->maximized) {
@@ -5779,7 +5812,7 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 				frame_set_title(toplevel->frame, toplevel->xdg_toplevel->title);
 			}
 			// the whole frame takes half the screen's area
-			int B = toplevel->frame ? FRAME_BORDER : 0, T = title_height(toplevel);
+			int B = frame_border(toplevel->frame), T = title_height(toplevel);
 			toplevel->restore_width = (int)(box.width * GUEST_SIDE) - 2 * B;
 			toplevel->restore_height = (int)(box.height * GUEST_SIDE) - 2 * B - T;
 			int init_w = toplevel->restore_width, init_h = toplevel->restore_height;
@@ -5828,7 +5861,7 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 			rules_apply(toplevel);
 		} else {
 			wlr_xdg_toplevel_set_maximized(toplevel->xdg_toplevel, true);
-			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, box.width, box.height);
+			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, box.width, box.height - margin_bottom());
 			wlr_scene_node_set_position(&toplevel->frame_tree->node, box.x, box.y);
 		}
 	} else if (toplevel->floating && toplevel->xdg_toplevel->base->surface->mapped) {
@@ -5914,7 +5947,7 @@ static void set_fullscreen(struct toplevel *toplevel, bool on) {
 			toplevel->dock_w = toplevel->dock_h = 0;   // its pane's size again (dock_place asks)
 		} else if (toplevel->maximized) {
 			struct wlr_box box = toplevel_box(toplevel);
-			int B = toplevel->frame ? FRAME_BORDER : 0, T = title_height(toplevel);
+			int B = frame_border(toplevel->frame), T = title_height(toplevel);
 			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, box.width - 2 * B, box.height - 2 * B - T);
 		} else {
 			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, toplevel->restore_width, toplevel->restore_height);

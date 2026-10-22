@@ -33,6 +33,8 @@ int frame_title_height(const struct frame *f);
 void frame_layout(struct frame *f, int content_width, int content_height);
 void frame_set_title(struct frame *f, const char *title);
 void frame_set_focused(struct frame *f, bool focused);
+int frame_border(const struct frame *f);                      // 0 without a frame or without its border
+void frame_set_borderless(struct frame *f, bool borderless);   // no border: it fills the screen
 void frame_set_maximized(struct frame *f, bool maximized);   // which glyph the button shows
 // A docked guest (in a tmux pane) has the buttons of the tmux model: float the pane (or tile
 // it again), a space of its own (or back), and its console.

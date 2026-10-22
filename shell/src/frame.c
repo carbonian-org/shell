@@ -48,6 +48,7 @@ struct frame {
 	int title_h;                        // the strip now: none (0), or min_h when minimal
 	int full_h, min_h;
 	int laid_h;                         // the title height the layout was made for
+	int bw, laid_bw;                    // the border's width now (0: a guest that fills the screen), and the layout's
 
 	// the controls: the panes' pill (controls.h), floating in when the pointer nears the corner
 	struct canvas *pill;
@@ -131,7 +132,7 @@ static void tag_show(struct frame *f) {
 	if (f->tag == NULL) return;
 	float e = f->to_o * (2 - f->to_o);
 	canvas_set_opacity(f->tag, f->to_o);
-	canvas_set_position(f->tag, FRAME_BORDER, FRAME_BORDER - (int)lroundf((1 - e) * DRIFT));
+	canvas_set_position(f->tag, f->bw, f->bw - (int)lroundf((1 - e) * DRIFT));
 	wlr_scene_node_set_enabled(&f->tag->node->node, f->to_o > 0 && !f->console && !f->hidden);
 }
 
@@ -255,8 +256,8 @@ static void place_pill(struct frame *f) {
 		f->pill_n = n;
 		f->drawn = -1;
 	}
-	f->pill_x = FRAME_BORDER + f->width - controls_width(H, n) - 4;
-	f->pill_y = FRAME_BORDER + (f->title_h ? (f->title_h - H) / 2 : 5);
+	f->pill_x = f->bw + f->width - controls_width(H, n) - 4;
+	f->pill_y = f->bw + (f->title_h ? (f->title_h - H) / 2 : 5);
 	draw_pill(f);
 	pill_show(f);
 }
@@ -364,17 +365,17 @@ static void paint_border(struct frame *f) {
 // the full frame, or only the handle while the console shows
 static void show_parts(struct frame *f) {
 	bool frame = !f->console && !f->hidden;
-	for (int i = 0; i < 4; i++) wlr_scene_node_set_enabled(&f->border[i]->node, frame);
+	for (int i = 0; i < 4; i++) wlr_scene_node_set_enabled(&f->border[i]->node, frame && f->bw > 0);
 	if (f->title) wlr_scene_node_set_enabled(&f->title->node->node, frame);
 	pill_show(f);
 	tag_show(f);
 	if (f->console && f->handle == NULL && f->width > 0) {
 		f->handle = canvas_create(f->tree, f->full_h, f->full_h);
-		canvas_set_position(f->handle, FRAME_BORDER + f->width - f->full_h, 0);
+		canvas_set_position(f->handle, f->bw + f->width - f->full_h, 0);
 		draw_handle(f);
 	}
 	if (f->handle) wlr_scene_node_set_enabled(&f->handle->node->node, f->console && !f->hidden);
-	if (f->corner) wlr_scene_node_set_enabled(&f->corner->node->node, frame);
+	if (f->corner) wlr_scene_node_set_enabled(&f->corner->node->node, frame && f->bw > 0);
 	// a tiled pane's window sits among the others: no halo; a floating one has it
 	if (f->halo) wlr_scene_node_set_enabled(&f->halo->node->node, frame && (!f->docked || f->floating));
 }
@@ -383,6 +384,7 @@ struct frame *frame_create(struct wlr_scene_tree *tree, struct text_font *font, 
 	struct frame *f = calloc(1, sizeof(*f));
 	f->hover = -1;
 	f->drawn = -1;
+	f->bw = f->laid_bw = FRAME_BORDER;
 	if (loop) f->timer = wl_event_loop_add_timer(loop, pill_tick, f);
 	f->tree = tree;
 	f->font = font;
@@ -412,8 +414,8 @@ void frame_destroy(struct frame *f) {
 
 void frame_layout(struct frame *f, int width, int height) {
 	if (width <= 0 || height <= 0 ||
-			(width == f->width && height == f->height && f->title_h == f->laid_h)) return;
-	int B = FRAME_BORDER, W = width + 2 * B, H = height + f->title_h + 2 * B;
+			(width == f->width && height == f->height && f->title_h == f->laid_h && f->bw == f->laid_bw)) return;
+	int B = f->bw, W = width + 2 * B, H = height + f->title_h + 2 * B;
 	wlr_scene_rect_set_size(f->border[0], W, B);
 	wlr_scene_node_set_position(&f->border[0]->node, 0, 0);
 	wlr_scene_rect_set_size(f->border[1], W, B);
@@ -448,6 +450,7 @@ void frame_layout(struct frame *f, int width, int height) {
 	f->width = width;
 	f->height = height;
 	f->laid_h = f->title_h;
+	f->laid_bw = f->bw;
 	if (f->pill) canvas_destroy(f->pill);   // over the title, so made after it
 	f->pill = NULL;
 	if (f->tag) canvas_destroy(f->tag);
@@ -493,10 +496,20 @@ void frame_set_maximized(struct frame *f, bool maximized) {
 void frame_set_minimal(struct frame *f, bool minimal) {
 	if (f->minimal == minimal) return;
 	f->minimal = minimal;
-	f->title_h = minimal ? f->min_h : 0;   // frame_layout draws it again
+	f->title_h = 0;   // the client's own bar is all there is: no strip over it (the pill floats in)
 }
 
 bool frame_minimal(const struct frame *f) { return f->minimal; }
+
+int frame_border(const struct frame *f) { return f != NULL ? f->bw : 0; }
+
+// a guest that fills the screen (alone in its space, or zoomed) needs no border around it
+void frame_set_borderless(struct frame *f, bool borderless) {
+	int bw = borderless ? 0 : FRAME_BORDER;
+	if (f->bw == bw) return;
+	f->bw = bw;   // frame_layout draws it again
+	show_parts(f);
+}
 
 void frame_set_dialog(struct frame *f, bool dialog) {
 	f->dialog = dialog;
@@ -527,7 +540,7 @@ static enum frame_part part_of(enum control k) {
 }
 
 enum frame_part frame_part_at(const struct frame *f, double x, double y) {
-	int B = FRAME_BORDER, h = f->title_h;
+	int B = f->bw, h = f->title_h;
 	if (f->console) {
 		int hx = B + f->width - f->full_h;
 		return x >= hx && x < hx + f->full_h && y >= 0 && y < f->full_h ? FRAME_CONSOLE : FRAME_NONE;
@@ -546,12 +559,12 @@ enum frame_part frame_part_at(const struct frame *f, double x, double y) {
 bool frame_hover(struct frame *f, double x, double y) {
 	struct controls c;
 	int n = controls_of(f, &c);
-	int W = f->width + 2 * FRAME_BORDER;
+	int W = f->width + 2 * f->bw;
 	// near: along the top, from a little before the pill to the frame's right edge
-	int top = FRAME_BORDER + (f->title_h ? f->title_h : f->pill_h + 10) + 6;
+	int top = f->bw + (f->title_h ? f->title_h : f->pill_h + 10) + 6;
 	bool near = n > 0 && !f->console && y >= -4 && y < top && x >= f->pill_x - 60 && x < W + 4;
 	// the title: along the top from the left edge, as far as its tag reaches
-	bool near_tag = f->tag != NULL && !f->console && y >= -4 && y < FRAME_BORDER + f->tag_h + 8 &&
+	bool near_tag = f->tag != NULL && !f->console && y >= -4 && y < f->bw + f->tag_h + 8 &&
 		x >= -4 && x < f->tag_w;
 	tag_fade_to(f, near_tag ? 1 : 0);
 	int hover = near ? controls_at(f->pill_h, n, x - f->pill_x, y - f->pill_y) : -1;

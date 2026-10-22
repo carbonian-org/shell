@@ -1,3 +1,12 @@
+carbonian-shell (0.24.29) unstable; urgency=medium
+
+  * layout.conf: `margin-bottom 8px` leaves that much of the screen's bottom edge under the terminal.
+  * A docked guest that fills its space (alone, or zoomed) has no border; an app that draws its own bar gets
+    no empty strip over it (the controls float in).
+  * Debug probe: slide_begin lists the docked guests it carries.
+
+ -- Carbonian Build <carbonian@localhost>  Thu, 22 Oct 2026 01:00:00 -0300
+
 carbonian-shell (0.24.28) unstable; urgency=medium
 
   * Overview: dragging a space with the mouse past its neighbours reorders them (a click without moving
