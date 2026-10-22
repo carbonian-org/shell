@@ -4,6 +4,8 @@
 # its start (2 s) waits a little first (3 s), so one that fails at once does not restart in a loop.
 #   carbonian-respawn PANE-ID
 p=$1
+# a log off is under way (carbonian-logout asked everything to quit): nothing starts again
+[ -e "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/carbonian-logout" ] && exit 0
 now=$(date +%s)
 last=$(tmux show -pqv -t "$p" @carbonian-started 2>/dev/null)
 [ -n "$last" ] && [ $((now - last)) -lt 2 ] && sleep 3
