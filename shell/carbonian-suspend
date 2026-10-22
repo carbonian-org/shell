@@ -1,0 +1,15 @@
+#!/bin/sh
+# carbonian-suspend: lock the session, then suspend the machine to RAM. Only when the user asks for it
+# (the quick settings' "sleep", or run it): nothing suspends on a timer. The lock comes first and
+# is held (carbonian-lock -f returns once the screen is locked), so what was on screen is never
+# shown when the machine wakes. If the lock cannot be made, the machine does not sleep.
+#   -n   do not lock (a session that has no locker)
+lock=1
+[ "$1" = -n ] && lock=
+if [ -n "$lock" ] && ! carbonian-lock -f; then
+	echo "carbonian-suspend: could not lock the screen, not suspending" >&2
+	exit 1
+fi
+systemctl suspend
+carbonian-ctl power on >/dev/null 2>&1   # the screens back on after the wake
+exit 0

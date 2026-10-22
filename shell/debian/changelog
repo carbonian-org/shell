@@ -1,3 +1,10 @@
+carbonian-shell (0.24.37) unstable; urgency=medium
+
+  * carbonian-suspend: locks the screen (carbonian-lock -f), then suspends; nothing suspends on a timer. If the
+    lock cannot be made, the machine does not sleep. The quick settings' "sleep" button runs it.
+
+ -- Carbonian Build <carbonian@localhost>  Thu, 22 Oct 2026 10:30:00 -0300
+
 carbonian-shell (0.24.36) unstable; urgency=medium
 
   * The pictures kept of the spaces are 960 px wide on a machine with 3 GiB or more (384 px, the overview's size,
