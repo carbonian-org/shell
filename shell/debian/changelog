@@ -1,3 +1,10 @@
+carbonian-shell (0.24.32) unstable; urgency=medium
+
+  * The session terminal takes whole rows of the screen less the margin, and the status bar's colour (the
+    palette's surface) fills what is left under its last row: no strip of another colour under the bar.
+
+ -- Carbonian Build <carbonian@localhost>  Thu, 22 Oct 2026 02:00:00 -0300
+
 carbonian-shell (0.24.31) unstable; urgency=medium
 
   * The grid's origin counts what foot leaves over (under a cell) and splits between the sides: guests and the

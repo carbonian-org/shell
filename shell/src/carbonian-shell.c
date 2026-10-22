@@ -167,6 +167,8 @@ struct shell {
 	struct wlr_scene *scene;
 	struct wlr_scene_output_layout *scene_layout;
 	struct wlr_scene_rect *background;
+	struct wlr_scene_rect *bar_fill;   // under the terminal's last whole row: the status bar's colour to the screen's edge
+	int term_h;                        // the session terminal's height now: whole rows, margin out
 
 	struct wlr_xdg_shell *xdg_shell;
 	struct wl_listener new_toplevel;
@@ -516,6 +518,12 @@ static int layout_value(const char *name) {
 
 static int margin_bottom(void) {
 	return layout_value("margin-bottom");
+}
+
+// the session terminal's height: the screen less the margin, cut down to whole rows (what is left
+// under the last row would be the background's colour, not the status bar's)
+static int terminal_height(struct shell *shell) {
+	return shell->term_h > 0 ? shell->term_h : screen_box(shell).height - margin_bottom();
 }
 
 // the background: under every screen
@@ -1480,7 +1488,7 @@ static void dock_rect(struct shell *shell, const struct dock_pane *pane, struct 
 	const struct dock_state *st = dock_get(shell->dock);
 	struct wlr_box screen = screen_box(shell);
 	int ox, oy;
-	dock_grid_origin(shell->dock, screen.width, screen.height - margin_bottom(), &ox, &oy);
+	dock_grid_origin(shell->dock, screen.width, terminal_height(shell), &ox, &oy);
 	int row0 = st->status_top ? st->rows - st->win_rows : 0;
 	rect->x = screen.x + ox + pane->left * st->cell_w;
 	rect->y = screen.y + oy + (row0 + pane->top) * st->cell_h;
@@ -2925,7 +2933,7 @@ static bool handles_follow(struct shell *shell) {
 	int gx = 0, gy = 0;
 	if (term != NULL && st->valid) {
 		struct wlr_box screen = screen_box(shell);
-		dock_grid_origin(shell->dock, screen.width, screen.height - margin_bottom(), &gx, &gy);
+		dock_grid_origin(shell->dock, screen.width, terminal_height(shell), &gx, &gy);
 		gx += screen.x;
 		gy += screen.y + (st->status_top ? st->rows - st->win_rows : 0) * st->cell_h;
 	}
@@ -5077,7 +5085,7 @@ static bool status_row(struct shell *shell, const struct dock_state *st, int *y)
 	if (!st->valid || st->cell_h <= 0) return false;
 	struct wlr_box screen = screen_box(shell);
 	int ox, oy;
-	dock_grid_origin(shell->dock, screen.width, screen.height - margin_bottom(), &ox, &oy);
+	dock_grid_origin(shell->dock, screen.width, terminal_height(shell), &ox, &oy);
 	*y = screen.y + oy + (st->status_top ? 0 : st->rows - 1) * st->cell_h;
 	return true;
 }
@@ -5540,9 +5548,26 @@ static void slide_follow(struct shell *shell, const struct dock_state *st) {
 	}
 }
 
+// the terminal takes whole rows (tmux's cell height), and the bar's colour fills what is left under it
+static void terminal_fit(struct shell *shell) {
+	struct toplevel *term = terminal_toplevel(shell);
+	if (term == NULL || shell->dock == NULL || shell->bar_fill == NULL) return;
+	const struct dock_state *st = dock_get(shell->dock);
+	struct wlr_box box = screen_box(shell);
+	int h = box.height - margin_bottom();
+	if (st->valid && st->cell_h > 0 && (int)(h / st->cell_h) > 0) h = (int)lround((int)(h / st->cell_h) * st->cell_h);
+	if (h != shell->term_h) {
+		shell->term_h = h;
+		if (term->xdg_toplevel->base->initialized) wlr_xdg_toplevel_set_size(term->xdg_toplevel, box.width, h);
+	}
+	wlr_scene_rect_set_size(shell->bar_fill, box.width, box.height > h ? box.height - h : 0);
+	wlr_scene_node_set_position(&shell->bar_fill->node, box.x, box.y + h);
+}
+
 // tmux answered: the guests go where their panes are, and a switch of window slides
 static void shell_dock_update(void *data, const struct dock_state *st) {
 	struct shell *shell = data;
+	terminal_fit(shell);
 	dock_apply(shell, st);
 	slide_follow(shell, st);
 	if (shell->handles != NULL) pane_handles_new_layout(shell->handles);
@@ -6626,6 +6651,8 @@ static int handle_palette_signal(int signal, void *data) {
 	float c[4];
 	palette_rgba(PAL_BG, c);
 	wlr_scene_rect_set_color(shell->background, c);
+	palette_rgba(pal.surface, c);
+	wlr_scene_rect_set_color(shell->bar_fill, c);
 	screen_covers(shell);
 	struct toplevel *top;
 	wl_list_for_each(top, &shell->toplevels, link) {
@@ -7137,6 +7164,9 @@ int main(int argc, char *argv[]) {
 	float bg[4];
 	palette_rgba(PAL_BG, bg);
 	shell.background = wlr_scene_rect_create(&shell.scene->tree, 0, 0, bg);
+	float surf[4];
+	palette_rgba(pal.surface, surf);
+	shell.bar_fill = wlr_scene_rect_create(&shell.scene->tree, 0, 0, surf);
 	shell.live = wlr_scene_tree_create(&shell.scene->tree);
 	shell.handles_tree = wlr_scene_tree_create(&shell.scene->tree);
 	shell.leaving = wlr_scene_tree_create(&shell.scene->tree);
