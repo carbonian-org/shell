@@ -5282,6 +5282,25 @@ static pixman_image_t *scaled_image(pixman_image_t *src, int w) {
 }
 
 // the space on screen, small: the terminal, and the docked guests where they are over it
+// the width the pictures of the spaces are kept at: OVERVIEW_THUMB_W on a small machine (a Pi 2's GPU memory
+// is short), 960 px where there are 3 GiB or more; the swipe shows the next space with it
+static int space_thumb_width(void) {
+	static int width;
+	if (width) return width;
+	width = OVERVIEW_THUMB_W;
+	FILE *f = fopen("/proc/meminfo", "r");
+	if (f != NULL) {
+		char line[128];
+		long kb = 0;
+		while (fgets(line, sizeof line, f)) {
+			if (sscanf(line, "MemTotal: %ld kB", &kb) == 1) break;
+		}
+		fclose(f);
+		if (kb >= 3L * 1024 * 1024) width = 960;
+	}
+	return width;
+}
+
 static struct wlr_buffer *space_picture(struct shell *shell) {
 	struct toplevel *term = terminal_toplevel(shell);
 	if (term == NULL) return NULL;
@@ -5301,7 +5320,7 @@ static struct wlr_buffer *space_picture(struct shell *shell) {
 			parts[n++] = (struct thumb_part){wlr_surface_get_texture(top->xdg_toplevel->base->surface), gx - tx, gy - ty};
 		}
 		struct wlr_buffer *small = gpu_small(shell, (int)base->width, (int)base->height, parts, n,
-			OVERVIEW_THUMB_W, OVERVIEW_THUMB_W * (int)base->height / (int)base->width);
+			space_thumb_width(), space_thumb_width() * (int)base->height / (int)base->width);
 		if (small != NULL) return small;
 	}
 	pixman_image_t *full = texture_image(wlr_surface_get_texture(term->xdg_toplevel->base->surface));
@@ -5320,7 +5339,7 @@ static struct wlr_buffer *space_picture(struct shell *shell) {
 			pixman_image_get_width(g), pixman_image_get_height(g));
 		pixman_image_unref(g);
 	}
-	pixman_image_t *small = scaled_image(full, OVERVIEW_THUMB_W);
+	pixman_image_t *small = scaled_image(full, space_thumb_width());
 	pixman_image_unref(full);
 	struct wlr_buffer *buf = image_buffer(small);
 	pixman_image_unref(small);

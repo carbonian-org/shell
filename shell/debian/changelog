@@ -1,3 +1,10 @@
+carbonian-shell (0.24.36) unstable; urgency=medium
+
+  * The pictures kept of the spaces are 960 px wide on a machine with 3 GiB or more (384 px, the overview's size,
+    on a smaller one such as the Pi 2): the next space shown behind a dragged one is sharper.
+
+ -- Carbonian Build <carbonian@localhost>  Thu, 22 Oct 2026 03:30:00 -0300
+
 carbonian-shell (0.24.35) unstable; urgency=medium
 
   * Dragging a space with three fingers shows the next one coming in behind it (the picture kept of it when it was
