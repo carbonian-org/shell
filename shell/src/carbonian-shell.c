@@ -485,29 +485,37 @@ static struct wlr_box screen_box(struct shell *shell) {
 	return box;
 }
 
-// layout.conf (/etc/carbonian, then ~/.config/carbonian, which wins): "margin-bottom 8px" leaves that
-// much of the screen's bottom edge under the terminal (the status line rises; the palette's
-// background shows below it). Read once.
-static int margin_bottom(void) {
-	static int margin = -1;
-	if (margin >= 0) return margin;
-	margin = 0;
-	char user[512] = "";
-	const char *home = getenv("HOME");
-	if (home) snprintf(user, sizeof user, "%s/.config/carbonian/layout.conf", home);
-	const char *files[] = {"/etc/carbonian/layout.conf", user};
-	for (int i = 0; i < 2; i++) {
-		FILE *f = files[i][0] ? fopen(files[i], "r") : NULL;
-		if (f == NULL) continue;
-		char line[256], key[64];
-		int v;
-		while (fgets(line, sizeof line, f)) {
-			if (line[0] == '#' || sscanf(line, "%63s %d", key, &v) != 2) continue;
-			if (strcmp(key, "margin-bottom") == 0 && v >= 0 && v <= 200) margin = v;
+// layout.conf (/etc/carbonian, then ~/.config/carbonian, which wins), "key Npx" per line:
+//   margin-bottom 8px   that much of the screen's bottom edge under the terminal (the status line rises;
+//                       the palette's background shows below it)
+//   guest-padding 4px   a docked guest sits that far inside its pane, all round
+// Read once.
+static int layout_value(const char *name) {
+	static int margin = -1, padding = -1;
+	if (margin < 0) {
+		margin = padding = 0;
+		char user[512] = "";
+		const char *home = getenv("HOME");
+		if (home) snprintf(user, sizeof user, "%s/.config/carbonian/layout.conf", home);
+		const char *files[] = {"/etc/carbonian/layout.conf", user};
+		for (int i = 0; i < 2; i++) {
+			FILE *f = files[i][0] ? fopen(files[i], "r") : NULL;
+			if (f == NULL) continue;
+			char line[256], key[64];
+			int v;
+			while (fgets(line, sizeof line, f)) {
+				if (line[0] == '#' || sscanf(line, "%63s %d", key, &v) != 2 || v < 0 || v > 200) continue;
+				if (strcmp(key, "margin-bottom") == 0) margin = v;
+				else if (strcmp(key, "guest-padding") == 0) padding = v;
+			}
+			fclose(f);
 		}
-		fclose(f);
 	}
-	return margin;
+	return strcmp(name, "margin-bottom") == 0 ? margin : padding;
+}
+
+static int margin_bottom(void) {
+	return layout_value("margin-bottom");
 }
 
 // the background: under every screen
@@ -1478,6 +1486,13 @@ static void dock_rect(struct shell *shell, const struct dock_pane *pane, struct 
 	rect->y = screen.y + oy + (row0 + pane->top) * st->cell_h;
 	rect->width = pane->width * st->cell_w;
 	rect->height = pane->height * st->cell_h;
+	int pad = layout_value("guest-padding");   // a guest sits a little inside its pane
+	if (rect->width > 2 * pad + 160 && rect->height > 2 * pad + 100) {
+		rect->x += pad;
+		rect->y += pad;
+		rect->width -= 2 * pad;
+		rect->height -= 2 * pad;
+	}
 }
 
 // Alt+key and the prefix are tmux's: the terminal gets the keyboard for them

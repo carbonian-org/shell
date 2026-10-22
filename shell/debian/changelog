@@ -1,3 +1,9 @@
+carbonian-shell (0.24.30) unstable; urgency=medium
+
+  * layout.conf: `guest-padding 4px` keeps a docked guest that far inside its pane, all round.
+
+ -- Carbonian Build <carbonian@localhost>  Thu, 22 Oct 2026 01:20:00 -0300
+
 carbonian-shell (0.24.29) unstable; urgency=medium
 
   * layout.conf: `margin-bottom 8px` leaves that much of the screen's bottom edge under the terminal.
