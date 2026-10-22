@@ -168,7 +168,7 @@ struct shell {
 	struct wlr_scene_output_layout *scene_layout;
 	struct wlr_scene_rect *background;
 	struct wlr_scene_rect *bar_fill;   // under the terminal's last whole row: the status bar's colour to the screen's edge
-	int term_h;                        // the session terminal's height now: whole rows, margin out
+	int term_h, term_y;                // the session terminal's height now (whole rows) and where it starts: what is left of the screen goes above it, so the bar sits at the bottom, margin only under it
 
 	struct wlr_xdg_shell *xdg_shell;
 	struct wl_listener new_toplevel;
@@ -1491,7 +1491,7 @@ static void dock_rect(struct shell *shell, const struct dock_pane *pane, struct 
 	dock_grid_origin(shell->dock, screen.width, terminal_height(shell), &ox, &oy);
 	int row0 = st->status_top ? st->rows - st->win_rows : 0;
 	rect->x = screen.x + ox + pane->left * st->cell_w;
-	rect->y = screen.y + oy + (row0 + pane->top) * st->cell_h;
+	rect->y = screen.y + shell->term_y + oy + (row0 + pane->top) * st->cell_h;
 	rect->width = pane->width * st->cell_w;
 	rect->height = pane->height * st->cell_h;
 	int pad = layout_value("guest-padding");   // a guest sits a little inside its pane
@@ -2935,7 +2935,7 @@ static bool handles_follow(struct shell *shell) {
 		struct wlr_box screen = screen_box(shell);
 		dock_grid_origin(shell->dock, screen.width, terminal_height(shell), &gx, &gy);
 		gx += screen.x;
-		gy += screen.y + (st->status_top ? st->rows - st->win_rows : 0) * st->cell_h;
+		gy += screen.y + shell->term_y + (st->status_top ? st->rows - st->win_rows : 0) * st->cell_h;
 	}
 	// the floating panes' frames slide with the space (they are in it), so only a new layout
 	// moves them; at rest the space is at 0,0, so its coordinates are the screen's
@@ -4378,8 +4378,8 @@ static void screen_changed(struct shell *shell) {
 			shell->panel_screen == shell->primary || shell->display_mode != DISPLAY_EXTEND)) shell->panel_screen = NULL;
 	wl_list_for_each(top, &shell->toplevels, link) {
 		if (top == term) {
-			wlr_xdg_toplevel_set_size(top->xdg_toplevel, box.width, box.height - margin_bottom());
-			wlr_scene_node_set_position(&top->frame_tree->node, box.x, box.y);
+			wlr_xdg_toplevel_set_size(top->xdg_toplevel, box.width, terminal_height(shell));
+			wlr_scene_node_set_position(&top->frame_tree->node, box.x, box.y + shell->term_y);
 		} else if (top->fullscreen) {
 			wlr_xdg_toplevel_set_size(top->xdg_toplevel, box.width, box.height);
 			place_toplevel(top);
@@ -5086,7 +5086,7 @@ static bool status_row(struct shell *shell, const struct dock_state *st, int *y)
 	struct wlr_box screen = screen_box(shell);
 	int ox, oy;
 	dock_grid_origin(shell->dock, screen.width, terminal_height(shell), &ox, &oy);
-	*y = screen.y + oy + (st->status_top ? 0 : st->rows - 1) * st->cell_h;
+	*y = screen.y + shell->term_y + oy + (st->status_top ? 0 : st->rows - 1) * st->cell_h;
 	return true;
 }
 
@@ -5554,14 +5554,17 @@ static void terminal_fit(struct shell *shell) {
 	if (term == NULL || shell->dock == NULL || shell->bar_fill == NULL) return;
 	const struct dock_state *st = dock_get(shell->dock);
 	struct wlr_box box = screen_box(shell);
-	int h = box.height - margin_bottom();
-	if (st->valid && st->cell_h > 0 && (int)(h / st->cell_h) > 0) h = (int)lround((int)(h / st->cell_h) * st->cell_h);
-	if (h != shell->term_h) {
+	int avail = box.height - margin_bottom(), h = avail;
+	if (st->valid && st->cell_h > 0 && (int)(avail / st->cell_h) > 0) h = (int)lround((int)(avail / st->cell_h) * st->cell_h);
+	int y = avail > h ? avail - h : 0;   // the leftover above the first row: the bar stays at the bottom
+	if (h != shell->term_h || y != shell->term_y) {
 		shell->term_h = h;
+		shell->term_y = y;
 		if (term->xdg_toplevel->base->initialized) wlr_xdg_toplevel_set_size(term->xdg_toplevel, box.width, h);
+		wlr_scene_node_set_position(&term->frame_tree->node, box.x, box.y + y);
 	}
-	wlr_scene_rect_set_size(shell->bar_fill, box.width, box.height > h ? box.height - h : 0);
-	wlr_scene_node_set_position(&shell->bar_fill->node, box.x, box.y + h);
+	wlr_scene_rect_set_size(shell->bar_fill, box.width, box.height > y + h ? box.height - y - h : 0);
+	wlr_scene_node_set_position(&shell->bar_fill->node, box.x, box.y + y + h);
 }
 
 // tmux answered: the guests go where their panes are, and a switch of window slides
@@ -5901,8 +5904,8 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 			rules_apply(toplevel);
 		} else {
 			wlr_xdg_toplevel_set_maximized(toplevel->xdg_toplevel, true);
-			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, box.width, box.height - margin_bottom());
-			wlr_scene_node_set_position(&toplevel->frame_tree->node, box.x, box.y);
+			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, box.width, terminal_height(toplevel->shell));
+			wlr_scene_node_set_position(&toplevel->frame_tree->node, box.x, box.y + toplevel->shell->term_y);
 		}
 	} else if (toplevel->floating && toplevel->xdg_toplevel->base->surface->mapped) {
 		// a dialog known only after the first commit: a fixed size declared late (GIMP's splash and
