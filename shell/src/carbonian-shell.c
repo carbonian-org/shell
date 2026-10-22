@@ -6651,7 +6651,7 @@ static int handle_palette_signal(int signal, void *data) {
 	float c[4];
 	palette_rgba(PAL_BG, c);
 	wlr_scene_rect_set_color(shell->background, c);
-	palette_rgba(pal.surface, c);
+	palette_rgba(PAL_BG, c);
 	wlr_scene_rect_set_color(shell->bar_fill, c);
 	screen_covers(shell);
 	struct toplevel *top;
@@ -7165,7 +7165,7 @@ int main(int argc, char *argv[]) {
 	palette_rgba(PAL_BG, bg);
 	shell.background = wlr_scene_rect_create(&shell.scene->tree, 0, 0, bg);
 	float surf[4];
-	palette_rgba(pal.surface, surf);
+	palette_rgba(PAL_BG, surf);
 	shell.bar_fill = wlr_scene_rect_create(&shell.scene->tree, 0, 0, surf);
 	shell.live = wlr_scene_tree_create(&shell.scene->tree);
 	shell.handles_tree = wlr_scene_tree_create(&shell.scene->tree);

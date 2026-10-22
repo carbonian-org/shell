@@ -1,3 +1,9 @@
+carbonian-shell (0.24.33) unstable; urgency=medium
+
+  * What fills under the terminal's last row is the palette's background again, not its surface.
+
+ -- Carbonian Build <carbonian@localhost>  Thu, 22 Oct 2026 02:20:00 -0300
+
 carbonian-shell (0.24.32) unstable; urgency=medium
 
   * The session terminal takes whole rows of the screen less the margin, and the status bar's colour (the
