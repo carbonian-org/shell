@@ -22,6 +22,8 @@ void overview_destroy(struct overview *o);
 // keep the picture of space `index` (a tmux window index), about OVERVIEW_THUMB_W wide: a buffer
 // the scene scales to its tile on the GPU; o takes the caller's lock on it
 void overview_keep(struct overview *o, int index, struct wlr_buffer *picture);
+// the picture kept of a space (not locked for the caller: a scene buffer takes its own), or NULL
+struct wlr_buffer *overview_picture(const struct overview *o, int index);
 // pictures kept while it is open: show them
 void overview_refresh(struct overview *o);
 

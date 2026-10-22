@@ -1,3 +1,10 @@
+carbonian-shell (0.24.35) unstable; urgency=medium
+
+  * Dragging a space with three fingers shows the next one coming in behind it (the picture kept of it when it was
+    last left, as the overview shows it) instead of a black half screen.
+
+ -- Carbonian Build <carbonian@localhost>  Thu, 22 Oct 2026 03:10:00 -0300
+
 carbonian-shell (0.24.34) unstable; urgency=medium
 
   * The terminal sits at the bottom of the screen (margin-bottom under the bar, nothing else); what a whole number

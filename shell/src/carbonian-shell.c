@@ -203,6 +203,8 @@ struct shell {
 	struct wl_event_source *swipe_timer;   // the space springs back when the swipe falls short
 	int swipe_back_from;
 	struct canvas *swipe_new;          // "new space", in the gap past the last space
+	struct wlr_scene_buffer *swipe_peek;   // the next space as it was left, coming in behind the dragged one
+	int swipe_peek_dir;
 	bool swipe_new_armed;              // far enough: letting go makes the space
 	long swipe_back_start;
 
@@ -3740,6 +3742,33 @@ static void swipe_new_show(struct shell *shell, double gap) {
 	canvas_set_opacity(shell->swipe_new, armed ? 1 : o * 0.8f);
 }
 
+// The next space comes in behind the one the fingers drag: the picture kept of it when it was last left
+// (what the overview shows), at the edge the dragged space uncovers. Gone when the slide takes over.
+static void swipe_peek_hide(struct shell *shell) {
+	if (shell->swipe_peek != NULL) wlr_scene_node_destroy(&shell->swipe_peek->node);
+	shell->swipe_peek = NULL;
+}
+
+static void swipe_peek_show(struct shell *shell, int to, int dir) {
+	struct toplevel *term = terminal_toplevel(shell);
+	struct wlr_buffer *pic = shell->overview != NULL && to >= 0 ? overview_picture(shell->overview, to) : NULL;
+	if (pic == NULL || term == NULL) {
+		swipe_peek_hide(shell);
+		return;
+	}
+	struct wlr_box box = screen_box(shell);
+	if (shell->swipe_peek == NULL) {
+		shell->swipe_peek = wlr_scene_buffer_create(&shell->scene->tree, pic);
+		wlr_scene_node_place_below(&shell->swipe_peek->node, &shell->live->node);
+	} else {
+		wlr_scene_buffer_set_buffer(shell->swipe_peek, pic);
+	}
+	shell->swipe_peek_dir = dir;
+	wlr_scene_buffer_set_dest_size(shell->swipe_peek, box.width, terminal_height(shell));
+	wlr_scene_node_set_position(&shell->swipe_peek->node, box.x + shell->live->node.x + dir * box.width,
+		box.y + shell->term_y);
+}
+
 static int swipe_back_tick(void *data) {
 	struct shell *shell = data;
 	float t = anim_t(now_ms() - shell->swipe_back_start, SWIPE_BACK_MS);
@@ -3747,7 +3776,12 @@ static int swipe_back_tick(void *data) {
 	float e = 1 - (1 - t) * (1 - t) * (1 - t);   // ease out
 	if (!shell->slide_pending && !shell->slide_start) {
 		wlr_scene_node_set_position(&shell->live->node, (int)lroundf(shell->swipe_back_from * (1 - e)), 0);
+		if (shell->swipe_peek != NULL) {
+			wlr_scene_node_set_position(&shell->swipe_peek->node, screen_box(shell).x + shell->live->node.x +
+				shell->swipe_peek_dir * screen_box(shell).width, screen_box(shell).y + shell->term_y);
+		}
 	}
+	if (t >= 1) swipe_peek_hide(shell);
 	if (t < 1) {
 		wl_event_source_timer_update(shell->swipe_timer, 16);
 	} else if (!shell->slide_pending && !shell->slide_start && shell->status != NULL) {
@@ -3778,6 +3812,7 @@ static void handle_swipe_begin(struct wl_listener *listener, void *data) {
 		shell->swipe_sx = 0;
 		shell->swipe_ms = 0;
 		swipe_new_hide(shell);
+		swipe_peek_hide(shell);
 		wl_event_source_timer_update(shell->swipe_timer, 0);
 		return;
 	}
@@ -3847,6 +3882,8 @@ static void handle_swipe_update(struct wl_listener *listener, void *data) {
 	x = shell->swipe_sx;
 	wlr_scene_node_set_position(&shell->live->node, (int)lround(x), 0);
 	swipe_new_show(shell, add ? -x : 0);
+	if (add || space_neighbour(shell, dir) < 0) swipe_peek_hide(shell);
+	else swipe_peek_show(shell, space_neighbour(shell, dir), dir);
 }
 
 static void handle_swipe_end(struct wl_listener *listener, void *data) {
@@ -5468,6 +5505,7 @@ static void slide_begin(void *data) {
 		overview_keep(shell->overview, shell->window_index, space_picture(shell));
 	}
 	if (shell->swipe_timer) wl_event_source_timer_update(shell->swipe_timer, 0);
+	swipe_peek_hide(shell);
 	wlr_scene_node_set_position(&shell->live->node, 0, 0);
 	wlr_scene_node_set_position(&shell->leaving->node, shell->slide_from, 0);
 	shell->snap = picture_of(term, shell->leaving);

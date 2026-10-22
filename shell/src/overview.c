@@ -102,6 +102,13 @@ static struct wlr_buffer *kept_of(struct overview *o, int index) {
 	return NULL;
 }
 
+struct wlr_buffer *overview_picture(const struct overview *o, int index) {
+	for (int i = 0; i < o->nkept; i++) {
+		if (o->kept[i].index == index) return o->kept[i].pic;
+	}
+	return NULL;
+}
+
 void overview_keep(struct overview *o, int index, struct wlr_buffer *picture) {
 	if (picture == NULL) return;
 	for (int i = 0; i < o->nkept; i++) {
