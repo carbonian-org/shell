@@ -547,9 +547,15 @@ void dock_grid_origin(const struct dock *d, int surface_w, int surface_h, int *x
 	const struct dock_state *st = &d->state;
 	*x = d->pad_x;
 	*y = d->pad_y;
-	if (d->pad_center && st->valid) {
-		*x = (surface_w - st->cols * st->cell_w) / 2;
-		*y = (surface_h - st->rows * st->cell_h) / 2;
+	if (st->valid) {   // foot splits what the pad leaves over (less than a cell) between the two sides
+		double gx = surface_w - 2 * d->pad_x - st->cols * st->cell_w;
+		double gy = surface_h - 2 * d->pad_y - st->rows * st->cell_h;
+		*x += (int)(gx > 0 ? gx / 2 : 0);
+		*y += (int)(gy > 0 ? gy / 2 : 0);
+		if (d->pad_center) {
+			*x = (surface_w - st->cols * st->cell_w) / 2;
+			*y = (surface_h - st->rows * st->cell_h) / 2;
+		}
 	}
 }
 

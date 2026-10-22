@@ -2925,7 +2925,7 @@ static bool handles_follow(struct shell *shell) {
 	int gx = 0, gy = 0;
 	if (term != NULL && st->valid) {
 		struct wlr_box screen = screen_box(shell);
-		dock_grid_origin(shell->dock, screen.width, screen.height, &gx, &gy);
+		dock_grid_origin(shell->dock, screen.width, screen.height - margin_bottom(), &gx, &gy);
 		gx += screen.x;
 		gy += screen.y + (st->status_top ? st->rows - st->win_rows : 0) * st->cell_h;
 	}
@@ -5077,7 +5077,7 @@ static bool status_row(struct shell *shell, const struct dock_state *st, int *y)
 	if (!st->valid || st->cell_h <= 0) return false;
 	struct wlr_box screen = screen_box(shell);
 	int ox, oy;
-	dock_grid_origin(shell->dock, screen.width, screen.height, &ox, &oy);
+	dock_grid_origin(shell->dock, screen.width, screen.height - margin_bottom(), &ox, &oy);
 	*y = screen.y + oy + (st->status_top ? 0 : st->rows - 1) * st->cell_h;
 	return true;
 }
