@@ -505,10 +505,77 @@ static pid_t parent_of(pid_t pid) {
 	return ppid;
 }
 
+// seconds since the process started, -1 if unknown
+static double process_age(pid_t pid) {
+	char path[64], buf[512];
+	snprintf(path, sizeof path, "/proc/%d/stat", (int)pid);
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return -1;
+	ssize_t n = read(fd, buf, sizeof(buf) - 1);
+	close(fd);
+	if (n <= 0) return -1;
+	buf[n] = 0;
+	char *close_paren = strrchr(buf, ')');
+	unsigned long long start = 0;
+	if (close_paren == NULL || sscanf(close_paren + 1, " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %*u %*u %*d %*d %*d %*d %*d %*d %llu", &start) != 1) return -1;
+	FILE *f = fopen("/proc/uptime", "r");
+	double up = 0;
+	if (f == NULL) return -1;
+	if (fscanf(f, "%lf", &up) != 1) up = -1;
+	fclose(f);
+	return up < 0 ? -1 : up - (double)start / (double)sysconf(_SC_CLK_TCK);
+}
+
+static bool is_shell(const char *command) {
+	static const char *shells[] = {"zsh", "bash", "sh", "fish", "dash"};
+	for (size_t i = 0; i < sizeof shells / sizeof *shells; i++) {
+		if (strcmp(command, shells[i]) == 0) return true;
+	}
+	return false;
+}
+
+// the scope tmux started a pane's program in ("tmux-spawn-UUID.scope"): empty if there is none
+static bool pane_scope(pid_t pid, char *out, size_t size) {
+	char path[64], buf[512];
+	snprintf(path, sizeof path, "/proc/%d/cgroup", (int)pid);
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (fd < 0) return false;
+	ssize_t n = read(fd, buf, sizeof(buf) - 1);
+	close(fd);
+	if (n <= 0) return false;
+	buf[n] = 0;
+	char *scope = strstr(buf, "tmux-spawn-");
+	if (scope == NULL) return false;
+	size_t len = strcspn(scope, ".\n");
+	if (strncmp(scope + len, ".scope", 6) != 0) return false;
+	snprintf(out, size, "%.*s", (int)len, scope);
+	return true;
+}
+
 const struct dock_pane *dock_find_pane(const struct dock *d, pid_t pid) {
+	pid_t first = pid;
 	for (int depth = 0; pid > 1 && depth < 32; depth++, pid = parent_of(pid)) {
 		for (int i = 0; i < d->state.npanes; i++) {
 			if (d->state.panes[i].pid == pid) return &d->state.panes[i];
+		}
+	}
+	// the parent chain is broken when the launcher exits and leaves the app running (VS Code's `code`
+	// starts Electron detached): the app is still in its pane's scope
+	char mine[128], other[128];
+	if (pane_scope(first, mine, sizeof mine)) {
+		for (int i = 0; i < d->state.npanes; i++) {
+			if (pane_scope(d->state.panes[i].pid, other, sizeof other) && strcmp(mine, other) == 0)
+				return &d->state.panes[i];
+		}
+	}
+	// an app that left its launcher and moved to a scope of its own (VS Code: `code` ends, Electron
+	// puts itself in app-com.microsoft.VSCode-PID.scope and clears its environment) has no trace of
+	// its pane left. If it is new and nothing owns it (its parent is init), it is what the user just
+	// typed in the pane in front of them
+	if (parent_of(first) == 1 && process_age(first) >= 0 && process_age(first) < 10) {
+		for (int i = 0; i < d->state.npanes; i++) {
+			const struct dock_pane *p = &d->state.panes[i];
+			if (p->window_active && p->active && !p->floating && is_shell(p->command)) return p;
 		}
 	}
 	return NULL;

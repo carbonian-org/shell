@@ -1,3 +1,12 @@
+carbonian-shell (0.24.39) unstable; urgency=medium
+
+  * An app that leaves its launcher and puts itself in a scope of its own with its environment cleared (VS Code's
+    `code`) now docks into the pane it was typed in: when the parent chain fails, the app is looked up by the
+    pane's tmux scope, then, if it is new (under 10 s) and has no parent (init), it takes the active pane of the
+    window on screen when that pane runs a shell.
+
+ -- Carbonian Build <carbonian@localhost>  Thu, 22 Oct 2026 21:10:00 -0300
+
 carbonian-shell (0.24.38) unstable; urgency=medium
 
   * carbonian-respawn starts nothing while a log off is under way (carbonian-logout's flag in the runtime directory).
