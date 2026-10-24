@@ -390,9 +390,14 @@ void overview_show(struct overview *o, struct wlr_box screen, const int *spaces,
 	for (int i = 0; i < n; i++) {
 		o->tiles[o->ntiles++] = (struct tile){.index = spaces[i], .x = x0 + i * (tw + gap), .y = rowy, .w = tw, .h = th};
 	}
-	int ww = tw * 4 / 5, wh = ww * H / W;
+	// the panels do not shrink with the number of spaces: as big as the room above the row of spaces gives
+	// (a margin of H/24 at the top), up to 30% of the screen's width
+	int ww = W * 30 / 100;
+	int room = rowy - gap * 3 - H / 24;
+	if (room > 0 && ww * H / W > room) ww = room * W / H;
+	int wh = ww * H / W;
 	// the panels in a row above the spaces: the hot spot, the widgets, the monitor
-	int pw = ww * 55 / 100, ph = pw * H / W, row_w = 2 * pw + ww + 2 * gap, py = rowy - gap * 3 - wh;
+	int pw = ww * 68 / 100, ph = pw * H / W, row_w = 2 * pw + ww + 2 * gap, py = rowy - gap * 3 - wh;
 	o->tiles[o->ntiles++] = (struct tile){.index = OVERVIEW_WIDGETS, .x = (W - row_w) / 2 + pw + gap, .y = py, .w = ww, .h = wh};
 	o->tiles[o->ntiles++] = (struct tile){.index = OVERVIEW_HOTSPOT, .x = (W - row_w) / 2, .y = py + (wh - ph) / 2, .w = pw, .h = ph};
 	o->tiles[o->ntiles++] = (struct tile){.index = OVERVIEW_MONITOR, .x = (W - row_w) / 2 + pw + gap + ww + gap, .y = py + (wh - ph) / 2, .w = pw, .h = ph};

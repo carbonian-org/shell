@@ -1,3 +1,10 @@
+carbonian-shell (0.24.53) unstable; urgency=medium
+
+  * The panels of the overview (the widgets, the hot spot, the monitor) are bigger: the widgets take up to 30% of the
+    screen's width and every panel as much height as the room above the spaces gives, whatever the number of spaces.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 19:55:00 -0300
+
 carbonian-shell (0.24.52) unstable; urgency=medium
 
   * The overview shows the hot spot and the monitor beside the widgets: three tiles in a row above the spaces (the hot
