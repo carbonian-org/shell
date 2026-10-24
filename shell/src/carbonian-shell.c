@@ -375,6 +375,7 @@ struct shell {
 	double ov_px, ov_py;               // where it was pressed
 	bool ov_drag;                      // dragged far enough to reorder
 	struct wlr_buffer *widgets_picture;   // the widgets as they last closed, small (for it)
+	struct wlr_buffer *hotspot_picture, *monitor_picture;   // the hot spot and the monitor, the same
 	// the overview live: the spaces not on screen drawn from their panes' text, once a second
 	struct wl_event_source *overview_timer;
 	struct text_font *preview_font;    // small: a space's whole grid at a fraction of the size
@@ -3817,7 +3818,7 @@ static void overview_open(struct shell *shell) {
 	if (active >= 0) overview_keep(shell->overview, active, space_picture(shell));
 	struct wlr_buffer *widgets = shell->widgets_picture;
 	wlr_seat_pointer_clear_focus(shell->seat);
-	overview_show(shell->overview, screen_box(shell), spaces, n, active, widgets);
+	overview_show(shell->overview, screen_box(shell), spaces, n, active, widgets, shell->hotspot_picture, shell->monitor_picture);
 	struct overview_item items[DOCK_MAX_PANES];
 	int ni = 0;
 	for (int i = 0; i < st->npanes && ni < DOCK_MAX_PANES; i++) {
@@ -3853,7 +3854,7 @@ static void overview_hidden(void *data) {
 	process_cursor_motion(shell, (uint32_t)now_ms());
 }
 
-// go where the overview says: a space, or the widgets
+// go where the overview says: a space, or a panel (the widgets, the hot spot, the monitor)
 static void overview_go(struct shell *shell, int choice) {
 	const struct overview_item *found = overview_searching(shell->overview) ? overview_found(shell->overview) : NULL;
 	if (found != NULL && choice == found->space) {   // a program found by name: its space, its pane
@@ -3867,6 +3868,10 @@ static void overview_go(struct shell *shell, int choice) {
 	overview_close(shell);
 	if (choice == OVERVIEW_WIDGETS) {
 		sheet_set(&shell->widgets, true);
+	} else if (choice == OVERVIEW_HOTSPOT) {
+		sheet_set(&shell->hotspot, true);
+	} else if (choice == OVERVIEW_MONITOR) {
+		sheet_set(&shell->monitor, true);
 	} else if (choice >= 0) {
 		char target[16];
 		snprintf(target, sizeof target, ":%d", choice);
@@ -6809,7 +6814,9 @@ static void sheet_set(struct sheet *sheet, bool open) {
 		wlr_scene_node_raise_to_top(&sheet->top->frame_tree->node);
 		focus_toplevel(sheet->top);
 	} else if (sheet->top != NULL) {
-		if (sheet == &shell->widgets) {   // the overview shows them as they were
+		struct wlr_buffer **slot = sheet == &shell->widgets ? &shell->widgets_picture :
+			sheet == &shell->hotspot ? &shell->hotspot_picture : sheet == &shell->monitor ? &shell->monitor_picture : NULL;
+		if (slot != NULL) {   // the overview shows the widgets, the hot spot and the monitor as they were
 			struct wlr_texture *tex = wlr_surface_get_texture(sheet->top->xdg_toplevel->base->surface);
 			struct wlr_buffer *small = tex == NULL || tex->width == 0 ? NULL :
 				gpu_small(shell, (int)tex->width, (int)tex->height, &(struct thumb_part){tex, 0, 0}, 1,
@@ -6821,8 +6828,8 @@ static void sheet_set(struct sheet *sheet, bool open) {
 				if (scaled) pixman_image_unref(scaled);
 			}
 			if (small != NULL) {
-				if (shell->widgets_picture) wlr_buffer_unlock(shell->widgets_picture);
-				shell->widgets_picture = small;
+				if (*slot) wlr_buffer_unlock(*slot);
+				*slot = small;
 			}
 		}
 		struct toplevel *back = sheet->back;

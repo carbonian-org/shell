@@ -12,6 +12,8 @@
 #include "text.h"
 
 #define OVERVIEW_WIDGETS -2         // overview_at: the widgets' picture
+#define OVERVIEW_HOTSPOT -3         //   the hot spot's
+#define OVERVIEW_MONITOR -4         //   the monitor's (every panel is <= OVERVIEW_WIDGETS)
 #define OVERVIEW_THUMB_W 384        // the width pictures are kept at, px
 
 struct overview;
@@ -27,16 +29,16 @@ struct wlr_buffer *overview_picture(const struct overview *o, int index);
 // pictures kept while it is open: show them
 void overview_refresh(struct overview *o);
 
-// show the spaces (window indices, in order; `active` the one on screen) and the widgets' picture
-// (may be NULL: then a plain tile) over the screen
+// show the spaces (window indices, in order; `active` the one on screen) and the pictures of the widgets, the hot
+// spot and the monitor (each may be NULL: then a plain tile) over the screen
 void overview_show(struct overview *o, struct wlr_box screen, const int *spaces, int n, int active,
-	struct wlr_buffer *widgets);   // o locks it
+	struct wlr_buffer *widgets, struct wlr_buffer *hotspot, struct wlr_buffer *monitor);   // o locks them
 void overview_hide(struct overview *o);
 // told when it has faded out and left the screen (the pointer is over what it covered again)
 void overview_on_hidden(struct overview *o, void (*hidden)(void *data), void *data);
 bool overview_is_open(const struct overview *o);
 
-// what is at (x, y), layout coordinates: a space's index, OVERVIEW_WIDGETS, or -1
+// what is at (x, y), layout coordinates: a space's index, OVERVIEW_WIDGETS, _HOTSPOT, _MONITOR, or -1
 int overview_at(const struct overview *o, double x, double y);
 // the keyboard's choice: move it (-1, +1 along the row; up: the widgets, down: back to the row),
 // and what it is

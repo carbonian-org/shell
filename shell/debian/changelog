@@ -1,3 +1,12 @@
+carbonian-shell (0.24.52) unstable; urgency=medium
+
+  * The overview shows the hot spot and the monitor beside the widgets: three tiles in a row above the spaces (the hot
+    spot, the widgets, the monitor), each a picture of the panel as it last closed; Enter or a click opens it,
+    Left and Right move along the three, Up from a space goes to the widgets, Down comes back. A panel that was
+    never opened is a plain tile.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 19:40:00 -0300
+
 carbonian-shell (0.24.51) unstable; urgency=medium
 
   * Manual pages: carbonian-shell, carbonian-ctl (every verb), the panels, the idle, the foot launcher, and the file formats idle.conf, input.conf, display.conf; installed with install_man.

@@ -54,6 +54,7 @@ struct overview {
 	int ntiles;
 	int active, choice;
 	struct wlr_buffer *widgets;         // shown now (locked until hidden)
+	struct wlr_buffer *hotspot, *monitor;   // the hot spot's and the monitor's, beside the widgets
 	struct wlr_box screen;
 	bool open;
 	struct wl_event_source *timer;
@@ -252,6 +253,8 @@ static void draw_frame(struct overview *o, struct tile *t) {
 	if (o->font != NULL) {
 		char name[32];
 		if (t->index == OVERVIEW_WIDGETS) snprintf(name, sizeof name, "widgets");
+		else if (t->index == OVERVIEW_HOTSPOT) snprintf(name, sizeof name, "hot spot");
+		else if (t->index == OVERVIEW_MONITOR) snprintf(name, sizeof name, "monitor");
 		else snprintf(name, sizeof name, "%d", t->index);
 		int n = (int)strlen(name), cw = text_font_cell_width(o->font);
 		text_at(o, img, name, chosen || active ? 13 : 8, true, x + t->w / 2 - n * cw / 2, y + t->h + 10);
@@ -262,7 +265,8 @@ static void draw_frame(struct overview *o, struct tile *t) {
 // a tile's picture, or the plain tile; its colours at the overview's opacity (premultiplied)
 static void draw_tile(struct overview *o, const struct tile *t) {
 	if (t->tree == NULL) return;
-	struct wlr_buffer *pic = t->index == OVERVIEW_WIDGETS ? o->widgets : kept_of(o, t->index);
+	struct wlr_buffer *pic = t->index == OVERVIEW_WIDGETS ? o->widgets : t->index == OVERVIEW_HOTSPOT ? o->hotspot :
+		t->index == OVERVIEW_MONITOR ? o->monitor : kept_of(o, t->index);
 	wlr_scene_buffer_set_buffer(t->pic, pic);
 	if (pic != NULL) wlr_scene_buffer_set_dest_size(t->pic, t->w, t->h);
 	wlr_scene_buffer_set_opacity(t->pic, o->o);
@@ -274,7 +278,7 @@ static void draw_tile(struct overview *o, const struct tile *t) {
 	rgba(SHADE, 0.7f * o->o, c);
 	wlr_scene_rect_set_color(t->dim, c);
 	wlr_scene_node_set_enabled(&t->dim->node,
-		o->query[0] && t->index != OVERVIEW_WIDGETS && !space_found(o, t->index));
+		o->query[0] && t->index >= 0 && !space_found(o, t->index));
 }
 
 static void tiles_destroy(struct overview *o) {
@@ -349,11 +353,17 @@ static void fade_to(struct overview *o, float to) {
 }
 
 void overview_show(struct overview *o, struct wlr_box screen, const int *spaces, int n, int active,
-		struct wlr_buffer *widgets) {
+		struct wlr_buffer *widgets, struct wlr_buffer *hotspot, struct wlr_buffer *monitor) {
 	if (n > MAX_SPACES) n = MAX_SPACES;
 	o->screen = screen;
 	if (o->widgets) wlr_buffer_unlock(o->widgets);
+	if (o->hotspot) wlr_buffer_unlock(o->hotspot);
+	if (o->monitor) wlr_buffer_unlock(o->monitor);
 	o->widgets = widgets ? wlr_buffer_lock(widgets) : NULL;
+	if (o->hotspot) wlr_buffer_unlock(o->hotspot);
+	o->hotspot = hotspot ? wlr_buffer_lock(hotspot) : NULL;
+	if (o->monitor) wlr_buffer_unlock(o->monitor);
+	o->monitor = monitor ? wlr_buffer_lock(monitor) : NULL;
 	static const float none[4] = {0, 0, 0, 0};
 	if (o->shade == NULL) o->shade = wlr_scene_rect_create(o->parent, screen.width, screen.height, none);
 	wlr_scene_rect_set_size(o->shade, screen.width, screen.height);
@@ -381,8 +391,11 @@ void overview_show(struct overview *o, struct wlr_box screen, const int *spaces,
 		o->tiles[o->ntiles++] = (struct tile){.index = spaces[i], .x = x0 + i * (tw + gap), .y = rowy, .w = tw, .h = th};
 	}
 	int ww = tw * 4 / 5, wh = ww * H / W;
-	o->tiles[o->ntiles++] = (struct tile){.index = OVERVIEW_WIDGETS, .x = (W - ww) / 2, .y = rowy - gap * 3 - wh,
-		.w = ww, .h = wh};
+	// the panels in a row above the spaces: the hot spot, the widgets, the monitor
+	int pw = ww * 55 / 100, ph = pw * H / W, row_w = 2 * pw + ww + 2 * gap, py = rowy - gap * 3 - wh;
+	o->tiles[o->ntiles++] = (struct tile){.index = OVERVIEW_WIDGETS, .x = (W - row_w) / 2 + pw + gap, .y = py, .w = ww, .h = wh};
+	o->tiles[o->ntiles++] = (struct tile){.index = OVERVIEW_HOTSPOT, .x = (W - row_w) / 2, .y = py + (wh - ph) / 2, .w = pw, .h = ph};
+	o->tiles[o->ntiles++] = (struct tile){.index = OVERVIEW_MONITOR, .x = (W - row_w) / 2 + pw + gap + ww + gap, .y = py + (wh - ph) / 2, .w = pw, .h = ph};
 	int lh = o->font ? text_font_cell_height(o->font) : 16;
 	for (int i = 0; i < o->ntiles; i++) {   // over the shade, fading with it
 		struct tile *t = &o->tiles[i];
@@ -452,15 +465,24 @@ void overview_hover(struct overview *o, double x, double y) {
 
 void overview_move(struct overview *o, int dx, int dy) {
 	if (!o->open) return;
-	if (dy < 0) o->choice = OVERVIEW_WIDGETS;
-	else if (dy > 0 && o->choice == OVERVIEW_WIDGETS) o->choice = o->active;
-	else if (dx != 0 && o->choice != OVERVIEW_WIDGETS) {
+	bool on_panel = o->choice <= OVERVIEW_WIDGETS;
+	if (dy < 0) {
+		if (!on_panel) o->choice = OVERVIEW_WIDGETS;
+	} else if (dy > 0 && on_panel) {
+		o->choice = o->active;
+	} else if (dx != 0 && on_panel) {   // along the panels: the hot spot, the widgets, the monitor
+		static const int order[3] = {OVERVIEW_HOTSPOT, OVERVIEW_WIDGETS, OVERVIEW_MONITOR};
+		int at = 1;
+		for (int i = 0; i < 3; i++) if (order[i] == o->choice) at = i;
+		at += dx;
+		if (at >= 0 && at < 3) o->choice = order[at];
+	} else if (dx != 0) {
 		int at = 0;
 		for (int i = 0; i < o->ntiles; i++) {
 			if (o->tiles[i].index == o->choice) at = i;
 		}
 		at += dx;
-		if (at >= 0 && at < o->ntiles && o->tiles[at].index != OVERVIEW_WIDGETS) o->choice = o->tiles[at].index;
+		if (at >= 0 && at < o->ntiles && o->tiles[at].index >= 0) o->choice = o->tiles[at].index;
 	}
 	draw(o);
 }
@@ -473,7 +495,7 @@ int overview_swap(struct overview *o, int dx) {
 		if (o->tiles[i].index == o->choice) at = i;
 	}
 	int to = at + dx;
-	if (at < 0 || to < 0 || to >= o->ntiles || o->tiles[to].index == OVERVIEW_WIDGETS) return -1;
+	if (at < 0 || to < 0 || to >= o->ntiles || o->tiles[to].index < 0) return -1;
 	int a = o->choice, b = o->tiles[to].index;
 	for (int i = 0; i < o->nkept; i++) {
 		if (o->kept[i].index == a) o->kept[i].index = b;
