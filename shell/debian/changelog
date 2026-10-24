@@ -1,3 +1,15 @@
+carbonian-shell (0.24.47) unstable; urgency=medium
+
+  * Post-processing shaders of the user's: a style can say `shader NAME` (or a line `shader NAME` on its own, over
+    whatever style is on), and shaders/NAME.frag is looked for in ~/.config/carbonian, /etc/carbonian and
+    /usr/share/carbonian (examples and a README there: template, chromatic, bloom, vhs, pixelate, daltonize, crt).
+    It is the second drawing of the frame, in place of the built-in one (Carbonian's wlroots patch,
+    wlr_gles2_renderer_set_post_shader); a shader that fails to compile is logged and not used, one that mentions
+    `time` gets 30 frames a second. `carbonian-ctl style` shows the shader and its error.
+  * style.conf lines may be longer (24 words).
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 17:30:00 -0300
+
 carbonian-shell (0.24.46) unstable; urgency=medium
 
   * A curved screen: `curve N%` in a style, a built-in `tube` (the phosphor look on a curve of 4%), and

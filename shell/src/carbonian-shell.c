@@ -262,6 +262,12 @@ struct shell {
 	void (*crt_set)(struct wlr_renderer *, float, float, float, float, float, float);   // the CRT look (wlroots patch)
 	void (*curve_set)(struct wlr_renderer *, float);   // the curved screen (wlroots patch)
 	float crt_curve;                   // the curve of the style on (0: flat): set around each output frame
+	void (*post_on_set)(struct wlr_renderer *, bool);
+	void (*post_shader_set)(struct wlr_renderer *, const char *);
+	const char *(*post_error_get)(struct wlr_renderer *);
+	bool post_user;                    // a shader of the user's is the second drawing
+	struct wl_event_source *post_timer;   // frames for a shader that moves (it uses `time`)
+	char post_shader[40];              // its name, for the reply of carbonian-ctl style
 	int crt;                           // the look wanted (CRTS index; 0 is none)
 	void (*scanout_set)(struct wlr_scene *, bool);   // wlr_scene_set_direct_scanout (same patch)
 	struct wlr_foreign_toplevel_manager_v1 *ftl_manager;   // other programs' bars and switchers see the windows
@@ -2465,16 +2471,17 @@ struct crt_def {
 	char name[32];
 	float scan, period, mask, vignette, boost, glow;   // boost: the light's gain (1: none), glow: the spill of light
 	float curve;                                       // the tube's bow (0: flat; 0.04 is a gentle one)
+	char shader[40];                                   // a post-processing shader of the user's (shaders/NAME.frag), or none
 };
 
 static const struct crt_def CRTS_BUILTIN[] = {
-	{"off",       0,     3, 0,     0,     1,     0,     0},
-	{"scanlines", 0.30f, 3, 0,     0,     1,     0,     0},      // a dark row every third one
-	{"soft",      0.15f, 2, 0,     0.20f, 1,     0,     0},      // a fine, light grain and a little shade in the corners
-	{"crt",       0.35f, 3, 0.25f, 0.45f, 1,     0,     0},      // the lot
-	{"aperture",  0,     3, 0.55f, 0.25f, 1,     0,     0},      // a colour mask in columns, no scanlines
-	{"phosphor",  0.35f, 4, 0.12f, 0.40f, 1.18f, 0.30f, 0},      // a dark row every fourth one, the light paid back, a glow
-	{"tube",      0.35f, 4, 0.12f, 0.40f, 1.18f, 0.30f, 0.04f},  // the same on a curved screen
+	{"off",       0,     3, 0,     0,     1,     0,     0, ""},
+	{"scanlines", 0.30f, 3, 0,     0,     1,     0,     0, ""},      // a dark row every third one
+	{"soft",      0.15f, 2, 0,     0.20f, 1,     0,     0, ""},      // a fine, light grain and a little shade in the corners
+	{"crt",       0.35f, 3, 0.25f, 0.45f, 1,     0,     0, ""},      // the lot
+	{"aperture",  0,     3, 0.55f, 0.25f, 1,     0,     0, ""},      // a colour mask in columns, no scanlines
+	{"phosphor",  0.35f, 4, 0.12f, 0.40f, 1.18f, 0.30f, 0, ""},      // a dark row every fourth one, the light paid back, a glow
+	{"tube",      0.35f, 4, 0.12f, 0.40f, 1.18f, 0.30f, 0.04f, ""},  // the same on a curved screen
 };
 #define MAX_CRTS 16
 static struct crt_def CRTS[MAX_CRTS];
@@ -2482,9 +2489,10 @@ static int NCRTS;
 // settings of their own in style.conf ("glow high", "boost 120%"): they replace that value of whatever style is on
 // (negative: not set); the quick settings' more screen (carbonian-tweaks) writes them
 static float CRT_OV_GLOW = -1, CRT_OV_BOOST = -1, CRT_OV_CURVE = -1;
+static char CRT_OV_SHADER[40];   // "shader NAME|off" on a line of its own; empty: the style's own
 
 // style.conf (/etc/carbonian, then ~/.config/carbonian), one per line:
-//   style NAME  scan 30%  period 3  mask 0%  vignette 0%  boost 100%  glow 0%  curve 0%   (left out: zero; period 3, boost 100%)
+//   style NAME  scan 30%  period 3  mask 0%  vignette 0%  boost 100%  glow 0%  curve 0%  shader NAME   (left out: zero; period 3, boost 100%)
 static float crt_glow_word(const char *w) {   // off, low, medium, high, or a percentage
 	if (strcmp(w, "off") == 0) return 0;
 	if (strcmp(w, "low") == 0) return 0.15f;
@@ -2504,6 +2512,7 @@ static void crts_load(void) {
 	NCRTS = (int)(sizeof CRTS_BUILTIN / sizeof CRTS_BUILTIN[0]);
 	memcpy(CRTS, CRTS_BUILTIN, sizeof CRTS_BUILTIN);
 	CRT_OV_GLOW = CRT_OV_BOOST = CRT_OV_CURVE = -1;
+	CRT_OV_SHADER[0] = 0;
 	char user[512] = "";
 	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
 	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/style.conf", xdg);
@@ -2515,9 +2524,9 @@ static void crts_load(void) {
 		char line[256];
 		while (fgets(line, sizeof line, f)) {
 			if (line[0] == '#') continue;
-			char *tok[16];
+			char *tok[24];
 			int nt = 0;
-			for (char *w = strtok(line, " \t\r\n"); w != NULL && nt < 16; w = strtok(NULL, " \t\r\n")) tok[nt++] = w;
+			for (char *w = strtok(line, " \t\r\n"); w != NULL && nt < 24; w = strtok(NULL, " \t\r\n")) tok[nt++] = w;
 			if (nt == 2 && strcmp(tok[0], "glow") == 0) {   // "glow low|medium|high|off|N%" over whatever style is on
 				float g = crt_glow_word(tok[1]);
 				if (g == -2) g = crt_value(tok[1]);
@@ -2528,6 +2537,10 @@ static void crts_load(void) {
 				float c = strcmp(tok[1], "off") == 0 ? 0 : strcmp(tok[1], "subtle") == 0 ? 0.025f :
 					strcmp(tok[1], "medium") == 0 ? 0.05f : strcmp(tok[1], "strong") == 0 ? 0.08f : crt_value(tok[1]);
 				CRT_OV_CURVE = (c >= 0 && c <= 0.2f && strcmp(tok[1], "style") != 0) ? c : -1;
+				continue;
+			}
+			if (nt == 2 && strcmp(tok[0], "shader") == 0) {   // "shader NAME" (a file of shaders/), "off", or "style"
+				snprintf(CRT_OV_SHADER, sizeof CRT_OV_SHADER, "%s", strcmp(tok[1], "style") == 0 ? "" : tok[1]);
 				continue;
 			}
 			if (nt == 2 && strcmp(tok[0], "boost") == 0) {   // "boost 120%" the same
@@ -2547,6 +2560,7 @@ static void crts_load(void) {
 				else if (strcmp(tok[k], "boost") == 0) d.boost = v;
 				else if (strcmp(tok[k], "glow") == 0) d.glow = v;
 				else if (strcmp(tok[k], "curve") == 0) d.curve = v;
+				else if (strcmp(tok[k], "shader") == 0) snprintf(d.shader, sizeof d.shader, "%s", tok[k + 1]);
 			}
 			int at = -1;
 			for (int j = 1; j < NCRTS; j++) if (strcmp(CRTS[j].name, d.name) == 0) at = j;
@@ -2580,6 +2594,46 @@ static void crt_save(struct shell *shell) {
 	fclose(f);
 }
 
+// the user's shaders: shaders/NAME.frag in ~/.config/carbonian, /etc/carbonian, /usr/share/carbonian (the first
+// that is there): a fragment shader for the second drawing (see /usr/share/carbonian/shaders/README). NAME is
+// letters, digits, - _ . only; the file at most 64 KB. A shader that uses `time` gets 30 frames a second.
+static char *shader_read(const char *name) {
+	if (name[0] == 0 || strcmp(name, "off") == 0 || strlen(name) > 36) return NULL;
+	for (const char *c = name; *c; c++) {
+		if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '-' || *c == '_' || *c == '.')) return NULL;
+	}
+	if (name[0] == '.') return NULL;
+	char user[512] = "", path[560];
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/shaders", xdg);
+	else if (home) snprintf(user, sizeof user, "%s/.config/carbonian/shaders", home);
+	const char *dirs[] = {user, "/etc/carbonian/shaders", "/usr/share/carbonian/shaders"};
+	for (int i = 0; i < 3; i++) {
+		if (!dirs[i][0]) continue;
+		snprintf(path, sizeof path, "%s/%s.frag", dirs[i], name);
+		FILE *f = fopen(path, "r");
+		if (f == NULL) continue;
+		char *buf = malloc(65537);
+		size_t n = buf ? fread(buf, 1, 65536, f) : 0;
+		fclose(f);
+		if (buf == NULL || n == 0) { free(buf); continue; }
+		buf[n] = 0;
+		return buf;
+	}
+	return NULL;
+}
+
+static int post_tick(void *data) {
+	struct shell *shell = data;
+	if (!shell->post_user) return 0;
+	struct output *o;
+	wl_list_for_each(o, &shell->outputs, link) {
+		if (o->wlr_output->enabled) wlr_output_schedule_frame(o->wlr_output);
+	}
+	wl_event_source_timer_update(shell->post_timer, 33);
+	return 0;
+}
+
 // go to style i: at once (the colour filter fades; this one is not a colour)
 static void crt_go(struct shell *shell, int i) {
 	shell->crt = i;
@@ -2590,6 +2644,22 @@ static void crt_go(struct shell *shell, int i) {
 		if (CRT_OV_CURVE >= 0) e.curve = CRT_OV_CURVE;
 	}
 	shell->crt_curve = shell->curve_set != NULL ? e.curve : 0;
+	// a shader of the user's: the style's, or the one of the setting of its own
+	const char *want = CRT_OV_SHADER[0] ? CRT_OV_SHADER : e.shader;
+	if (i == 0) want = "";
+	char *src = shell->post_shader_set != NULL ? shader_read(want) : NULL;
+	if (shell->post_shader_set != NULL) shell->post_shader_set(shell->renderer, src);
+	shell->post_user = src != NULL;
+	snprintf(shell->post_shader, sizeof shell->post_shader, "%s", src != NULL ? want : "");
+	if (want[0] && strcmp(want, "off") != 0 && src == NULL) wlr_log(WLR_ERROR, "style %s: no shader %s (shaders/%s.frag)", CRTS[i].name, want, want);
+	bool animated = src != NULL && strstr(src, "time") != NULL;
+	free(src);
+	if (animated) {
+		if (shell->post_timer == NULL) shell->post_timer = wl_event_loop_add_timer(wl_display_get_event_loop(shell->display), post_tick, shell);
+		wl_event_source_timer_update(shell->post_timer, 33);
+	} else if (shell->post_timer != NULL) {
+		wl_event_source_timer_update(shell->post_timer, 0);
+	}
 	const struct crt_def *d = &e;
 	if (shell->crt_set == NULL) return;
 	shell->crt_set(shell->renderer, d->scan, d->period, d->mask, d->vignette, d->boost, d->glow);
@@ -2612,6 +2682,9 @@ static void filter_init(struct shell *shell) {
 		*(void **)&shell->scanout_set = dlsym(self, "wlr_scene_set_direct_scanout");
 		*(void **)&shell->crt_set = dlsym(self, "wlr_gles2_renderer_set_crt");
 		*(void **)&shell->curve_set = dlsym(self, "wlr_gles2_renderer_set_curve");
+		*(void **)&shell->post_on_set = dlsym(self, "wlr_gles2_renderer_set_post_on");
+		*(void **)&shell->post_shader_set = dlsym(self, "wlr_gles2_renderer_set_post_shader");
+		*(void **)&shell->post_error_get = dlsym(self, "wlr_gles2_renderer_get_post_error");
 	}
 	crts_load();
 	if (shell->crt_set != NULL && !shell->greeter_mode) {
@@ -4243,14 +4316,15 @@ static void startup_mark(const char *what);
 // thumbnails and the pictures, are not curved), and the whole screen is damaged: the renderer draws the scene
 // into a texture of its own and curves all of it
 static void curve_begin(struct shell *shell, struct wlr_scene_output *so) {
-	if (shell->crt_curve > 0 && shell->curve_set != NULL) {
+	if ((shell->crt_curve > 0 || shell->post_user) && shell->curve_set != NULL && shell->post_on_set != NULL) {
 		shell->curve_set(shell->renderer, shell->crt_curve);
+		shell->post_on_set(shell->renderer, true);
 		if (so != NULL) wlr_damage_ring_add_whole(&so->damage_ring);
 	}
 }
 
 static void curve_end(struct shell *shell) {
-	if (shell->curve_set != NULL) shell->curve_set(shell->renderer, 0);
+	if (shell->post_on_set != NULL) shell->post_on_set(shell->renderer, false);
 }
 
 static void output_frame(struct wl_listener *listener, void *data) {
@@ -7127,7 +7201,9 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		}
 		if (shell->crt != 0) {   // the values now, for whoever wants them (the quick settings' tile reads the name only)
 			float g = CRT_OV_GLOW >= 0 ? CRT_OV_GLOW : CRTS[shell->crt].glow, b = CRT_OV_BOOST >= 0 ? CRT_OV_BOOST : CRTS[shell->crt].boost;
-			snprintf(out, n, "%s %.31s glow=%.0f%% boost=%.0f%% curve=%.0f%%", shell->crt_set != NULL ? "ok" : "unavailable", CRTS[shell->crt].name, g * 100, b * 100, shell->crt_curve * 100);
+			const char *err = shell->post_error_get != NULL && shell->post_user ? shell->post_error_get(shell->renderer) : "";
+			snprintf(out, n, "%s %.31s glow=%.0f%% boost=%.0f%% curve=%.0f%%%s%.39s%s%.120s", shell->crt_set != NULL ? "ok" : "unavailable", CRTS[shell->crt].name,
+				g * 100, b * 100, shell->crt_curve * 100, shell->post_shader[0] ? " shader=" : "", shell->post_shader, err[0] ? " error=" : "", err);
 		} else {
 			snprintf(out, n, "%s %.31s", shell->crt_set != NULL ? "ok" : "unavailable", CRTS[shell->crt].name);
 		}
