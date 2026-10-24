@@ -336,7 +336,11 @@ static int tick(void *data) {
 	o->o = o->from + (o->to - o->from) * t;
 	set_opacity(o);
 	if (t < 1) wl_event_source_timer_update(o->timer, 16);
-	else if (o->o <= 0 && o->hidden != NULL) o->hidden(o->hidden_data);
+	else if (o->o <= 0) {
+		// faded out: a small machine lets the wallpaper go (the buffer and its texture); show sets it again
+		if (wallpaper_release() && o->wall) wlr_scene_buffer_set_buffer(o->wall, NULL);
+		if (o->hidden != NULL) o->hidden(o->hidden_data);
+	}
 	return 0;
 }
 

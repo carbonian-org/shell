@@ -8,6 +8,7 @@
 #include "wallpaper.h"
 
 #include <pixman.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +18,27 @@
 #include "palette.h"
 
 #define DIR "/usr/share/carbonian/wallpapers/"
+
+static struct wlr_buffer *kept;     // holds one lock of its own
+static uint32_t kept_sig;
+
+// a machine under 3 GiB (a Pi 2) does not keep the picture while the overview is closed
+static bool small_machine(void) {
+	static int small = -1;
+	if (small >= 0) return small;
+	small = 0;
+	FILE *f = fopen("/proc/meminfo", "r");
+	if (f != NULL) {
+		char line[128];
+		long kb = 0;
+		while (fgets(line, sizeof line, f)) {
+			if (sscanf(line, "MemTotal: %ld kB", &kb) == 1) break;
+		}
+		fclose(f);
+		small = kb > 0 && kb < 3L * 1024 * 1024;
+	}
+	return small;
+}
 
 static void read_name(char *name, size_t size) {
 	snprintf(name, size, "hexes");
@@ -91,9 +113,14 @@ static void free_pixels(pixman_image_t *image, void *data) {
 	free(pixman_image_get_data(image));
 }
 
+bool wallpaper_release(void) {
+	if (!small_machine()) return false;
+	if (kept) wlr_buffer_unlock(kept);
+	kept = NULL;
+	return true;
+}
+
 struct wlr_buffer *wallpaper_get(void) {
-	static struct wlr_buffer *kept;     // holds one lock of its own
-	static uint32_t kept_sig;
 	char name[96];
 	read_name(name, sizeof name);
 	if (strcmp(name, "none") == 0 || strchr(name, '/') != NULL) {
