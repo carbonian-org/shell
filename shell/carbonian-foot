@@ -1,0 +1,34 @@
+#!/bin/sh
+# Open a program in a terminal window of its own (foot, with the Carbonian defaults), detached from this one.
+#   carbonian-foot [-f] [-s SIZE] [-a APP-ID] [-t TITLE] [--] [COMMAND [ARGS...]]
+#     -f   full screen, in a space of its own (it comes back when the program ends)
+#     -s   the font size in points, for this window only (the panels and the session terminal keep theirs)
+#     -a   the app id (default carbonian-foot): a window rule (rules.conf) can name it
+#     -t   the window's title
+# Without a command it is a shell. Examples: carbonian-foot -f carbonian-map --mode pixel
+#                                            carbonian-foot -s 16 btop
+cfg=
+[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ] || cfg="-c /usr/share/carbonian/foot/foot.ini"
+full= size= app=carbonian-foot title=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -f|--fullscreen) full=1; shift ;;
+    -s) size=$2; shift 2 ;;
+    -a) app=$2; shift 2 ;;
+    -t) title=$2; shift 2 ;;
+    --) shift; break ;;
+    -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "carbonian-foot: unknown option $1" >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
+case "$size" in ""|[0-9]|[0-9][0-9]|[0-9].[0-9]|[0-9][0-9].[0-9]) ;; *) echo "carbonian-foot: -s takes points, such as 14" >&2; exit 2 ;; esac
+set -- ${full:+--fullscreen} --app-id "$app" ${title:+--title "$title"} "$@"
+if [ -n "$size" ]; then   # the font list of foot.ini (or the Carbonian one) with this size
+  ini="${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini"; [ -r "$ini" ] || ini=/usr/share/carbonian/foot/foot.ini
+  fam=$(sed -n 's/^font=//p' "$ini" | head -1 | sed "s/size=[0-9.]*/size=$size/g")
+  [ -n "$fam" ] && set -- -o "font=$fam" "$@"
+fi
+# detached: closing this terminal does not close the window
+mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/carbonian"
+exec setsid -f foot $cfg "$@" </dev/null >>"${XDG_CACHE_HOME:-$HOME/.cache}/carbonian/foot.log" 2>&1

@@ -1,3 +1,12 @@
+carbonian-shell (0.24.48) unstable; urgency=medium
+
+  * carbonian-foot [-f] [-s SIZE] [-a APP-ID] [-t TITLE] [--] [COMMAND [ARGS...]]: a program in a foot window of its
+    own with the Carbonian defaults, detached (stdin from /dev/null, output in ~/.cache/carbonian/foot.log); -f is full
+    screen in a space of its own, -s the font size of that window only. For trying things:
+    `carbonian-foot -f carbonian-map --mode pixel`, `carbonian-foot -s 16 btop`.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 17:50:00 -0300
+
 carbonian-shell (0.24.47) unstable; urgency=medium
 
   * Post-processing shaders of the user's: a style can say `shader NAME` (or a line `shader NAME` on its own, over

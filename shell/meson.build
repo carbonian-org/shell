@@ -73,7 +73,7 @@ executable('carbonian-shell',
   dependencies: [wlroots, wayland_server, xkbcommon, fcft, pixman, libdrm, libm, libsystemd, libinput],
   install: true)
 
-install_data('carbonian-session', 'carbonian-greeter', 'carbonian-drawer', 'carbonian-widgets', 'carbonian-quick', 'carbonian-launch', 'carbonian-hotspot', 'carbonian-monitor', 'carbonian-respawn', 'carbonian-dgpu', 'carbonian-gpu-driver', 'carbonian-lock', 'carbonian-suspend', 'carbonian-idle', 'carbonian-shot', 'carbonian-fresh', install_dir: get_option('bindir'),
+install_data('carbonian-session', 'carbonian-greeter', 'carbonian-drawer', 'carbonian-widgets', 'carbonian-quick', 'carbonian-launch', 'carbonian-hotspot', 'carbonian-monitor', 'carbonian-respawn', 'carbonian-dgpu', 'carbonian-gpu-driver', 'carbonian-lock', 'carbonian-suspend', 'carbonian-idle', 'carbonian-shot', 'carbonian-fresh', 'carbonian-foot', install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x')
 
 # the way out of a hung graphical session (a root service, apart from the compositor)
