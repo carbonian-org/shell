@@ -1,3 +1,12 @@
+carbonian-shell (0.24.45) unstable; urgency=medium
+
+  * style.conf: `glow off|low|medium|high|N%` and `boost N%` on a line of their own replace that value of whatever
+    style is on (carbonian-tweaks writes them: the quick settings' more screen has a Style section, which asks
+    the shell to read the file again with `carbonian-ctl style reload`). `carbonian-ctl style` answers with the
+    glow and boost in use.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 16:05:00 -0300
+
 carbonian-shell (0.24.44) unstable; urgency=medium
 
   * Styles: `boost` (the light's gain, to pay back what the scanlines take away) and `glow` (the light of a

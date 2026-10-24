@@ -2452,9 +2452,20 @@ static const struct crt_def CRTS_BUILTIN[] = {
 #define MAX_CRTS 16
 static struct crt_def CRTS[MAX_CRTS];
 static int NCRTS;
+// settings of their own in style.conf ("glow high", "boost 120%"): they replace that value of whatever style is on
+// (negative: not set); the quick settings' more screen (carbonian-tweaks) writes them
+static float CRT_OV_GLOW = -1, CRT_OV_BOOST = -1;
 
 // style.conf (/etc/carbonian, then ~/.config/carbonian), one per line:
 //   style NAME  scan 30%  period 3  mask 0%  vignette 0%  boost 100%  glow 0%     (left out: zero; period 3, boost 100%)
+static float crt_glow_word(const char *w) {   // off, low, medium, high, or a percentage
+	if (strcmp(w, "off") == 0) return 0;
+	if (strcmp(w, "low") == 0) return 0.15f;
+	if (strcmp(w, "medium") == 0) return 0.30f;
+	if (strcmp(w, "high") == 0) return 0.50f;
+	return -2;
+}
+
 static float crt_value(const char *w) {
 	char *end;
 	float v = strtof(w, &end);
@@ -2465,6 +2476,7 @@ static float crt_value(const char *w) {
 static void crts_load(void) {
 	NCRTS = (int)(sizeof CRTS_BUILTIN / sizeof CRTS_BUILTIN[0]);
 	memcpy(CRTS, CRTS_BUILTIN, sizeof CRTS_BUILTIN);
+	CRT_OV_GLOW = CRT_OV_BOOST = -1;
 	char user[512] = "";
 	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
 	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/style.conf", xdg);
@@ -2479,6 +2491,17 @@ static void crts_load(void) {
 			char *tok[16];
 			int nt = 0;
 			for (char *w = strtok(line, " \t\r\n"); w != NULL && nt < 16; w = strtok(NULL, " \t\r\n")) tok[nt++] = w;
+			if (nt == 2 && strcmp(tok[0], "glow") == 0) {   // "glow low|medium|high|off|N%" over whatever style is on
+				float g = crt_glow_word(tok[1]);
+				if (g == -2) g = crt_value(tok[1]);
+				CRT_OV_GLOW = g < 0 ? -1 : (g > 1 ? 1 : g);   // "style" (or anything else) leaves it to the style
+				continue;
+			}
+			if (nt == 2 && strcmp(tok[0], "boost") == 0) {   // "boost 120%" the same
+				float b = crt_value(tok[1]);
+				CRT_OV_BOOST = (b >= 0.5f && b <= 2) ? b : -1;
+				continue;
+			}
 			if (nt < 2 || strcmp(tok[0], "style") != 0 || strcmp(tok[1], "off") == 0) continue;
 			struct crt_def d = {.period = 3, .boost = 1};
 			snprintf(d.name, sizeof d.name, "%s", tok[1]);
@@ -2526,7 +2549,12 @@ static void crt_save(struct shell *shell) {
 // go to style i: at once (the colour filter fades; this one is not a colour)
 static void crt_go(struct shell *shell, int i) {
 	shell->crt = i;
-	const struct crt_def *d = &CRTS[i];
+	struct crt_def e = CRTS[i];
+	if (i != 0) {   // the settings of their own win over the style's value
+		if (CRT_OV_GLOW >= 0) e.glow = CRT_OV_GLOW;
+		if (CRT_OV_BOOST >= 0) e.boost = CRT_OV_BOOST;
+	}
+	const struct crt_def *d = &e;
 	if (shell->crt_set == NULL) return;
 	shell->crt_set(shell->renderer, d->scan, d->period, d->mask, d->vignette, d->boost, d->glow);
 	if (shell->scanout_set != NULL) shell->scanout_set(shell->scene, i == 0 && shell->filter == 0);
@@ -7042,7 +7070,12 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 			crt_go(shell, want);
 			crt_save(shell);
 		}
-		snprintf(out, n, "%s %s", shell->crt_set != NULL ? "ok" : "unavailable", CRTS[shell->crt].name);
+		if (shell->crt != 0) {   // the values now, for whoever wants them (the quick settings' tile reads the name only)
+			float g = CRT_OV_GLOW >= 0 ? CRT_OV_GLOW : CRTS[shell->crt].glow, b = CRT_OV_BOOST >= 0 ? CRT_OV_BOOST : CRTS[shell->crt].boost;
+			snprintf(out, n, "%s %.31s glow=%.0f%% boost=%.0f%%", shell->crt_set != NULL ? "ok" : "unavailable", CRTS[shell->crt].name, g * 100, b * 100);
+		} else {
+			snprintf(out, n, "%s %.31s", shell->crt_set != NULL ? "ok" : "unavailable", CRTS[shell->crt].name);
+		}
 		return out;
 	}
 	if (strcmp(verb, "power") == 0) {   // the screens off and on again (idle), the layout kept
