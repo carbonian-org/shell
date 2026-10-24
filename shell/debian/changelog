@@ -2,7 +2,7 @@ carbonian-shell (0.24.44) unstable; urgency=medium
 
   * Styles: `boost` (the light's gain, to pay back what the scanlines take away) and `glow` (the light of a
     pixel leaks into its neighbours, red to the right and blue to the left) in style.conf, and a built-in
-    `phosphor` (a dark row every fourth one, boost 118%, glow 40%). They need the new
+    `phosphor` (a dark row every fourth one, boost 118%, glow 30%). They need the new
     wlr_gles2_renderer_set_crt of Carbonian's wlroots patch (six arguments); an older patch ignores them.
 
  -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 15:20:00 -0300

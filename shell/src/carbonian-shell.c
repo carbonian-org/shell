@@ -2447,7 +2447,7 @@ static const struct crt_def CRTS_BUILTIN[] = {
 	{"soft",      0.15f, 2, 0,     0.20f, 1,     0},      // a fine, light grain and a little shade in the corners
 	{"crt",       0.35f, 3, 0.25f, 0.45f, 1,     0},      // the lot
 	{"aperture",  0,     3, 0.55f, 0.25f, 1,     0},      // a colour mask in columns, no scanlines
-	{"phosphor",  0.35f, 4, 0.12f, 0.40f, 1.18f, 0.40f}, // a dark row every fourth one, the light paid back, a glow
+	{"phosphor",  0.35f, 4, 0.12f, 0.40f, 1.18f, 0.30f}, // a dark row every fourth one, the light paid back, a glow
 };
 #define MAX_CRTS 16
 static struct crt_def CRTS[MAX_CRTS];
