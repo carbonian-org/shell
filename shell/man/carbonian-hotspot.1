@@ -1,0 +1,40 @@
+.TH CARBONIAN-HOTSPOT 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-hotspot \- the hot spot panel
+.SH SYNOPSIS
+.B carbonian\-hotspot
+[\fBtoggle\fR|\fBensure\fR|\fBterminal\fR]
+.SH DESCRIPTION
+.B carbonian\-hotspot
+manages the tmux session \fBhotspot\fR, a single pane running the \fBprogram\fR of
+.BR hotspot.conf (5)
+(a shell if there is none).
+\fBcarbonian\-shell\fR(1) shows a terminal on it as a panel over a shadow, covering by default 80% of the screen, when the pointer rests in the chosen corner.
+A click outside closes it.
+If the program exits it is started again.
+.SH COMMANDS
+.TP
+.B toggle
+Open or close the panel (the default). It asks
+.BR carbonian\-shell (1)
+through
+.BR "carbonian\-ctl hotspot" .
+.TP
+.B ensure
+Start the tmux session \fBhotspot\fR if it is not running.
+.TP
+.B terminal
+Run \fBensure\fR, then a foot window attached to the session, with the app id
+\fBcarbonian\-hotspot\fR. This is what the compositor starts; it is not meant to be run by hand.
+.SH FILES
+.TP
+.I ~/.config/carbonian/hotspot.conf
+.TP
+.I /etc/carbonian/hotspot.conf
+The program, the corner, the dwell time, the size and the glow.
+"carbonian\-ctl hotspot reload" reads the compositor's keys again;
+"tmux kill-session \-t hotspot" starts the program again.
+.SH SEE ALSO
+.BR hotspot.conf (5),
+.BR carbonian\-ctl (1),
+.BR carbonian (7)

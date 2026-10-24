@@ -1,0 +1,46 @@
+.TH INPUT.CONF 5 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+input.conf \- touchpad and keyboard behaviour of carbonian-shell
+.SH DESCRIPTION
+The compositor sets touchpads up as people expect them.
+.I /etc/carbonian/input.conf
+and then
+.I ~/.config/carbonian/input.conf
+(which wins) can say otherwise.
+There is no file by default.
+The format is the one of
+.BR carbonian (7):
+\fBkey value\fR, one per line, \fB#\fR starts a comment.
+A value of
+.B off
+or
+.B no
+turns the setting off; any other value, and a missing line, leave it on.
+The files are read when a device appears.
+.SH KEYS
+.TP
+.B tap
+A tap clicks (two fingers: the right button). Turning it off also turns off tap and drag.
+.TP
+.B natural\-scroll
+Content follows the fingers.
+.TP
+.B disable\-while\-typing
+The touchpad rests while you type (where the hardware supports it).
+.TP
+.B drag\-lock
+A drag, for selecting text, goes on when the finger lifts for a moment to reach further; it ends a little after the finger stays off.
+.TP
+.B numlock
+Num Lock is on when the session starts.
+.SH FILES
+.I /etc/carbonian/input.conf
+.br
+.I ~/.config/carbonian/input.conf
+.SH EXAMPLES
+.nf
+natural\-scroll off
+tap off
+.fi
+.SH SEE ALSO
+.BR carbonian\-shell (1)

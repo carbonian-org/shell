@@ -1,0 +1,48 @@
+.TH IDLE.CONF 5 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+idle.conf \- what happens when nobody touches the machine
+.SH DESCRIPTION
+.I ~/.config/carbonian/idle.conf
+is read by
+.BR carbonian\-idle (1)
+when the session starts.
+It is older than the convention of
+.BR carbonian (7)
+and keeps its own form: \fBkey=value\fR, one per line, lines starting with
+.B #
+are comments, the times are minutes and 0 means never.
+Only the user's file is read; there is no /etc/carbonian/idle.conf.
+A change takes effect at the next login.
+.SH KEYS
+.TP
+.B lock=10
+Lock the session after this many minutes.
+.TP
+.B screens=15
+Turn the screens off after this many minutes. Any key or move turns them on.
+.TP
+.B screensaver=0
+Run a screensaver full screen after this many minutes, until a key or a move. 0: never.
+It is ignored when it is not less than
+.B lock
+or
+.B screens
+(when those are not 0), since the lock or the screens would come first.
+.TP
+.B screensaver\-program=cmatrix \-s
+The command the screensaver runs, taken to the end of the line.
+Carbonian's cmatrix reads
+.BR cmatrix.conf (5).
+It is not started if the program is not installed.
+.SH FILES
+.I ~/.config/carbonian/idle.conf
+.SH EXAMPLES
+.nf
+lock=5
+screens=10
+screensaver=2
+screensaver\-program=cmatrix \-s
+.fi
+.SH SEE ALSO
+.BR carbonian\-idle (1),
+.BR cmatrix.conf (5)

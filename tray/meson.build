@@ -15,3 +15,6 @@ configure_file(input: 'data/org.kde.StatusNotifierWatcher.service.in',
   output: 'org.carbonian.Tray.service',
   configuration: {'bindir': get_option('prefix') / get_option('bindir')},
   install_dir: get_option('datadir') / 'dbus-1' / 'services')
+
+# manual page
+install_man('man/carbonian-tray.1')

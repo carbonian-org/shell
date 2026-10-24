@@ -1,0 +1,84 @@
+.TH CARBONIAN-SHELL 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-shell \- the Carbonian Wayland compositor
+.SH SYNOPSIS
+.B carbonian\-shell
+[\fB\-d\fR] [\fB\-g\fR] [\fB\-t\fR \fISESSION\fR] [\fB\-s\fR \fICOMMAND\fR]
+.SH DESCRIPTION
+.B carbonian\-shell
+is the compositor of Carbonian, built on wlroots.
+It is not started by hand: the login screen starts it (through
+.BR carbonian\-greeter (1))
+and the session starts it again (through
+.BR carbonian\-session (1)).
+.PP
+It draws one terminal, a foot window running a tmux session, and docks graphical applications into the panes of that session.
+Spaces are tmux windows.
+The drawer, the widgets, the quick settings, the launcher, the hot spot and the hardware monitor are terminals on tmux sessions of their own
+that the shell slides over the screen.
+See
+.BR carbonian (7)
+for the whole picture.
+.PP
+It reads the settings in
+.BR carbonian (7)
+under CONFIGURATION, and is controlled at run time with
+.BR carbonian\-ctl (1).
+.SH OPTIONS
+.TP
+.B \-s \fICOMMAND\fR
+Run
+.I COMMAND
+(through the shell) as the session terminal.
+.TP
+.B \-t \fISESSION\fR
+The tmux session the compositor owns.
+It creates the session before the terminal starts and follows it.
+.TP
+.B \-g
+Greeter mode: the graphical login screen, for greetd.
+.TP
+.B \-d
+Debug logging.
+.TP
+.B \-h
+Print the usage.
+.SH ENVIRONMENT
+.TP
+.B WLR_DRM_DEVICES
+Which GPUs it drives (set by the session script from
+.BR display.conf (5)).
+.TP
+.B WLR_RENDERER
+Force a wlroots renderer. Without it GLES2 is used and pixman is the fallback.
+.TP
+.B XKB_DEFAULT_LAYOUT
+The keyboard layout (and the other XKB_DEFAULT_* variables), set by the session script from /etc/default/keyboard.
+.SH FILES
+.TP
+.I /etc/carbonian/*.conf
+.TP
+.I ~/.config/carbonian/*.conf
+The settings it reads: animations.conf, filters.conf, hotspot.conf, input.conf, layout.conf, rules.conf, style.conf, wallpaper.conf, and the width line of drawer.conf.
+The user's file wins.
+.TP
+.I ~/.config/carbonian/
+The state it keeps (see
+.BR carbonian\-state (5)).
+.TP
+.I $XDG_RUNTIME_DIR/carbonian\-shell.sock
+The control socket.
+.SH DEBUGGING
+Touching one of these files turns a probe on; the output goes to the journal
+.RB ( "journalctl \-\-user \-t carbonian\-session" ):
+.IR /tmp/carbonian\-debug\-commits ,
+.IR \-frames ,
+.IR \-slide ,
+.IR \-geometry ,
+.IR \-toasts ,
+.IR \-startup .
+.SH SEE ALSO
+.BR carbonian (7),
+.BR carbonian\-ctl (1),
+.BR carbonian\-session (1),
+.BR carbonian\-rescue (8)

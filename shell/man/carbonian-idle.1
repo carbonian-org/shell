@@ -1,0 +1,52 @@
+.TH CARBONIAN-IDLE 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-idle \- what happens when nobody touches the machine
+.SH SYNOPSIS
+.B carbonian\-idle
+.br
+.B carbonian\-idle \-\-screensaver
+.BR start | stop
+.SH DESCRIPTION
+Started by
+.BR carbonian\-shell (1)
+with the session, it runs
+.BR swayidle (1)
+on the compositor's idle notification (ext\-idle\-notify).
+A playing video, or "stay awake" (\fBcarbonian\-ctl idle off\fR, the quick settings), hold it back.
+After the configured minutes of inactivity it
+.IP \(bu 2
+runs the screensaver, if one is set;
+.IP \(bu 2
+locks the session (\fBcarbonian\-ctl lock\fR);
+.IP \(bu 2
+turns the screens off (\fBcarbonian\-ctl power off\fR); a key or a move turns them on.
+.PP
+The session is also locked before the machine sleeps (the lid, the power menu), and the screens are turned on after the wake.
+.PP
+A screensaver comes before the lock: a screensaver value that is not less than
+.B lock
+or than
+.B screens
+(when those are not 0) is ignored.
+.PP
+.B \-\-screensaver start
+and
+.B stop
+are what swayidle runs; they start the screensaver in a full screen foot window with the app id
+.B carbonian\-screensaver
+(through
+.BR carbonian\-foot (1))
+and end it.
+.SH FILES
+.TP
+.I ~/.config/carbonian/idle.conf
+See
+.BR idle.conf (5).
+.SH ENVIRONMENT
+.TP
+.B CARBONIAN_IDLE_DRY
+If set, print the swayidle command line instead of running it.
+.SH SEE ALSO
+.BR idle.conf (5),
+.BR carbonian\-lock (1),
+.BR carbonian\-ctl (1)

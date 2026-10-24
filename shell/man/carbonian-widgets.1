@@ -1,0 +1,47 @@
+.TH CARBONIAN-WIDGETS 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-widgets \- the widgets screen
+.SH SYNOPSIS
+.B carbonian\-widgets
+[\fBtoggle\fR|\fBensure\fR|\fBterminal\fR]
+.SH DESCRIPTION
+.B carbonian\-widgets
+manages the tmux session \fBwidgets\fR, one pane per widget, laid out in columns from
+.BR widgets.conf (5).
+\fBcarbonian\-shell\fR(1) pulls a terminal on that session down from the top, over the current space: Super+W or Super+Down, Ctrl+Alt+W or Ctrl+Alt+Down, three fingers down on a touchpad, or a click on the session name in the status line.
+Each widget is started again if it exits.
+At the end of the setup every widget is restarted at its final size, so a program sized for the pane before the layout is drawn right.
+.SH COMMANDS
+.TP
+.B toggle
+Open or close the panel (the default). It asks
+.BR carbonian\-shell (1)
+through
+.BR "carbonian\-ctl widgets" .
+.TP
+.B ensure
+Start the tmux session \fBwidgets\fR if it is not running.
+.TP
+.B terminal
+Run \fBensure\fR, then a foot window attached to the session, with the app id
+\fBcarbonian\-widgets\fR. This is what the compositor starts; it is not meant to be run by hand.
+.SH FILES
+.TP
+.I ~/.config/carbonian/widgets.conf
+.TP
+.I /etc/carbonian/widgets.conf
+The columns and widgets. "tmux kill-session \-t widgets" rebuilds the screen after a change.
+.TP
+.I /usr/lib/carbonian/widget\-*
+The widgets that ship: calendar, clock, glance, nowplaying, notes, todo, weather, about.
+They are programs of their own, not commands;
+.BR widgets.conf (5)
+describes them.
+.SH ENVIRONMENT
+.TP
+.B PATH
+/usr/games is added, for the games the widgets can run.
+.SH SEE ALSO
+.BR widgets.conf (5),
+.BR carbonian\-ctl (1),
+.BR carbonian (7)

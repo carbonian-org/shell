@@ -1,0 +1,28 @@
+.TH CARBONIAN-RESCUE 8 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-rescue \- the way out of a hung graphical session
+.SH SYNOPSIS
+.B carbonian\-rescue
+.SH DESCRIPTION
+.B carbonian\-rescue
+is a root service, apart from the compositor (carbonian-rescue.service).
+It reads every keyboard directly from evdev, without grabbing it.
+When Ctrl+Alt+Backspace is held for one second, or pressed twice within 1.5 seconds, it stops
+.BR carbonian\-shell (1)
+(asked first, then killed), leaves the session's programs alone (tmux and everything in it carry on), and switches to tty2, a text console with a line saying what happened.
+On tty1 the session continues in text.
+Logging out and in again brings the graphics back.
+.PP
+It takes no arguments.
+.SH FILES
+.TP
+.I /run/carbonian\-rescue/at
+The time of the last rescue.
+.BR carbonian\-session (1)
+reads it to tell a rescue from a log out.
+.TP
+.I /usr/share/doc/carbonian\-shell/rescue.md
+The longer story, with the other ways back (Ctrl+Alt+F2, the text entry of the boot menu, SysRq).
+.SH SEE ALSO
+.BR carbonian\-session (1),
+.BR carbonian (7)

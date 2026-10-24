@@ -1,0 +1,56 @@
+.TH CARBONIAN-SESSION 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-session \- start the Carbonian graphical session
+.SH SYNOPSIS
+.B carbonian\-session
+.SH DESCRIPTION
+.B carbonian\-session
+is the session greetd starts after a login.
+It runs
+.BR carbonian\-shell (1)
+with a foot terminal attached to the tmux session
+.BR carbonian .
+It takes no arguments.
+.PP
+Before the compositor starts it
+.IP \(bu 2
+sets the GPUs it drives from
+.BR display.conf (5);
+.IP \(bu 2
+exports the keyboard layout from /etc/default/keyboard;
+.IP \(bu 2
+reads the font size of
+.BR terminal.conf (5);
+.IP \(bu 2
+moves the tmux server out of the login's scope, into the user manager, so that restarting the shell or ending the login does not end the panes (turn on lingering with
+.B loginctl enable\-linger
+for them to survive a log out).
+.PP
+A session left by
+.BR carbonian\-fresh (1)
+resumes a Claude Code session once, in a new tmux window.
+.PP
+When there is no graphics (the kernel was started with
+.BR carbonian.text ,
+there is no /dev/dri/card0, the compositor cannot start, or
+.BR carbonian\-rescue (8)
+stopped it) the same tmux session runs on the text console.
+A normal end of the compositor is a log out and returns to the login screen.
+.SH FILES
+.TP
+.I ~/.config/carbonian/no\-tmux
+If this file exists the terminal is a plain login shell, without tmux.
+.TP
+.I ~/.config/carbonian/terminal.conf
+.TP
+.I ~/.config/foot/foot.ini
+Terminal font size; the foot settings.
+Without a foot.ini of the user's, /usr/share/carbonian/foot/foot.ini is used.
+.TP
+.I ~/.config/carbonian/resume
+Settings for
+.BR carbonian\-fresh (1).
+.SH SEE ALSO
+.BR carbonian\-shell (1),
+.BR carbonian\-greeter (1),
+.BR carbonian (7)

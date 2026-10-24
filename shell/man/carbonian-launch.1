@@ -1,0 +1,55 @@
+.TH CARBONIAN-LAUNCH 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-launch \- the Carbonian launcher
+.SH SYNOPSIS
+.B carbonian\-launch
+[\fBtoggle\fR|\fBoverview\fR|\fBterminal\fR|\fBpick\fR|\fBanswer\fR \fISUM\fR]
+.SH DESCRIPTION
+.B carbonian\-launch
+manages the tmux session \fBlauncher\fR: fzf over the applications (from the .desktop files, each with a Nerd Font glyph) and over the commands on the PATH, in a card in the middle of the screen.
+Open it with Super+Space or Ctrl+Alt+Space.
+Type, then press Enter:
+.TP
+an application or a command
+It gets a pane of its own in the current space (a graphical application docks into it).
+Tab runs the line as typed instead.
+Applications are started through
+.BR "carbonian\-dgpu auto" ,
+so the GPU tile of the quick settings decides whether they use the dedicated GPU.
+.TP
+a sum, such as \fB2+2\fR or \fB20% of 80\fR
+.BR qalc (1)
+answers as you type; Enter copies the answer to the clipboard.
+.TP
+\fB?\fIwords\fR
+Searches the web for them in the browser.
+.TP
+\fB>\fIcommand\fR
+Runs the command as typed, in a new pane.
+.SH COMMANDS
+.TP
+.B toggle
+Open or close the launcher (the default), through
+.BR "carbonian\-ctl launcher" .
+.TP
+.B overview
+Open or close the overview of all spaces, through
+.BR "carbonian\-ctl overview" .
+.TP
+.B terminal
+Create the session if needed and run a foot window attached to it (what the compositor starts).
+.TP
+.B pick
+The launcher itself, the program that runs inside the session.
+.TP
+.BI answer " SUM"
+Print the answer to a sum.
+.SH ENVIRONMENT
+.TP
+.B CARBONIAN_SEARCH
+The search URL that the query is appended to. Default
+.IR https://duckduckgo.com/?q= .
+.SH SEE ALSO
+.BR carbonian\-dgpu (1),
+.BR carbonian\-ctl (1),
+.BR carbonian (7)

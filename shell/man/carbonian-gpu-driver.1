@@ -1,0 +1,51 @@
+.TH CARBONIAN-GPU-DRIVER 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-gpu-driver \- choose the driver of the NVIDIA GPU
+.SH SYNOPSIS
+.B carbonian\-gpu\-driver
+[\fBnouveau\fR|\fBnvidia\fR|\fBstatus\fR]
+.SH DESCRIPTION
+Selects the driver the NVIDIA GPU boots with, when NVIDIA's own driver is installed next to nouveau.
+The change takes effect at the next boot.
+.B nouveau
+and
+.B nvidia
+need root; the script runs itself again through
+.BR sudo (8).
+.TP
+.B status
+(the default) Print the driver chosen for the next boot and the one loaded now.
+.TP
+.B nouveau
+Blacklist NVIDIA's modules on the kernel command line, load nouveau early, and set
+.B gpu all
+in
+.BR display.conf (5):
+the compositor drives every GPU, so a screen on the NVIDIA's ports works.
+No CUDA.
+.TP
+.B nvidia
+Undo the above, write /etc/modprobe.d/carbonian\-nvidia.conf (kernel mode setting and the console framebuffer), and set
+.B gpu all
+with driver 560 or later or
+.B gpu boot
+with 550 or earlier (the compositor cannot draw on the NVIDIA's screens then).
+CUDA works, and
+.BR carbonian\-dgpu (1)
+runs programs on the NVIDIA.
+.PP
+Both rebuild the GRUB configuration and the initramfs.
+.SH FILES
+.TP
+.I /etc/default/grub.d/zz\-carbonian\-gpu\-driver.cfg
+Present while nouveau is chosen.
+.TP
+.I /etc/systemd/system/carbonian\-nouveau.service
+Loads nouveau at boot while it is chosen.
+.TP
+.I /etc/carbonian/display.conf
+.SH EXIT STATUS
+0 on success, 2 for an unknown word.
+.SH SEE ALSO
+.BR carbonian\-dgpu (1),
+.BR display.conf (5)

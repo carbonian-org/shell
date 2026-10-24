@@ -1,0 +1,46 @@
+.TH DISPLAY.CONF 5 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+display.conf \- which GPUs the compositor drives
+.SH DESCRIPTION
+.I /etc/carbonian/display.conf
+and
+.I ~/.config/carbonian/display.conf
+(read after it, so it wins for the session) hold one setting.
+They are read by
+.BR carbonian\-session (1)
+and
+.BR carbonian\-greeter (1)
+before the compositor starts, so a change applies at the next login.
+Lines are \fBkey value\fR; the last
+.B gpu
+line wins.
+.SH KEYS
+.TP
+.B gpu boot
+The GPU that shows the boot only (the default when there is no file).
+A laptop's dedicated GPU sleeps and leaving the session is quick; screens wired to the other GPU stay dark.
+.TP
+.B gpu all
+Every GPU: screens on any of them (a laptop's HDMI on its NVIDIA, for one). The boot GPU still draws.
+.TP
+.B gpu other
+Every GPU, drawn on the other one (the dedicated): for testing it.
+.PP
+The variable
+.B WLR_DRM_DEVICES
+is set from the links /dev/dri/boot\-gpu and /dev/dri/other\-gpu (made by the udev rule 70\-carbonian\-gpu.rules); if it is already set it is left alone.
+Programs choose their GPU for themselves either way (see
+.BR carbonian\-dgpu (1)).
+.PP
+.BR carbonian\-gpu\-driver (1)
+edits the
+.B gpu
+line of the /etc file.
+No package ships the file; the installer writes it.
+.SH FILES
+.I /etc/carbonian/display.conf
+.br
+.I ~/.config/carbonian/display.conf
+.SH SEE ALSO
+.BR carbonian\-gpu\-driver (1),
+.BR carbonian\-dgpu (1)

@@ -1,0 +1,218 @@
+.TH CARBONIAN-CTL 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-ctl \- talk to the running carbonian-shell through its control socket
+.SH SYNOPSIS
+.B carbonian-ctl
+.I VERB
+[\fIARGUMENT\fR ...]
+.SH DESCRIPTION
+.B carbonian-ctl
+joins its arguments into one line (at most 255 characters), writes it to the control socket of
+.BR carbonian-shell (1),
+and prints the one-line answer.
+An answer that starts with
+.B ok
+goes to standard output and the exit status is 0.
+Any other answer goes to standard error and the exit status is 1.
+.PP
+The socket is
+.IR $XDG_RUNTIME_DIR/carbonian-shell.sock .
+Most of the panel scripts
+.RB ( carbonian-drawer (1),
+.BR carbonian-widgets (1)
+and the like) and every setting tile of the quick settings go through it.
+.SS Panels
+.TP
+\fBdrawer\fR, \fBwidgets\fR, \fBquick\fR, \fBlauncher\fR, \fBhotspot\fR, \fBmonitor\fR, \fBoverview\fR [\fBopen\fR|\fBclose\fR]
+Open or close that panel.
+With no argument it is opened, or closed if it is open.
+Answers
+.B ok open
+or
+.BR "ok closed" ;
+.B "error: no session here"
+on the login screen.
+.TP
+.B hotspot reload
+Read
+.BR hotspot.conf (5)
+again.
+Answers
+.BR "ok reloaded" .
+.TP
+.B state
+What is open:
+.BR "ok session drawer=0 widgets=0 quick=0 launcher=0 overview=0 hotspot=0 monitor=0" .
+The first word after
+.B ok
+is
+.B login
+on the login screen.
+.SS Looks
+.TP
+\fBpalette\fR
+Read the palette again (\fBcarbonian\-palette\fR(1) does this after a change).
+.TP
+\fBfilter\fR [\fINAME\fR|\fBnext\fR|\fBtoggle\fR|\fBreload\fR]
+The colour filter.
+.I NAME
+is a filter of
+.BR filters.conf (5)
+(\fBoff\fR, \fBgrayscale\fR, \fBeink\fR, \fBsepia\fR, \fBinvert\fR and your own).
+.B toggle
+switches between off and grayscale.
+.B reload
+reads the file again.
+Answers
+.B "ok NAME"
+or, when the wlroots build has no colour filter,
+.BR "unavailable NAME" .
+The choice is kept in ~/.config/carbonian/filter.
+.TP
+\fBstyle\fR [\fINAME\fR|\fBnext\fR|\fBtoggle\fR|\fBreload\fR]
+The style (scanlines, mask, vignette, glow, curve, shader) of
+.BR style.conf (5).
+.B toggle
+switches between off and crt.
+With a style on, the answer lists the values in use:
+.BR "ok phosphor glow=30% boost=118% curve=0%" ,
+with
+.B shader=NAME
+and
+.B error=TEXT
+added when a user shader is in use or failed.
+.TP
+\fBnight\fR [\fBon\fR|\fBoff\fR|\fBauto\fR|\fBtoggle\fR|\fBnext\fR] [\fIKELVIN\fR]
+The night light.
+.I KELVIN
+is 1500 to 6500.
+Answers
+.B ok MODE KELVIN FROM TO
+(for example
+.BR "ok auto 3200 20:00 06:30" ).
+.TP
+\fBanimations\fR [\fBnormal\fR|\fBfast\fR|\fBreduced\fR|\fBoff\fR|\fBnext\fR]
+How much animation there is.
+The curve is in
+.BR animations.conf (5).
+.TP
+\fBhints\fR [\fBon\fR|\fBoff\fR]
+The key hints shown when Super is held alone.
+.TP
+\fBdnd\fR [\fBon\fR|\fBoff\fR|\fBtoggle\fR]
+Do not disturb: notifications are not shown as toasts (critical ones still are).
+.TP
+\fBtoasts\fR [\fBtop\fR|\fBbottom\fR|\fBpile\fR|\fBqueue\fR|\fBnext\fR]
+Where toasts appear and whether they pile up or wait their turn.
+Answers
+.BR "ok top pile" .
+.SS Screens
+.TP
+\fBdisplay\fR [\fBextend\fR|\fBmirror\fR|\fBinternal\fR|\fBexternal\fR|\fBnext\fR]
+How several screens are used.
+With no argument it only reports:
+.B ok extend screens=2 *eDP\-1:on@1920x1080 HDMI\-A\-1:on@1920x1080
+(the main screen is marked with a star).
+.TP
+.BI "display primary " NAME
+Make that screen the main one (the one with the status line and the panels);
+.B auto
+lets the shell choose.
+The choice is kept per set of connected screens in ~/.config/carbonian/displays.
+.TP
+\fBscale\fR [\fISCREEN\fR] [\fI1\fR|\fI1.25\fR|\fI1.5\fR|\fI1.75\fR|\fI2\fR|\fBnext\fR]
+The scale of a screen (the one in use if none is named).
+Any number from 0.5 to 4 is taken;
+.B next
+goes to the next step that gives a whole number of logical pixels.
+Answers
+.BR "ok NAME SCALE" .
+.TP
+\fBpower\fR [\fBon\fR|\fBoff\fR]
+Turn the screens off and on again without losing the layout (what
+.BR carbonian\-idle (1)
+does).
+.TP
+.B caps
+What the machine gives the shell:
+.B ok renderer=gles2 explicit\-sync=yes colour\-transform=yes screens=NAME:WxH@HZ:scaleS:gammaN:vrr\-yes:internal:on,...
+Used by
+.BR carbonian\-hwcheck (1)
+and
+.BR carbonian\-survey (1).
+.SS Session
+.TP
+.B lock
+Lock the session (runs
+.BR carbonian\-lock (1)).
+Answers
+.B "ok locking"
+or
+.BR "ok locked" .
+.TP
+\fBidle\fR [\fBon\fR|\fBoff\fR|\fBtoggle\fR]
+.B off
+means stay awake: nothing locks and the screens stay on.
+Answers
+.B ok on
+(idle actions happen) or
+.BR "ok off" .
+The choice is kept in ~/.config/carbonian/idle.
+.TP
+.B shot
+Start the area picker of the Print key (see
+.BR carbonian\-shot (1)).
+.TP
+\fBrules\fR [\fBreload\fR]
+Read
+.BR rules.conf (5)
+again (windows already open are left alone).
+Answers
+.BR "ok N rules" .
+.PP
+While the session is locked, the panel verbs, palette, dnd, toasts, animations, hints and display answer
+.BR "error: locked" .
+.SH ENVIRONMENT
+.TP
+.B XDG_RUNTIME_DIR
+Where the socket is.
+.TP
+.B CARBONIAN_SHELL_SOCK
+Another socket path (the login screen's, for one).
+.SH EXIT STATUS
+.TP
+0
+The shell answered
+.BR ok .
+.TP
+1
+The shell answered with an error or another word (for example
+.BR unavailable ).
+.TP
+2
+No verb given, or neither
+.B XDG_RUNTIME_DIR
+nor
+.B CARBONIAN_SHELL_SOCK
+is set.
+.TP
+3
+No carbonian-shell at the socket.
+.SH EXAMPLES
+.nf
+carbonian\-ctl state
+carbonian\-ctl widgets
+carbonian\-ctl filter sepia
+carbonian\-ctl night on 3200
+carbonian\-ctl display primary HDMI\-A\-1
+.fi
+.SH FILES
+.TP
+.I $XDG_RUNTIME_DIR/carbonian\-shell.sock
+The control socket.
+.SH SEE ALSO
+.BR carbonian\-shell (1),
+.BR carbonian (7),
+.BR filters.conf (5),
+.BR style.conf (5),
+.BR carbonian\-state (5)

@@ -1,0 +1,32 @@
+.TH CARBONIAN-QUICK 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-quick \- the quick settings panel
+.SH SYNOPSIS
+.B carbonian\-quick
+[\fBtoggle\fR|\fBensure\fR|\fBterminal\fR]
+.SH DESCRIPTION
+.B carbonian\-quick
+manages the tmux session \fBquick\fR running the panel
+.IR /usr/lib/carbonian/quick\-settings :
+tiles for Wi\-Fi, Bluetooth, airplane mode, power mode, status bar, palette, screens, key hints, animations, toasts, silent (do not disturb), stay awake, scale, night light, colour filter and style (and GPU on a machine with two), sliders for volume and brightness, and the actions log out, sleep, restart and power off.
+\fBcarbonian\-shell\fR(1) shows a terminal on it over the right end of the status line: Super+A, Ctrl+Alt+A, a click on the system figures in the status line, or four fingers tapped on a touchpad.
+Its \fBmore\fR screen is
+.BR carbonian\-tweaks (1).
+.SH COMMANDS
+.TP
+.B toggle
+Open or close the panel (the default). It asks
+.BR carbonian\-shell (1)
+through
+.BR "carbonian\-ctl quick" .
+.TP
+.B ensure
+Start the tmux session \fBquick\fR if it is not running.
+.TP
+.B terminal
+Run \fBensure\fR, then a foot window attached to the session, with the app id
+\fBcarbonian\-quick\fR. This is what the compositor starts; it is not meant to be run by hand.
+.SH SEE ALSO
+.BR carbonian\-tweaks (1),
+.BR carbonian\-ctl (1),
+.BR carbonian (7)

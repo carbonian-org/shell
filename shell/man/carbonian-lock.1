@@ -1,0 +1,25 @@
+.TH CARBONIAN-LOCK 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-lock \- lock the session
+.SH SYNOPSIS
+.B carbonian\-lock
+[\fB\-f\fR]
+.SH DESCRIPTION
+Runs
+.BR swaylock (1)
+in the colours of the palette (the file /var/lib/carbonian/palette/swaylock made by
+.BR carbonian\-palette (1)),
+unless the user has a ~/.config/swaylock/config of their own.
+.BR carbonian\-shell (1)
+holds the lock itself (ext\-session\-lock): if the locker dies the session stays locked and another one is started.
+.PP
+Other options are passed on to swaylock.
+.TP
+.B \-f
+Return once the screen is locked (used before a suspend).
+.SH EXIT STATUS
+1 if swaylock is not installed; otherwise swaylock's.
+.SH SEE ALSO
+.BR carbonian\-suspend (1),
+.BR carbonian\-idle (1),
+.BR carbonian\-ctl (1)

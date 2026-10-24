@@ -1,0 +1,22 @@
+.TH CARBONIAN-GEARS 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-gears \- the classic three gears for Wayland
+.SH SYNOPSIS
+.B carbonian\-gears
+.br
+.B glgears
+.SH DESCRIPTION
+glxgears for Wayland, in OpenGL ES 2 through EGL, in the Carbonian palette.
+It is a small check that GL clients render on the GPU and reach the compositor as dmabufs, and a demo.
+Like glxgears it prints the frame rate every 5 seconds.
+.B glgears
+is the same program under the name people reach for.
+.PP
+Esc or q quits.
+.SH ENVIRONMENT
+.TP
+.B CARBONIAN_GEARS_FPS
+The frame rate it is held at. Default 30; 0 for no limit.
+.SH SEE ALSO
+.BR carbonian\-glinfo (1),
+.BR carbonian\-dgpu (1)

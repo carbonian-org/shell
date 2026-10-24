@@ -1,0 +1,44 @@
+.TH CARBONIAN-FOOT 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-foot \- open a program in a terminal window of its own
+.SH SYNOPSIS
+.B carbonian\-foot
+[\fB\-f\fR] [\fB\-s\fR \fISIZE\fR] [\fB\-a\fR \fIAPP\-ID\fR] [\fB\-t\fR \fITITLE\fR] [\fB\-\-\fR] [\fICOMMAND\fR [\fIARGUMENT\fR ...]]
+.SH DESCRIPTION
+Starts
+.BR foot (1)
+with the Carbonian defaults, detached from the terminal it is run in (closing that terminal does not close the window).
+Without a command it is a shell.
+If the command is not found it says so and exits instead of opening a window that closes at once.
+Output of foot goes to ~/.cache/carbonian/foot.log.
+.TP
+.B \-f
+Full screen, in a space of its own; the space goes away when the program ends.
+.TP
+.BI \-s " SIZE"
+The font size in points, for this window only (the panels and the session terminal keep theirs).
+.TP
+.BI \-a " APP\-ID"
+The app id (default \fBcarbonian\-foot\fR). A window rule in
+.BR rules.conf (5)
+can name it.
+.TP
+.BI \-t " TITLE"
+The window's title.
+.TP
+.B \-h
+Print the usage.
+.SH FILES
+.TP
+.I ~/.config/foot/foot.ini
+The user's foot settings; without it /usr/share/carbonian/foot/foot.ini is used.
+.SH EXIT STATUS
+2 for a bad option; 127 if the command is not found.
+.SH EXAMPLES
+.nf
+carbonian\-foot \-f carbonian\-map \-\-mode pixel
+carbonian\-foot \-s 16 btop
+.fi
+.SH SEE ALSO
+.BR rules.conf (5),
+.BR carbonian\-idle (1)

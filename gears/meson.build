@@ -32,3 +32,6 @@ executable('carbonian-glinfo', 'src/carbonian-glinfo.c',
 
 # the name people reach for
 install_symlink('glgears', pointing_to: 'carbonian-gears', install_dir: get_option('bindir'))
+
+# manual pages
+install_man('man/carbonian-gears.1', 'man/carbonian-glinfo.1')

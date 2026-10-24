@@ -15,3 +15,6 @@ configure_file(input: 'data/org.freedesktop.Notifications.service.in',
   output: 'org.carbonian.Notify.service',
   configuration: {'bindir': get_option('prefix') / get_option('bindir')},
   install_dir: get_option('datadir') / 'dbus-1' / 'services')
+
+# manual page
+install_man('man/carbonian-notify.1')

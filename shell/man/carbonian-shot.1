@@ -1,0 +1,21 @@
+.TH CARBONIAN-SHOT 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-shot \- take a screenshot
+.SH SYNOPSIS
+.B carbonian\-shot
+[\fIX Y W H\fR]
+.SH DESCRIPTION
+Takes a screenshot with
+.BR grim (1)
+of the area given (in logical pixels, as the picker of the Print key gives it) or, with no arguments, of every screen.
+The picture is saved in the Screenshots folder of the user's pictures directory (~/Pictures/Screenshots by default) as
+.IR Screenshot\-YYYY\-MM\-DD\-HHMMSS.png ,
+copied to the clipboard with
+.BR wl\-copy (1),
+and a notification says where it went.
+.PP
+The Print key starts the area picker of the compositor (\fBcarbonian\-ctl shot\fR), which calls this program with the chosen area.
+.SH EXIT STATUS
+1 if grim is not installed or the folder cannot be made.
+.SH SEE ALSO
+.BR carbonian\-ctl (1)

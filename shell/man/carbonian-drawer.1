@@ -1,0 +1,39 @@
+.TH CARBONIAN-DRAWER 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-drawer \- the notification and calendar drawer
+.SH SYNOPSIS
+.B carbonian\-drawer
+[\fBtoggle\fR|\fBensure\fR|\fBterminal\fR]
+.SH DESCRIPTION
+.B carbonian\-drawer
+manages the tmux session \fBdrawer\fR, one pane per slot, stacked.
+\fBcarbonian\-shell\fR(1) slides a terminal on that session in from the right edge: Super+N, or a click on the clock in the status line.
+The slots come from
+.BR drawer.conf (5).
+A slot whose program exits is started again by
+.BR carbonian\-respawn (1);
+a program that is not installed is reported in its slot.
+.SH COMMANDS
+.TP
+.B toggle
+Open or close the panel (the default). It asks
+.BR carbonian\-shell (1)
+through
+.BR "carbonian\-ctl drawer" .
+.TP
+.B ensure
+Start the tmux session \fBdrawer\fR if it is not running.
+.TP
+.B terminal
+Run \fBensure\fR, then a foot window attached to the session, with the app id
+\fBcarbonian\-drawer\fR. This is what the compositor starts; it is not meant to be run by hand.
+.SH FILES
+.TP
+.I ~/.config/carbonian/drawer.conf
+.TP
+.I /etc/carbonian/drawer.conf
+The slots, and the width. "tmux kill-session \-t drawer" rebuilds the drawer after a change.
+.SH SEE ALSO
+.BR drawer.conf (5),
+.BR carbonian\-ctl (1),
+.BR carbonian (7)

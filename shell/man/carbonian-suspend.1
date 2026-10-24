@@ -1,0 +1,27 @@
+.TH CARBONIAN-SUSPEND 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-suspend \- lock the session, then suspend the machine
+.SH SYNOPSIS
+.B carbonian\-suspend
+[\fB\-n\fR]
+.SH DESCRIPTION
+Locks the session with
+.B carbonian\-lock \-f
+and then runs
+.BR "systemctl suspend" .
+The lock comes first and is held, so what was on screen is never shown when the machine wakes.
+If the lock cannot be made the machine does not sleep.
+After the wake the screens are turned on again with
+.BR "carbonian\-ctl power on" .
+Nothing suspends on a timer: this runs when the user asks (the "sleep" action of the quick settings) or when it is run by hand.
+.TP
+.B \-n
+Do not lock (a session without a locker).
+.PP
+What wakes the machine is set in
+.BR sleep.conf (5).
+.SH EXIT STATUS
+1 if the lock failed; otherwise 0.
+.SH SEE ALSO
+.BR carbonian\-lock (1),
+.BR sleep.conf (5)

@@ -1,0 +1,34 @@
+.TH CARBONIAN-GLINFO 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-glinfo \- what OpenGL ES this machine has
+.SH SYNOPSIS
+.B carbonian\-glinfo
+[\fB\-w\fR] [\fB\-s\fR] [\fB\-v\fR]
+.SH DESCRIPTION
+Opens EGL on Mesa's surfaceless platform (the GPU's render node, no display server), so it works from ssh and in scripts, and prints the EGL and GL identity, the limits and the dmabuf formats the GPU imports.
+.TP
+.B \-w
+Use the Wayland display instead of the render node.
+.TP
+.B \-s
+Software rendering counts as success.
+.TP
+.B \-v
+List the EGL and GL extensions.
+.TP
+.B \-h
+Print the usage.
+.SH EXIT STATUS
+.TP
+0
+Hardware GL.
+.TP
+1
+EGL could not be opened (for \fB\-w\fR, no Wayland display).
+.TP
+3
+Only software rendering, and \fB\-s\fR was not given.
+.PP
+2 for a bad option.
+.SH SEE ALSO
+.BR carbonian\-gears (1)

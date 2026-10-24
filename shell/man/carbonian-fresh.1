@@ -1,0 +1,40 @@
+.TH CARBONIAN-FRESH 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-fresh \- a clean machine, and back to the same Claude Code session
+.SH SYNOPSIS
+.B carbonian\-fresh
+[\fB\-r\fR|\fB\-n\fR] [\fB\-p\fR \fITEXT\fR] [\fISESSION\-ID\fR]
+.SH DESCRIPTION
+Arms a one\-shot for the next login: a tmux window runs
+.B claude \-\-resume
+\fIID\fR in the directory the session was started in, once.
+Then, by default, it ends the user's tmux server (every pane and what runs in it) and the graphical session, so that the login screen comes up and the autologin enters again.
+.PP
+Without an ID it uses the newest Claude Code session of the current directory.
+.TP
+.B \-r
+Reboot instead of ending the session.
+.TP
+.B \-n
+Only arm it; end nothing.
+.TP
+.BI \-p " TEXT"
+The prompt typed and sent in Claude.
+.SH FILES
+.TP
+.I ~/.config/carbonian/resume
+Settings, one \fBkey value\fR per line:
+.B command
+(default \fBclaude \-\-resume\fR; the ID is appended),
+.B prompt
+(default "continue where we stopped"),
+.B submit
+(\fByes\fR sends it with Enter, \fBno\fR leaves it typed).
+.TP
+.I ~/.local/state/carbonian/resume\-once
+The armed one\-shot (ID, directory, prompt). \fBcarbonian\-session\fR(1) reads and removes it.
+.SH EXIT STATUS
+1 when no session ID is found.
+.SH SEE ALSO
+.BR carbonian\-session (1),
+.BR carbonian\-autologin\-test (8)

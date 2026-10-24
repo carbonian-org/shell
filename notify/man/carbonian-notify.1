@@ -1,0 +1,53 @@
+.TH CARBONIAN-NOTIFY 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-notify \- the Carbonian notification center
+.SH SYNOPSIS
+.B carbonian\-notify
+.br
+.B carbonian\-notify daemon
+.SH DESCRIPTION
+.B carbonian\-notify daemon
+is an
+.B org.freedesktop.Notifications
+server.
+D\-Bus starts it with the first notification.
+It keeps the history and shows each notification for a moment as a toast drawn by the compositor, or, when the compositor cannot, in tmux's status line.
+.PP
+.B carbonian\-notify
+with no argument shows the history as a list in the terminal.
+It is the top slot of the drawer (see
+.BR drawer.conf (5)).
+It needs a terminal.
+The newest notification is first.
+The keys:
+.TP
+.B j k
+.TP
+.B Down Up
+Move.
+.TP
+.B g G
+First, last.
+.TP
+.B Enter
+Open: the notification's default action (an application's window is taken back to the front).
+A left click does the same.
+.TP
+.B d
+Dismiss that notification.
+.TP
+.B D
+Clear them all.
+.PP
+The mouse wheel moves the selection.
+.SH FILES
+.TP
+.I $XDG_RUNTIME_DIR/carbonian\-notify/history
+The history, one notification per line, written by the daemon only.
+At most 200 are kept.
+.SH EXIT STATUS
+2 for an unknown argument; 1 if the list is run without a terminal.
+.SH SEE ALSO
+.BR carbonian\-ctl (1),
+.BR carbonian\-drawer (1),
+.BR carbonian (7)

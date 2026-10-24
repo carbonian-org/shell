@@ -1,0 +1,80 @@
+.TH CARBONIAN-STATE 5 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-state \- the small state files in ~/.config/carbonian
+.SH DESCRIPTION
+What the user changes from the quick settings or with
+.BR carbonian\-ctl (1)
+is not configuration but state.
+It is kept by the shell in files of ~/.config/carbonian (or $XDG_CONFIG_HOME/carbonian) with no extension, usually one word.
+They are written by the shell; edit them only when the shell is not running.
+The ones with a \fB.conf\fR name are described in their own pages (see
+.BR carbonian (7)).
+.TP
+.B filter
+The colour filter in use: a name from
+.BR filters.conf (5).
+.TP
+.B style
+The style in use: a name from
+.BR style.conf (5).
+.TP
+.B animations
+\fBnormal\fR, \fBfast\fR, \fBreduced\fR or \fBoff\fR. The login screen ignores it.
+.TP
+.B key\-hints
+\fBon\fR or \fBoff\fR: the shortcuts shown when Super is held alone.
+.TP
+.B dnd
+\fBon\fR or \fBoff\fR: do not disturb.
+.TP
+.B toasts
+Two words, \fBtop\fR or \fBbottom\fR and \fBpile\fR or \fBqueue\fR.
+.TP
+.B idle
+\fBoff\fR when "stay awake" is on (nothing locks and the screens stay on); \fBon\fR otherwise.
+.TP
+.B night
+The night light: \fImode kelvin from to\fR, for example
+.BR "auto 3200 20:00 06:30" .
+.I mode
+is \fBoff\fR, \fBon\fR or \fBauto\fR (on between
+.I from
+and
+.IR to ).
+The temperature is 1500 to 6500.
+The times are only changed by editing the file.
+.TP
+.B displays
+One line per set of connected screens:
+.I SET MODE PRIMARY
+where
+.I SET
+is the screens' identities joined by +,
+.I MODE
+is \fBextend\fR, \fBmirror\fR, \fBinternal\fR or \fBexternal\fR, and
+.I PRIMARY
+is the identity of the main screen or \fB\-\fR for the automatic choice.
+.TP
+.B scales
+One line per screen:
+.I IDENTITY SCALE
+(0.5 to 4).
+.TP
+.B dgpu
+\fBauto\fR, \fBalways\fR or \fBnever\fR: the choice of the GPU tile (see
+.BR carbonian\-dgpu (1)).
+.TP
+.B no\-tmux
+Only its existence counts. The session terminal is a plain login shell, without tmux.
+.TP
+.B resume
+Settings of
+.BR carbonian\-fresh (1).
+.PP
+The palette is not kept here: it is the one line of /etc/carbonian/palette, written by
+.BR carbonian\-palette (1).
+.SH FILES
+.I ~/.config/carbonian/
+.SH SEE ALSO
+.BR carbonian (7),
+.BR carbonian\-ctl (1)

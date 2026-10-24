@@ -1,0 +1,23 @@
+.TH CARBONIAN-GREETER 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-greeter \- the Carbonian login screen
+.SH SYNOPSIS
+.B carbonian\-greeter
+.SH DESCRIPTION
+.B carbonian\-greeter
+is the program greetd runs as its greeter.
+It sets the GPUs and the keyboard layout as
+.BR carbonian\-session (1)
+does, clears the console, and runs
+.B carbonian\-shell \-g
+(the login screen, drawn by the compositor itself) with its messages sent to the journal under the tag
+.BR carbonian\-greeter .
+A stop signal from greetd is passed on so that the screen fades out.
+.PP
+When there is no /dev/dri/card0, or the compositor fails, the console greeter
+.B /usr/lib/carbonian/carbonian\-greet
+takes over.
+.SH SEE ALSO
+.BR carbonian\-shell (1),
+.BR carbonian\-session (1),
+.BR carbonian (7)

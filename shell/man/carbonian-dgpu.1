@@ -1,0 +1,66 @@
+.TH CARBONIAN-DGPU 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-dgpu \- run a program on a laptop's dedicated GPU
+.SH SYNOPSIS
+.B carbonian\-dgpu
+.I COMMAND
+[\fIARGUMENT\fR ...]
+.br
+.B carbonian\-dgpu auto
+.I LINE
+.SH DESCRIPTION
+The compositor stays on the GPU that shows the boot; a program started with
+.B carbonian\-dgpu
+runs on the other one.
+With NVIDIA's own driver it uses PRIME render offload (OpenGL, EGL and Vulkan: it sets
+.BR __NV_PRIME_RENDER_OFFLOAD ,
+.BR __GLX_VENDOR_LIBRARY_NAME ,
+.B __VK_LAYER_NV_optimus
+and the EGL vendor file); with a Mesa driver (nouveau, amdgpu, i915) it sets
+.BR DRI_PRIME=1 .
+CUDA needs none of this.
+.PP
+.B carbonian\-dgpu auto \fILINE\fR
+runs the shell line
+.I LINE
+on the dedicated GPU or not, depending on the GPU tile of the quick settings:
+.TP
+.B auto
+only while the power mode is performance (as
+.BR powerprofilesctl (1)
+says);
+.TP
+.B always
+always;
+.TP
+.B never
+never.
+.PP
+The launcher uses it for every application it starts.
+Nothing changes on a machine with one GPU (no /dev/dri/other\-gpu).
+.SH FILES
+.TP
+.I ~/.config/carbonian/dgpu
+The tile's choice: one word. It wins.
+.TP
+.I /etc/carbonian/power.conf
+.TP
+.I ~/.config/carbonian/power.conf
+The default,
+.B dgpu
+(see
+.BR power.conf (5)).
+.TP
+.I /dev/dri/boot\-gpu, /dev/dri/other\-gpu
+Links made by the udev rule 70\-carbonian\-gpu.rules.
+.SH EXIT STATUS
+2 when no command is given; otherwise that of the command.
+.SH EXAMPLES
+.nf
+carbonian\-dgpu glxinfo \-B
+carbonian\-dgpu vkcube
+.fi
+.SH SEE ALSO
+.BR carbonian\-gpu\-driver (1),
+.BR power.conf (5),
+.BR display.conf (5)

@@ -1,0 +1,45 @@
+.TH CARBONIAN-TRAY 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-tray \- the Carbonian system tray
+.SH SYNOPSIS
+.B carbonian\-tray
+[\fBdaemon\fR]
+.br
+.B carbonian\-tray activate
+.I N
+.br
+.B carbonian\-tray menu
+.I N CLIENT PANE
+.br
+.B carbonian\-tray item
+.I N ID
+.SH DESCRIPTION
+The tray lives in tmux's status line.
+With no argument (or
+.BR daemon )
+it runs the
+.B org.kde.StatusNotifierWatcher
+and its host: D\-Bus starts it when the first application registers an icon.
+It keeps the items and writes them, as glyphs, into the tmux option
+.BR @carbonian\-tray .
+The glyphs come from
+.BR tray\-glyphs.conf (5).
+.PP
+The other forms are called from the tmux key bindings, and talk to the running tray:
+.TP
+.BI activate " N"
+A left click on the Nth icon: the application's Activate.
+.TP
+.BI menu " N CLIENT PANE"
+A right click: the application's menu, shown as a tmux menu on the tmux client
+.I CLIENT
+over the pane
+.IR PANE .
+.TP
+.BI item " N ID"
+A menu entry chosen.
+.SH EXIT STATUS
+2 for an unknown form.
+.SH SEE ALSO
+.BR tray\-glyphs.conf (5),
+.BR carbonian (7)

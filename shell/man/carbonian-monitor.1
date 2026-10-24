@@ -1,0 +1,43 @@
+.TH CARBONIAN-MONITOR 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-monitor \- the hardware monitor panel
+.SH SYNOPSIS
+.B carbonian\-monitor
+[\fBtoggle\fR|\fBensure\fR|\fBterminal\fR]
+.SH DESCRIPTION
+.B carbonian\-monitor
+manages the tmux session \fBmonitor\fR, which runs
+.BR carbonian\-sysmon (1)
+(btop, or htop on a small machine) with a configuration of its own.
+\fBcarbonian\-shell\fR(1) shows it as a panel like the hot spot's when the system figures in the status line (cpu, mem, temp, net) are clicked.
+The program only runs while the panel is on screen: it is stopped when its pane loses the focus and continued when it gets it back.
+.SH COMMANDS
+.TP
+.B toggle
+Open or close the panel (the default). It asks
+.BR carbonian\-shell (1)
+through
+.BR "carbonian\-ctl monitor" .
+.TP
+.B ensure
+Start the tmux session \fBmonitor\fR if it is not running.
+.TP
+.B terminal
+Run \fBensure\fR, then a foot window attached to the session, with the app id
+\fBcarbonian\-monitor\fR. This is what the compositor starts; it is not meant to be run by hand.
+.SH FILES
+.TP
+.I ~/.config/carbonian/monitor/btop/btop.conf
+.TP
+.I ~/.config/carbonian/monitor/htop/htoprc
+The monitor's own settings, copied from /etc/carbonian/monitor/btop.conf and /etc/carbonian/monitor/htoprc the first time.
+They are the user's from then on (btop and htop rewrite them).
+The size of the panel is the
+.B size
+key of
+.BR hotspot.conf (5).
+.SH SEE ALSO
+.BR carbonian\-sysmon (1),
+.BR sysmon.conf (5),
+.BR hotspot.conf (5),
+.BR carbonian (7)

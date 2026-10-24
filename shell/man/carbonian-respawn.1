@@ -1,0 +1,23 @@
+.TH CARBONIAN-RESPAWN 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-respawn \- start again the program of a panel pane that ended
+.SH SYNOPSIS
+.B carbonian\-respawn
+.I PANE\-ID
+.SH DESCRIPTION
+.B carbonian\-respawn
+is run by the
+.B pane\-died
+hook of the tmux sessions of the panels (drawer, widgets, quick settings, launcher, hot spot, monitor).
+It respawns the pane
+.I PANE\-ID
+(a tmux pane id such as %3).
+A program that ends within 2 seconds of its start is waited for 3 seconds first, so one that fails at once does not restart in a loop.
+.PP
+Nothing is started while a log out is under way (the file
+.I $XDG_RUNTIME_DIR/carbonian\-logout
+exists).
+.SH SEE ALSO
+.BR carbonian\-drawer (1),
+.BR carbonian\-widgets (1),
+.BR carbonian (7)
