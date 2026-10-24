@@ -1,3 +1,12 @@
+carbonian-shell (0.24.55) unstable; urgency=medium
+
+  * The overview's wallpaper is shrunk to the screen's size before it is coloured. The patterns are 2560x1440,
+    above a Pi 2's largest texture (2048): there the upload failed on every opening (GL_INVALID_VALUE) and no
+    wallpaper showed, after 14 MB were spent on it. At 1920x1080 the coloured picture is 8 MB, and on a machine
+    under 3 GiB only the grey one (2 MB) stays between openings.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 20:25:00 -0300
+
 carbonian-shell (0.24.54) unstable; urgency=medium
 
   * On a machine under 3 GiB (the Pi 2) the overview's wallpaper is let go when the overview has faded out:

@@ -373,7 +373,7 @@ void overview_show(struct overview *o, struct wlr_box screen, const int *spaces,
 	wlr_scene_rect_set_size(o->shade, screen.width, screen.height);
 	wlr_scene_node_set_position(&o->shade->node, screen.x, screen.y);
 	wlr_scene_node_raise_to_top(&o->shade->node);
-	struct wlr_buffer *wp = wallpaper_get();
+	struct wlr_buffer *wp = wallpaper_get(screen.width, screen.height);
 	if (wp != NULL) {
 		if (o->wall == NULL) o->wall = wlr_scene_buffer_create(o->parent, NULL);
 		wlr_scene_buffer_set_buffer(o->wall, wp);

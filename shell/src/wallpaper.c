@@ -113,6 +113,58 @@ static void free_pixels(pixman_image_t *image, void *data) {
 	free(pixman_image_get_data(image));
 }
 
+// the grey picture shrunk to w*h (each pixel the mean of the source pixels it covers); src is freed
+static uint8_t *shrink(uint8_t *src, int sw, int sh, int w, int h) {
+	uint8_t *dst = malloc((size_t)w * h);
+	if (dst == NULL) {
+		free(src);
+		return NULL;
+	}
+	for (int y = 0; y < h; y++) {
+		int y0 = (int)((long)y * sh / h), y1 = (int)((long)(y + 1) * sh / h);
+		for (int x = 0; x < w; x++) {
+			int x0 = (int)((long)x * sw / w), x1 = (int)((long)(x + 1) * sw / w);
+			unsigned sum = 0, n = 0;
+			for (int yy = y0; yy < y1; yy++) {
+				const uint8_t *row = src + (size_t)yy * sw;
+				for (int xx = x0; xx < x1; xx++, n++) sum += row[xx];
+			}
+			dst[(size_t)y * w + x] = n ? (uint8_t)(sum / n) : 0;
+		}
+	}
+	free(src);
+	return dst;
+}
+
+// the grey picture at the screen's size, kept between openings (a quarter of the coloured one)
+static uint8_t *grey;
+static int grey_w, grey_h, grey_for_w, grey_for_h;   // its size, and the screen it was made for
+static char grey_name[96];
+
+static bool load_grey(const char *name, int max_w, int max_h) {
+	char path[300];
+	snprintf(path, sizeof path, DIR "%s.pgm", name);
+	int w, h;
+	uint8_t *px = read_pgm(path, &w, &h);
+	if (px == NULL) return false;
+	// never bigger than the screen: no memory spent on pixels nobody sees, and within the GPU's
+	// largest texture (2048 on a Pi 2, whose screen is at most 1920x1200)
+	if (max_w > 0 && max_h > 0 && (w > max_w || h > max_h)) {
+		px = shrink(px, w, h, max_w, max_h);
+		if (px == NULL) return false;
+		w = max_w;
+		h = max_h;
+	}
+	free(grey);
+	grey = px;
+	grey_w = w;
+	grey_h = h;
+	grey_for_w = max_w;
+	grey_for_h = max_h;
+	snprintf(grey_name, sizeof grey_name, "%s", name);
+	return true;
+}
+
 bool wallpaper_release(void) {
 	if (!small_machine()) return false;
 	if (kept) wlr_buffer_unlock(kept);
@@ -120,30 +172,27 @@ bool wallpaper_release(void) {
 	return true;
 }
 
-struct wlr_buffer *wallpaper_get(void) {
+struct wlr_buffer *wallpaper_get(int max_w, int max_h) {
 	char name[96];
 	read_name(name, sizeof name);
 	if (strcmp(name, "none") == 0 || strchr(name, '/') != NULL) {
 		if (kept) wlr_buffer_unlock(kept);
 		kept = NULL;
+		free(grey);
+		grey = NULL;
 		return NULL;
 	}
-	uint32_t sig = signature(name);
+	uint32_t sig = signature(name) ^ ((uint32_t)max_w * 2654435761u) ^ (uint32_t)max_h;
 	if (kept && sig == kept_sig) return kept;
-	char path[300];
-	snprintf(path, sizeof path, DIR "%s.pgm", name);
-	int w, h;
-	uint8_t *grey = read_pgm(path, &w, &h);
-	if (grey == NULL) return kept;      // keep the last picture, if any
+	if (grey == NULL || strcmp(grey_name, name) != 0 || grey_for_w != max_w || grey_for_h != max_h) {
+		if (!load_grey(name, max_w, max_h)) return kept;   // keep the last picture, if any
+	}
+	int w = grey_w, h = grey_h;
 	uint32_t table[256];
 	ramp(table);
 	uint32_t *px = malloc((size_t)w * h * 4);
-	if (px == NULL) {
-		free(grey);
-		return kept;
-	}
+	if (px == NULL) return kept;
 	for (size_t i = 0; i < (size_t)w * h; i++) px[i] = table[grey[i]];
-	free(grey);
 	pixman_image_t *img = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, h, px, w * 4);
 	struct wlr_buffer *buf = img ? image_buffer(img) : NULL;
 	if (img) {
