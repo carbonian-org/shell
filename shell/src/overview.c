@@ -15,6 +15,7 @@
 
 #include "canvas.h"
 #include "palette.h"
+#include "wallpaper.h"
 
 #define palette (pal.ansi)    // the chosen palette (palette.h)
 #define LILAC PAL_ACCENT
@@ -43,6 +44,7 @@ struct overview {
 	struct wlr_scene_tree *parent;
 	struct text_font *font;
 	struct wlr_scene_rect *shade;       // over the whole screen; solid once faded in
+	struct wlr_scene_buffer *wall;      // the wallpaper, on the shade
 	struct canvas *search;              // what is typed, and what it finds
 	char search_drawn[160];             // what the search canvas shows now
 	int search_x, search_y;
@@ -302,6 +304,10 @@ static void set_opacity(struct overview *o) {
 		wlr_scene_rect_set_color(o->shade, c);
 		wlr_scene_node_set_enabled(&o->shade->node, on);
 	}
+	if (o->wall) {
+		wlr_scene_buffer_set_opacity(o->wall, o->o);
+		wlr_scene_node_set_enabled(&o->wall->node, on);
+	}
 	if (o->search) {
 		canvas_set_opacity(o->search, o->o);
 		wlr_scene_node_set_enabled(&o->search->node->node, on);
@@ -353,6 +359,16 @@ void overview_show(struct overview *o, struct wlr_box screen, const int *spaces,
 	wlr_scene_rect_set_size(o->shade, screen.width, screen.height);
 	wlr_scene_node_set_position(&o->shade->node, screen.x, screen.y);
 	wlr_scene_node_raise_to_top(&o->shade->node);
+	struct wlr_buffer *wp = wallpaper_get();
+	if (wp != NULL) {
+		if (o->wall == NULL) o->wall = wlr_scene_buffer_create(o->parent, NULL);
+		wlr_scene_buffer_set_buffer(o->wall, wp);
+		wlr_scene_buffer_set_dest_size(o->wall, screen.width, screen.height);
+		wlr_scene_node_set_position(&o->wall->node, screen.x, screen.y);
+		wlr_scene_node_place_above(&o->wall->node, &o->shade->node);
+	} else if (o->wall != NULL) {
+		wlr_scene_buffer_set_buffer(o->wall, NULL);
+	}
 	// the spaces in a row across the middle, the widgets above them
 	int W = screen.width, H = screen.height, gap = W / 60, margin = W / 16;
 	int tw = (W - 2 * margin - (n - 1) * gap) / (n > 0 ? n : 1);
@@ -496,6 +512,7 @@ void overview_destroy(struct overview *o) {
 	if (o->widgets) wlr_buffer_unlock(o->widgets);
 	tiles_destroy(o);
 	if (o->search) canvas_destroy(o->search);
+	if (o->wall) wlr_scene_node_destroy(&o->wall->node);
 	if (o->shade) wlr_scene_node_destroy(&o->shade->node);
 	wl_event_source_remove(o->timer);
 	free(o);

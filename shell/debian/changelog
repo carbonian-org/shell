@@ -1,3 +1,13 @@
+carbonian-shell (0.24.40) unstable; urgency=medium
+
+  * The overview shows a wallpaper: a grey pattern (a P5 PGM in /usr/share/carbonian/wallpapers,
+    from carbonian-wallpapers) that takes its colours from the palette through a ramp of its own
+    tones (idle background, surface, surface 2, line). `image NAME|none` in wallpaper.conf
+    (/etc/carbonian, then ~/.config/carbonian); hexes is the default, and with no file there is
+    no wallpaper. One buffer, built when the palette or the image changes.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 12:30:00 -0300
+
 carbonian-shell (0.24.39) unstable; urgency=medium
 
   * An app that leaves its launcher and puts itself in a scope of its own with its environment cleared (VS Code's
