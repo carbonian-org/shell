@@ -259,7 +259,7 @@ struct shell {
 	long filter_start;
 	struct wl_event_source *filter_timer;
 	void (*filter_set)(struct wlr_renderer *, const float *, const float *);
-	void (*crt_set)(struct wlr_renderer *, float, float, float, float);   // the CRT look (wlroots patch)
+	void (*crt_set)(struct wlr_renderer *, float, float, float, float, float, float);   // the CRT look (wlroots patch)
 	int crt;                           // the look wanted (CRTS index; 0 is none)
 	void (*scanout_set)(struct wlr_scene *, bool);   // wlr_scene_set_direct_scanout (same patch)
 	struct wlr_foreign_toplevel_manager_v1 *ftl_manager;   // other programs' bars and switchers see the windows
@@ -2438,22 +2438,23 @@ static void filter_save(struct shell *shell) {
 
 struct crt_def {
 	char name[32];
-	float scan, period, mask, vignette;
+	float scan, period, mask, vignette, boost, glow;   // boost: the light's gain (1: none), glow: the spill of light
 };
 
 static const struct crt_def CRTS_BUILTIN[] = {
-	{"off",       0,     3, 0,    0},
-	{"scanlines", 0.30f, 3, 0,    0},          // a dark row every third one
-	{"soft",      0.15f, 2, 0,    0.20f},      // a fine, light grain and a little shade in the corners
-	{"crt",       0.35f, 3, 0.25f, 0.45f},     // the lot
-	{"aperture",  0,     3, 0.55f, 0.25f},     // a colour mask in columns, no scanlines
+	{"off",       0,     3, 0,     0,     1,     0},
+	{"scanlines", 0.30f, 3, 0,     0,     1,     0},      // a dark row every third one
+	{"soft",      0.15f, 2, 0,     0.20f, 1,     0},      // a fine, light grain and a little shade in the corners
+	{"crt",       0.35f, 3, 0.25f, 0.45f, 1,     0},      // the lot
+	{"aperture",  0,     3, 0.55f, 0.25f, 1,     0},      // a colour mask in columns, no scanlines
+	{"phosphor",  0.35f, 4, 0.12f, 0.40f, 1.18f, 0.40f}, // a dark row every fourth one, the light paid back, a glow
 };
 #define MAX_CRTS 16
 static struct crt_def CRTS[MAX_CRTS];
 static int NCRTS;
 
 // style.conf (/etc/carbonian, then ~/.config/carbonian), one per line:
-//   style NAME  scan 30%  period 3  mask 0%  vignette 0%       (what is left out is zero; period 3)
+//   style NAME  scan 30%  period 3  mask 0%  vignette 0%  boost 100%  glow 0%     (left out: zero; period 3, boost 100%)
 static float crt_value(const char *w) {
 	char *end;
 	float v = strtof(w, &end);
@@ -2475,11 +2476,11 @@ static void crts_load(void) {
 		char line[256];
 		while (fgets(line, sizeof line, f)) {
 			if (line[0] == '#') continue;
-			char *tok[12];
+			char *tok[16];
 			int nt = 0;
-			for (char *w = strtok(line, " \t\r\n"); w != NULL && nt < 12; w = strtok(NULL, " \t\r\n")) tok[nt++] = w;
+			for (char *w = strtok(line, " \t\r\n"); w != NULL && nt < 16; w = strtok(NULL, " \t\r\n")) tok[nt++] = w;
 			if (nt < 2 || strcmp(tok[0], "style") != 0 || strcmp(tok[1], "off") == 0) continue;
-			struct crt_def d = {.period = 3};
+			struct crt_def d = {.period = 3, .boost = 1};
 			snprintf(d.name, sizeof d.name, "%s", tok[1]);
 			for (int k = 2; k + 1 < nt; k += 2) {
 				float v = crt_value(tok[k + 1]);
@@ -2487,6 +2488,8 @@ static void crts_load(void) {
 				else if (strcmp(tok[k], "period") == 0) d.period = v;
 				else if (strcmp(tok[k], "mask") == 0) d.mask = v;
 				else if (strcmp(tok[k], "vignette") == 0) d.vignette = v;
+				else if (strcmp(tok[k], "boost") == 0) d.boost = v;
+				else if (strcmp(tok[k], "glow") == 0) d.glow = v;
 			}
 			int at = -1;
 			for (int j = 1; j < NCRTS; j++) if (strcmp(CRTS[j].name, d.name) == 0) at = j;
@@ -2525,7 +2528,7 @@ static void crt_go(struct shell *shell, int i) {
 	shell->crt = i;
 	const struct crt_def *d = &CRTS[i];
 	if (shell->crt_set == NULL) return;
-	shell->crt_set(shell->renderer, d->scan, d->period, d->mask, d->vignette);
+	shell->crt_set(shell->renderer, d->scan, d->period, d->mask, d->vignette, d->boost, d->glow);
 	if (shell->scanout_set != NULL) shell->scanout_set(shell->scene, i == 0 && shell->filter == 0);
 	struct output *o;
 	wl_list_for_each(o, &shell->outputs, link) {
@@ -7035,7 +7038,7 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 			if (strcmp(arg, "next") == 0) want = (shell->crt + 1) % NCRTS;
 			else if (strcmp(arg, "toggle") == 0) want = shell->crt ? 0 : 3;
 			else for (int i = 0; i < NCRTS; i++) if (strcmp(arg, CRTS[i].name) == 0) want = i;
-			if (want < 0) return "error: a style of style.conf (off, scanlines, soft, crt, aperture...), next, toggle or reload";
+			if (want < 0) return "error: a style of style.conf (off, scanlines, soft, crt, aperture, phosphor...), next, toggle or reload";
 			crt_go(shell, want);
 			crt_save(shell);
 		}
