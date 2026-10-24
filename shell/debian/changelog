@@ -1,3 +1,9 @@
+carbonian-shell (0.24.51) unstable; urgency=medium
+
+  * Manual pages: carbonian-shell, carbonian-ctl (every verb), the panels, the idle, the foot launcher, and the file formats idle.conf, input.conf, display.conf; installed with install_man.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 19:00:00 -0300
+
 carbonian-shell (0.24.50) unstable; urgency=medium
 
   * carbonian-idle: a screensaver. screensaver=N (minutes, 0 = never, the default) in idle.conf runs

@@ -1,3 +1,9 @@
+carbonian-gears (0.1.5) carbonian; urgency=medium
+
+  * Manual pages (man) for the programs and conf files of this package, installed with install_man.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 19:00:00 -0300
+
 carbonian-gears (0.1.4) carbonian; urgency=medium
 
   * Drawn in the chosen palette (/var/lib/carbonian/palette/palette): its
