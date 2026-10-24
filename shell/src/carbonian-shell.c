@@ -259,6 +259,8 @@ struct shell {
 	long filter_start;
 	struct wl_event_source *filter_timer;
 	void (*filter_set)(struct wlr_renderer *, const float *, const float *);
+	void (*crt_set)(struct wlr_renderer *, float, float, float, float);   // the CRT look (wlroots patch)
+	int crt;                           // the look wanted (CRTS index; 0 is none)
 	void (*scanout_set)(struct wlr_scene *, bool);   // wlr_scene_set_direct_scanout (same patch)
 	struct wlr_foreign_toplevel_manager_v1 *ftl_manager;   // other programs' bars and switchers see the windows
 	struct window_rule rules[MAX_RULES];
@@ -2384,7 +2386,7 @@ static int filter_tick(void *data) {
 		memcpy(shell->filter_cur_m, to->m, sizeof to->m);
 		memcpy(shell->filter_cur_s, to->s, sizeof to->s);
 		filter_apply(shell, to->m, to->s);
-		if (shell->scanout_set != NULL) shell->scanout_set(shell->scene, shell->filter == 0);
+		if (shell->scanout_set != NULL) shell->scanout_set(shell->scene, shell->filter == 0 && shell->crt == 0);
 		return 0;
 	}
 	double e = t * t * (3 - 2 * t);
@@ -2428,6 +2430,111 @@ static void filter_save(struct shell *shell) {
 	fclose(f);
 }
 
+
+// ---- styles: the CRT look: scanlines, a colour mask and darker corners over everything the screens show,
+// computed per pixel in the same shaders as the colour filter (wlr_gles2_renderer_set_crt: no extra
+// pass). A setting of its own, next to the palette, the colour filter and the night light: styles are
+// named in style.conf; the choice is one word in ~/.config/carbonian/style ----
+
+struct crt_def {
+	char name[32];
+	float scan, period, mask, vignette;
+};
+
+static const struct crt_def CRTS_BUILTIN[] = {
+	{"off",       0,     3, 0,    0},
+	{"scanlines", 0.30f, 3, 0,    0},          // a dark row every third one
+	{"soft",      0.15f, 2, 0,    0.20f},      // a fine, light grain and a little shade in the corners
+	{"crt",       0.35f, 3, 0.25f, 0.45f},     // the lot
+	{"aperture",  0,     3, 0.55f, 0.25f},     // a colour mask in columns, no scanlines
+};
+#define MAX_CRTS 16
+static struct crt_def CRTS[MAX_CRTS];
+static int NCRTS;
+
+// style.conf (/etc/carbonian, then ~/.config/carbonian), one per line:
+//   style NAME  scan 30%  period 3  mask 0%  vignette 0%       (what is left out is zero; period 3)
+static float crt_value(const char *w) {
+	char *end;
+	float v = strtof(w, &end);
+	if (end != w && *end == '%') v /= 100;
+	return v;
+}
+
+static void crts_load(void) {
+	NCRTS = (int)(sizeof CRTS_BUILTIN / sizeof CRTS_BUILTIN[0]);
+	memcpy(CRTS, CRTS_BUILTIN, sizeof CRTS_BUILTIN);
+	char user[512] = "";
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/style.conf", xdg);
+	else if (home) snprintf(user, sizeof user, "%s/.config/carbonian/style.conf", home);
+	const char *files[] = {"/etc/carbonian/style.conf", user};
+	for (int i = 0; i < 2; i++) {
+		FILE *f = files[i][0] ? fopen(files[i], "r") : NULL;
+		if (f == NULL) continue;
+		char line[256];
+		while (fgets(line, sizeof line, f)) {
+			if (line[0] == '#') continue;
+			char *tok[12];
+			int nt = 0;
+			for (char *w = strtok(line, " \t\r\n"); w != NULL && nt < 12; w = strtok(NULL, " \t\r\n")) tok[nt++] = w;
+			if (nt < 2 || strcmp(tok[0], "style") != 0 || strcmp(tok[1], "off") == 0) continue;
+			struct crt_def d = {.period = 3};
+			snprintf(d.name, sizeof d.name, "%s", tok[1]);
+			for (int k = 2; k + 1 < nt; k += 2) {
+				float v = crt_value(tok[k + 1]);
+				if (strcmp(tok[k], "scan") == 0) d.scan = v;
+				else if (strcmp(tok[k], "period") == 0) d.period = v;
+				else if (strcmp(tok[k], "mask") == 0) d.mask = v;
+				else if (strcmp(tok[k], "vignette") == 0) d.vignette = v;
+			}
+			int at = -1;
+			for (int j = 1; j < NCRTS; j++) if (strcmp(CRTS[j].name, d.name) == 0) at = j;
+			if (at < 0) {
+				if (NCRTS >= MAX_CRTS) continue;
+				at = NCRTS++;
+			}
+			CRTS[at] = d;
+		}
+		fclose(f);
+	}
+}
+
+static void crt_path(char *path, size_t n) {
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	path[0] = 0;
+	if (xdg && xdg[0]) snprintf(path, n, "%s/carbonian/style", xdg);
+	else if (home) snprintf(path, n, "%s/.config/carbonian/style", home);
+}
+
+static void crt_save(struct shell *shell) {
+	char path[512], dir[512];
+	crt_path(path, sizeof path);
+	if (!path[0]) return;
+	snprintf(dir, sizeof dir, "%s", path);
+	char *slash = strrchr(dir, '/');
+	if (slash) { *slash = 0; mkdir(dir, 0755); }
+	FILE *f = fopen(path, "w");
+	if (f == NULL) return;
+	fprintf(f, "%s\n", CRTS[shell->crt].name);
+	fclose(f);
+}
+
+// go to style i: at once (the colour filter fades; this one is not a colour)
+static void crt_go(struct shell *shell, int i) {
+	shell->crt = i;
+	const struct crt_def *d = &CRTS[i];
+	if (shell->crt_set == NULL) return;
+	shell->crt_set(shell->renderer, d->scan, d->period, d->mask, d->vignette);
+	if (shell->scanout_set != NULL) shell->scanout_set(shell->scene, i == 0 && shell->filter == 0);
+	struct output *o;
+	wl_list_for_each(o, &shell->outputs, link) {
+		struct wlr_scene_output *so = wlr_scene_get_scene_output(shell->scene, o->wlr_output);
+		if (so != NULL) wlr_damage_ring_add_whole(&so->damage_ring);
+		if (o->wlr_output->enabled) wlr_output_schedule_frame(o->wlr_output);
+	}
+}
+
 // once the renderer exists: find the patch, then the saved choice, at once
 static void filter_init(struct shell *shell) {
 	filters_load();
@@ -2436,6 +2543,20 @@ static void filter_init(struct shell *shell) {
 	if (self != NULL && wlr_renderer_is_gles2(shell->renderer)) {
 		*(void **)&shell->filter_set = dlsym(self, "wlr_gles2_renderer_set_color_filter");
 		*(void **)&shell->scanout_set = dlsym(self, "wlr_scene_set_direct_scanout");
+		*(void **)&shell->crt_set = dlsym(self, "wlr_gles2_renderer_set_crt");
+	}
+	crts_load();
+	if (shell->crt_set != NULL && !shell->greeter_mode) {
+		char cpath[512], cword[32] = "";
+		crt_path(cpath, sizeof cpath);
+		FILE *cf = cpath[0] ? fopen(cpath, "r") : NULL;
+		if (cf != NULL) {
+			if (fscanf(cf, "%31s", cword) != 1) cword[0] = 0;
+			fclose(cf);
+		}
+		for (int i = 1; i < NCRTS; i++) {
+			if (strcmp(cword, CRTS[i].name) == 0) crt_go(shell, i);
+		}
 	}
 	if (shell->filter_set == NULL || shell->greeter_mode) return;
 	char path[512], word[32] = "";
@@ -6895,6 +7016,30 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 			filter_save(shell);
 		}
 		snprintf(out, n, "%s %s", shell->filter_set != NULL ? "ok" : "unavailable", FILTERS[shell->filter].name);
+		return out;
+	}
+	if (strcmp(verb, "style") == 0) {   // style [NAME|next|toggle|reload]: the styles are style.conf's and the built-in ones
+		if (arg != NULL && strcmp(arg, "reload") == 0) {
+			char cur[32];
+			snprintf(cur, sizeof cur, "%s", CRTS[shell->crt].name);
+			crts_load();
+			int again = 0;
+			for (int i = 0; i < NCRTS; i++) if (strcmp(cur, CRTS[i].name) == 0) again = i;
+			crt_go(shell, again);
+			snprintf(out, n, "ok %d styles", NCRTS);
+			return out;
+		}
+		if (arg != NULL) {
+			if (shell->crt_set == NULL) return "error: this renderer has no style (Carbonian's wlroots patch, GLES2)";
+			int want = -1;
+			if (strcmp(arg, "next") == 0) want = (shell->crt + 1) % NCRTS;
+			else if (strcmp(arg, "toggle") == 0) want = shell->crt ? 0 : 3;
+			else for (int i = 0; i < NCRTS; i++) if (strcmp(arg, CRTS[i].name) == 0) want = i;
+			if (want < 0) return "error: a style of style.conf (off, scanlines, soft, crt, aperture...), next, toggle or reload";
+			crt_go(shell, want);
+			crt_save(shell);
+		}
+		snprintf(out, n, "%s %s", shell->crt_set != NULL ? "ok" : "unavailable", CRTS[shell->crt].name);
 		return out;
 	}
 	if (strcmp(verb, "power") == 0) {   // the screens off and on again (idle), the layout kept

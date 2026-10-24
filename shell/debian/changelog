@@ -1,3 +1,14 @@
+carbonian-shell (0.24.41) unstable; urgency=medium
+
+  * Styles: `carbonian-ctl style [NAME|next|toggle|reload]`, a setting of its own beside the palette, the colour
+    filter and the night light. Scanlines, a tube's colour mask and darker corners, per pixel in the renderer's
+    own shaders (Carbonian's wlroots patch, wlr_gles2_renderer_set_crt, found with dlsym: without it the style
+    says "unavailable"). Built-in: scanlines, soft, crt, aperture; style.conf (/etc/carbonian, then
+    ~/.config/carbonian) adds more. The choice is kept in ~/.config/carbonian/style. Direct scanout is off
+    while a style or a colour filter is on.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 13:40:00 -0300
+
 carbonian-shell (0.24.40) unstable; urgency=medium
 
   * The overview shows a wallpaper: a grey pattern (a P5 PGM in /usr/share/carbonian/wallpapers,
