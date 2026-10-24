@@ -23,6 +23,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$size" in ""|[0-9]|[0-9][0-9]|[0-9].[0-9]|[0-9][0-9].[0-9]) ;; *) echo "carbonian-foot: -s takes points, such as 14" >&2; exit 2 ;; esac
+# a program that is not there would open a window and close it at once: say so here instead
+if [ $# -gt 0 ] && ! command -v "$1" >/dev/null 2>&1; then
+  echo "carbonian-foot: $1: not found (in PATH)" >&2
+  exit 127
+fi
 set -- ${full:+--fullscreen} --app-id "$app" ${title:+--title "$title"} "$@"
 if [ -n "$size" ]; then   # the font list of foot.ini (or the Carbonian one) with this size
   ini="${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini"; [ -r "$ini" ] || ini=/usr/share/carbonian/foot/foot.ini

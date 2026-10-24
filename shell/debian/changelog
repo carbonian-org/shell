@@ -1,3 +1,10 @@
+carbonian-shell (0.24.49) unstable; urgency=medium
+
+  * carbonian-foot says "not found (in PATH)" and exits 127 for a program that is not there, instead of opening a window
+    that closes at once.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 18:05:00 -0300
+
 carbonian-shell (0.24.48) unstable; urgency=medium
 
   * carbonian-foot [-f] [-s SIZE] [-a APP-ID] [-t TITLE] [--] [COMMAND [ARGS...]]: a program in a foot window of its
