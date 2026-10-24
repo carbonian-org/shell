@@ -18,6 +18,20 @@ fi
 cfg=
 [ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ] || cfg="-c /usr/share/carbonian/foot/foot.ini"
 
+# terminal.conf (/etc/carbonian, then ~/.config/carbonian, which wins), "key value" per line:
+#   font-size 12     the points of the font of THIS terminal (the tmux session) only: the panels (drawer,
+#                    widgets, quick settings, launcher) and the compositor's own text keep theirs
+# Ctrl+plus and Ctrl+minus in the terminal do the same for the moment (foot, per window). The
+# docked apps follow: the compositor reads the cell size from tmux.
+fs=$(for f in /etc/carbonian/terminal.conf "${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/terminal.conf"; do
+       awk '$1=="font-size"{print $2}' "$f" 2>/dev/null; done | tail -1)
+case "$fs" in
+  [0-9]|[0-9][0-9]|[0-9].[0-9]|[0-9][0-9].[0-9])
+    ini="${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini"; [ -r "$ini" ] || ini=/usr/share/carbonian/foot/foot.ini
+    fam=$(sed -n 's/^font=//p' "$ini" | head -1 | sed "s/size=[0-9.]*/size=$fs/g")
+    [ -n "$fam" ] && cfg="$cfg -o font=$fam" ;;
+esac
+
 # the console under us shows only the background colour (palette entry 0, the same as the
 # compositor's): cleared, no cursor, so handing the screen over never flashes text
 [ -t 1 ] && printf '\033[H\033[2J\033[3J\033[?25l'

@@ -1,3 +1,10 @@
+carbonian-shell (0.24.42) unstable; urgency=medium
+
+  * carbonian-session: terminal.conf (/etc/carbonian, then ~/.config/carbonian), `font-size N`: the font of the
+    session terminal only; the panels and the compositor's own text keep the font of foot.ini.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 14:05:00 -0300
+
 carbonian-shell (0.24.41) unstable; urgency=medium
 
   * Styles: `carbonian-ctl style [NAME|next|toggle|reload]`, a setting of its own beside the palette, the colour
