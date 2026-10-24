@@ -29,7 +29,7 @@ case "$fs" in
   [0-9]|[0-9][0-9]|[0-9].[0-9]|[0-9][0-9].[0-9])
     ini="${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini"; [ -r "$ini" ] || ini=/usr/share/carbonian/foot/foot.ini
     fam=$(sed -n 's/^font=//p' "$ini" | head -1 | sed "s/size=[0-9.]*/size=$fs/g")
-    [ -n "$fam" ] && cfg="$cfg -o font=$fam" ;;
+    [ -n "$fam" ] && cfg="$cfg -o 'font=$fam'" ;;   # quoted: the family names have spaces, and this is run by sh -c
 esac
 
 # the console under us shows only the background colour (palette entry 0, the same as the

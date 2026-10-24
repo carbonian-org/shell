@@ -1,3 +1,11 @@
+carbonian-shell (0.24.43) unstable; urgency=medium
+
+  * carbonian-session: the font option of terminal.conf (font-size) is quoted for the sh -c that runs the terminal
+    (the family names have spaces: 0.24.42 split them, foot ran "Mono:size=14,..." as a program and the session fell
+    back to the console).
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 14:20:00 -0300
+
 carbonian-shell (0.24.42) unstable; urgency=medium
 
   * carbonian-session: terminal.conf (/etc/carbonian, then ~/.config/carbonian), `font-size N`: the font of the
