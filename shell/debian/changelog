@@ -1,3 +1,14 @@
+carbonian-shell (0.24.46) unstable; urgency=medium
+
+  * A curved screen: `curve N%` in a style, a built-in `tube` (the phosphor look on a curve of 4%), and
+    `curve off|subtle|medium|strong` as a setting of its own (carbonian-tweaks). The renderer draws the scene into
+    a texture and again, curved, with the scanlines, mask and corners on the curved picture (Carbonian's wlroots
+    patch, wlr_gles2_renderer_set_curve, found with dlsym). It is on only around the frame of each screen, the whole
+    screen is damaged for it, and the pointer is mapped to what the picture shows under it (ptr_x, ptr_y), so a click
+    lands on what is seen. Touch and pen are not mapped.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 16:40:00 -0300
+
 carbonian-shell (0.24.45) unstable; urgency=medium
 
   * style.conf: `glow off|low|medium|high|N%` and `boost N%` on a line of their own replace that value of whatever

@@ -260,6 +260,8 @@ struct shell {
 	struct wl_event_source *filter_timer;
 	void (*filter_set)(struct wlr_renderer *, const float *, const float *);
 	void (*crt_set)(struct wlr_renderer *, float, float, float, float, float, float);   // the CRT look (wlroots patch)
+	void (*curve_set)(struct wlr_renderer *, float);   // the curved screen (wlroots patch)
+	float crt_curve;                   // the curve of the style on (0: flat): set around each output frame
 	int crt;                           // the look wanted (CRTS index; 0 is none)
 	void (*scanout_set)(struct wlr_scene *, bool);   // wlr_scene_set_direct_scanout (same patch)
 	struct wlr_foreign_toplevel_manager_v1 *ftl_manager;   // other programs' bars and switchers see the windows
@@ -556,6 +558,29 @@ static long now_ms(void);
 #ifndef SLIDE_MS
 #define SLIDE_MS 560
 #endif
+
+// ---- a curved screen: where the pointer is on the picture is not where it is in the layout. The renderer
+// shows, at a position c of an output (-1..1 on each axis), what is at s = c * (1 + k * (cy^2, cx^2)) of the
+// layout; the pointer sits where the user sees it (the cursor's position), and acts on what is there ----
+static void ptr_map(struct shell *shell, double *x, double *y) {
+	*x = shell->cursor->x;
+	*y = shell->cursor->y;
+	if (shell->crt_curve <= 0) return;
+	struct wlr_output *wo = wlr_output_layout_output_at(shell->output_layout, *x, *y);
+	if (wo == NULL) return;
+	struct wlr_box b = {0};
+	wlr_output_layout_get_box(shell->output_layout, wo, &b);
+	if (b.width <= 0 || b.height <= 0) return;
+	double cx = (*x - b.x) / b.width * 2 - 1, cy = (*y - b.y) / b.height * 2 - 1, k = shell->crt_curve;
+	double sx = cx * (1 + k * cy * cy), sy = cy * (1 + k * cx * cx);
+	sx = sx < -1 ? -1 : (sx > 1 ? 1 : sx);
+	sy = sy < -1 ? -1 : (sy > 1 ? 1 : sy);
+	*x = b.x + (sx + 1) / 2 * (b.width - 1);
+	*y = b.y + (sy + 1) / 2 * (b.height - 1);
+}
+
+static double ptr_x(struct shell *shell) { double x, y; ptr_map(shell, &x, &y); return x; }
+static double ptr_y(struct shell *shell) { double x, y; ptr_map(shell, &x, &y); return y; }
 
 // the screen under a point (NULL: none, or the main one)
 static struct output *output_at(struct shell *shell, double x, double y) {
@@ -1991,7 +2016,7 @@ static struct wlr_tablet_v2_tablet_tool *tool_v2(struct shell *shell, struct wlr
 
 // the surface under the pointer, and where on it
 static struct wlr_surface *surface_under(struct shell *shell, double *sx, double *sy) {
-	struct wlr_scene_node *node = wlr_scene_node_at(&shell->scene->tree.node, shell->cursor->x, shell->cursor->y, sx, sy);
+	struct wlr_scene_node *node = wlr_scene_node_at(&shell->scene->tree.node, ptr_x(shell), ptr_y(shell), sx, sy);
 	if (node == NULL || node->type != WLR_SCENE_NODE_BUFFER) return NULL;
 	struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
 	if (ss == NULL) return NULL;
@@ -2081,11 +2106,11 @@ static void shot_place(struct shell *shell) {
 	wlr_output_layout_get_box(shell->output_layout, NULL, &all);
 	struct wlr_box sel = {0};
 	if (shell->shot_dragging) {
-		double x0 = fmin(shell->shot_x0, shell->cursor->x), y0 = fmin(shell->shot_y0, shell->cursor->y);
+		double x0 = fmin(shell->shot_x0, ptr_x(shell)), y0 = fmin(shell->shot_y0, ptr_y(shell));
 		sel.x = (int)x0;
 		sel.y = (int)y0;
-		sel.width = (int)fabs(shell->cursor->x - shell->shot_x0);
-		sel.height = (int)fabs(shell->cursor->y - shell->shot_y0);
+		sel.width = (int)fabs(ptr_x(shell) - shell->shot_x0);
+		sel.height = (int)fabs(ptr_y(shell) - shell->shot_y0);
 	}
 	// four dim bands around the area (all of it dim before the drag)
 	struct { int x, y, w, h; } band[4] = {
@@ -2439,25 +2464,27 @@ static void filter_save(struct shell *shell) {
 struct crt_def {
 	char name[32];
 	float scan, period, mask, vignette, boost, glow;   // boost: the light's gain (1: none), glow: the spill of light
+	float curve;                                       // the tube's bow (0: flat; 0.04 is a gentle one)
 };
 
 static const struct crt_def CRTS_BUILTIN[] = {
-	{"off",       0,     3, 0,     0,     1,     0},
-	{"scanlines", 0.30f, 3, 0,     0,     1,     0},      // a dark row every third one
-	{"soft",      0.15f, 2, 0,     0.20f, 1,     0},      // a fine, light grain and a little shade in the corners
-	{"crt",       0.35f, 3, 0.25f, 0.45f, 1,     0},      // the lot
-	{"aperture",  0,     3, 0.55f, 0.25f, 1,     0},      // a colour mask in columns, no scanlines
-	{"phosphor",  0.35f, 4, 0.12f, 0.40f, 1.18f, 0.30f}, // a dark row every fourth one, the light paid back, a glow
+	{"off",       0,     3, 0,     0,     1,     0,     0},
+	{"scanlines", 0.30f, 3, 0,     0,     1,     0,     0},      // a dark row every third one
+	{"soft",      0.15f, 2, 0,     0.20f, 1,     0,     0},      // a fine, light grain and a little shade in the corners
+	{"crt",       0.35f, 3, 0.25f, 0.45f, 1,     0,     0},      // the lot
+	{"aperture",  0,     3, 0.55f, 0.25f, 1,     0,     0},      // a colour mask in columns, no scanlines
+	{"phosphor",  0.35f, 4, 0.12f, 0.40f, 1.18f, 0.30f, 0},      // a dark row every fourth one, the light paid back, a glow
+	{"tube",      0.35f, 4, 0.12f, 0.40f, 1.18f, 0.30f, 0.04f},  // the same on a curved screen
 };
 #define MAX_CRTS 16
 static struct crt_def CRTS[MAX_CRTS];
 static int NCRTS;
 // settings of their own in style.conf ("glow high", "boost 120%"): they replace that value of whatever style is on
 // (negative: not set); the quick settings' more screen (carbonian-tweaks) writes them
-static float CRT_OV_GLOW = -1, CRT_OV_BOOST = -1;
+static float CRT_OV_GLOW = -1, CRT_OV_BOOST = -1, CRT_OV_CURVE = -1;
 
 // style.conf (/etc/carbonian, then ~/.config/carbonian), one per line:
-//   style NAME  scan 30%  period 3  mask 0%  vignette 0%  boost 100%  glow 0%     (left out: zero; period 3, boost 100%)
+//   style NAME  scan 30%  period 3  mask 0%  vignette 0%  boost 100%  glow 0%  curve 0%   (left out: zero; period 3, boost 100%)
 static float crt_glow_word(const char *w) {   // off, low, medium, high, or a percentage
 	if (strcmp(w, "off") == 0) return 0;
 	if (strcmp(w, "low") == 0) return 0.15f;
@@ -2476,7 +2503,7 @@ static float crt_value(const char *w) {
 static void crts_load(void) {
 	NCRTS = (int)(sizeof CRTS_BUILTIN / sizeof CRTS_BUILTIN[0]);
 	memcpy(CRTS, CRTS_BUILTIN, sizeof CRTS_BUILTIN);
-	CRT_OV_GLOW = CRT_OV_BOOST = -1;
+	CRT_OV_GLOW = CRT_OV_BOOST = CRT_OV_CURVE = -1;
 	char user[512] = "";
 	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
 	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/style.conf", xdg);
@@ -2497,6 +2524,12 @@ static void crts_load(void) {
 				CRT_OV_GLOW = g < 0 ? -1 : (g > 1 ? 1 : g);   // "style" (or anything else) leaves it to the style
 				continue;
 			}
+			if (nt == 2 && strcmp(tok[0], "curve") == 0) {   // "curve off|subtle|medium|strong|N%" over whatever style is on
+				float c = strcmp(tok[1], "off") == 0 ? 0 : strcmp(tok[1], "subtle") == 0 ? 0.025f :
+					strcmp(tok[1], "medium") == 0 ? 0.05f : strcmp(tok[1], "strong") == 0 ? 0.08f : crt_value(tok[1]);
+				CRT_OV_CURVE = (c >= 0 && c <= 0.2f && strcmp(tok[1], "style") != 0) ? c : -1;
+				continue;
+			}
 			if (nt == 2 && strcmp(tok[0], "boost") == 0) {   // "boost 120%" the same
 				float b = crt_value(tok[1]);
 				CRT_OV_BOOST = (b >= 0.5f && b <= 2) ? b : -1;
@@ -2513,6 +2546,7 @@ static void crts_load(void) {
 				else if (strcmp(tok[k], "vignette") == 0) d.vignette = v;
 				else if (strcmp(tok[k], "boost") == 0) d.boost = v;
 				else if (strcmp(tok[k], "glow") == 0) d.glow = v;
+				else if (strcmp(tok[k], "curve") == 0) d.curve = v;
 			}
 			int at = -1;
 			for (int j = 1; j < NCRTS; j++) if (strcmp(CRTS[j].name, d.name) == 0) at = j;
@@ -2553,7 +2587,9 @@ static void crt_go(struct shell *shell, int i) {
 	if (i != 0) {   // the settings of their own win over the style's value
 		if (CRT_OV_GLOW >= 0) e.glow = CRT_OV_GLOW;
 		if (CRT_OV_BOOST >= 0) e.boost = CRT_OV_BOOST;
+		if (CRT_OV_CURVE >= 0) e.curve = CRT_OV_CURVE;
 	}
+	shell->crt_curve = shell->curve_set != NULL ? e.curve : 0;
 	const struct crt_def *d = &e;
 	if (shell->crt_set == NULL) return;
 	shell->crt_set(shell->renderer, d->scan, d->period, d->mask, d->vignette, d->boost, d->glow);
@@ -2575,6 +2611,7 @@ static void filter_init(struct shell *shell) {
 		*(void **)&shell->filter_set = dlsym(self, "wlr_gles2_renderer_set_color_filter");
 		*(void **)&shell->scanout_set = dlsym(self, "wlr_scene_set_direct_scanout");
 		*(void **)&shell->crt_set = dlsym(self, "wlr_gles2_renderer_set_crt");
+		*(void **)&shell->curve_set = dlsym(self, "wlr_gles2_renderer_set_curve");
 	}
 	crts_load();
 	if (shell->crt_set != NULL && !shell->greeter_mode) {
@@ -3083,7 +3120,7 @@ static bool handles_follow(struct shell *shell) {
 	const struct dock_state *st = dock_get(shell->dock);
 	bool on = term != NULL && shell->greeter == NULL && !shell->drawer.open && !shell->widgets.open && !shell->quick.open && !shell->launcher.open && !shell->hotspot.open && !shell->monitor.open &&
 		!shell->slide_start &&
-		!shell->slide_pending && toplevel_at(shell, shell->cursor->x, shell->cursor->y, &hit) == term;
+		!shell->slide_pending && toplevel_at(shell, ptr_x(shell), ptr_y(shell), &hit) == term;
 	int gx = 0, gy = 0;
 	if (term != NULL && st->valid) {
 		struct wlr_box screen = screen_box(shell);
@@ -3095,7 +3132,7 @@ static bool handles_follow(struct shell *shell) {
 	// moves them; at rest the space is at 0,0, so its coordinates are the screen's
 	pane_handles_frames(shell->handles, term != NULL && shell->greeter == NULL, gx, gy,
 		term != NULL && term->frame_tree->node.parent == shell->live ? &term->frame_tree->node : NULL);
-	const char *name = pane_handles_motion(shell->handles, on, shell->cursor->x, shell->cursor->y, gx, gy);
+	const char *name = pane_handles_motion(shell->handles, on, ptr_x(shell), ptr_y(shell), gx, gy);
 	if (name != NULL) {
 		if (shell->handles_cursor == NULL || strcmp(name, shell->handles_cursor) != 0) {
 			wlr_cursor_set_xcursor(shell->cursor, shell->cursor_mgr, name);
@@ -3118,14 +3155,14 @@ static bool handles_follow(struct shell *shell) {
 static bool frames_follow(struct shell *shell) {
 	struct wlr_scene_node *hit;
 	struct toplevel *top = shell->greeter == NULL ?
-		toplevel_at(shell, shell->cursor->x, shell->cursor->y, &hit) : NULL;
+		toplevel_at(shell, ptr_x(shell), ptr_y(shell), &hit) : NULL;
 	if (top != NULL && top->frame == NULL) top = NULL;
 	if (shell->hover_top != NULL && shell->hover_top != top) frame_hover(shell->hover_top->frame, -1e6, -1e6);
 	shell->hover_top = top;
 	if (top == NULL) return false;
 	int fx, fy;
 	wlr_scene_node_coords(&top->frame_tree->node, &fx, &fy);
-	return frame_hover(top->frame, shell->cursor->x - fx, shell->cursor->y - fy);
+	return frame_hover(top->frame, ptr_x(shell) - fx, ptr_y(shell) - fy);
 }
 
 static void pointer_crossed(struct shell *shell);
@@ -3247,7 +3284,7 @@ static void corner_glow_update(struct shell *shell, struct wlr_output *wo, struc
 	}
 	int cx, cy;
 	corner_point(shell, b, &cx, &cy);
-	double d = hypot(shell->cursor->x - cx, shell->cursor->y - cy);
+	double d = hypot(ptr_x(shell) - cx, ptr_y(shell) - cy);
 	float o = d >= CORNER_GLOW_NEAR || wo == NULL ? 0 : (float)(1 - d / CORNER_GLOW_NEAR);
 	if (shell->hotcorner_in) o = 1;
 	if (o <= 0 && shell->corner_glow == NULL) return;
@@ -3273,12 +3310,12 @@ static void hotcorner_check(struct shell *shell) {
 	struct wlr_output *wo = NULL;
 	struct wlr_box b = {0};
 	if (shell->greeter == NULL && !shell->greeter_mode && shell->dock != NULL && !shell->locked) {
-		wo = wlr_output_layout_output_at(shell->output_layout, shell->cursor->x, shell->cursor->y);
+		wo = wlr_output_layout_output_at(shell->output_layout, ptr_x(shell), ptr_y(shell));
 		if (wo != NULL) {
 			wlr_output_layout_get_box(shell->output_layout, wo, &b);
 			int c = shell->hotcorner_corner;
-			bool left = shell->cursor->x < b.x + HOTCORNER_PX, right = shell->cursor->x >= b.x + b.width - HOTCORNER_PX;
-			bool top = shell->cursor->y < b.y + HOTCORNER_PX, bottom = shell->cursor->y >= b.y + b.height - HOTCORNER_PX;
+			bool left = ptr_x(shell) < b.x + HOTCORNER_PX, right = ptr_x(shell) >= b.x + b.width - HOTCORNER_PX;
+			bool top = ptr_y(shell) < b.y + HOTCORNER_PX, bottom = ptr_y(shell) >= b.y + b.height - HOTCORNER_PX;
 			in = (c == 0 && left && bottom) || (c == 1 && right && bottom) || (c == 2 && left && top) || (c == 3 && right && top);
 		}
 	}
@@ -3300,7 +3337,7 @@ static void process_cursor_motion(struct shell *shell, uint32_t time) {
 	}
 	if (shell->locked) {
 		double sx, sy;
-		struct wlr_scene_node *node = wlr_scene_node_at(&shell->scene->tree.node, shell->cursor->x, shell->cursor->y, &sx, &sy);
+		struct wlr_scene_node *node = wlr_scene_node_at(&shell->scene->tree.node, ptr_x(shell), ptr_y(shell), &sx, &sy);
 		struct wlr_scene_surface *ss = node != NULL && node->type == WLR_SCENE_NODE_BUFFER ?
 			wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node)) : NULL;
 		if (ss != NULL && shell->lock_tree != NULL && node_in_tree(node, shell->lock_tree)) {
@@ -3312,23 +3349,23 @@ static void process_cursor_motion(struct shell *shell, uint32_t time) {
 		}
 		return;
 	}
-	struct output *over = output_at(shell, shell->cursor->x, shell->cursor->y);
+	struct output *over = output_at(shell, ptr_x(shell), ptr_y(shell));
 	if (over != shell->pointer_screen && wlr_output_layout_output_at(shell->output_layout,
-			shell->cursor->x, shell->cursor->y) != NULL) {
+			ptr_x(shell), ptr_y(shell)) != NULL) {
 		shell->pointer_screen = over;
 		pointer_crossed(shell);
 	}
 	if (overview_up(shell)) {   // the overview is over everything: no client sees the pointer
 		if (shell->ov_press >= 0) {   // a space held: dragged past a neighbour, they trade places
-			double dx = shell->cursor->x - shell->ov_px, dy = shell->cursor->y - shell->ov_py;
+			double dx = ptr_x(shell) - shell->ov_px, dy = ptr_y(shell) - shell->ov_py;
 			if (dx * dx + dy * dy > 64) shell->ov_drag = true;
 			if (shell->ov_drag) {
-				int at = overview_at(shell->overview, shell->cursor->x, shell->cursor->y);
+				int at = overview_at(shell->overview, ptr_x(shell), ptr_y(shell));
 				int cur = overview_choice(shell->overview);
 				if (at >= 0 && cur >= 0 && at != cur) overview_reorder(shell, at < cur ? -1 : 1);
 			}
 		} else {
-			overview_hover(shell->overview, shell->cursor->x, shell->cursor->y);
+			overview_hover(shell->overview, ptr_x(shell), ptr_y(shell));
 		}
 		if (shell->seat->pointer_state.focused_surface != NULL) wlr_seat_pointer_clear_focus(shell->seat);
 		if (!shell->cursor_ours || shell->our_cursor != (const char *)"default") {
@@ -3343,7 +3380,7 @@ static void process_cursor_motion(struct shell *shell, uint32_t time) {
 	double sx, sy;
 	struct wlr_surface *surface = NULL;
 	struct wlr_scene_node *node = wlr_scene_node_at(
-		&shell->scene->tree.node, shell->cursor->x, shell->cursor->y, &sx, &sy);
+		&shell->scene->tree.node, ptr_x(shell), ptr_y(shell), &sx, &sy);
 	if (node != NULL && node->type == WLR_SCENE_NODE_BUFFER) {
 		struct wlr_scene_surface *scene_surface =
 			wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
@@ -3416,16 +3453,16 @@ static void cursor_button(struct wl_listener *listener, void *data) {
 			if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) shot_end(shell, NULL);
 		} else if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
 			shell->shot_dragging = true;
-			shell->shot_x0 = shell->cursor->x;
-			shell->shot_y0 = shell->cursor->y;
+			shell->shot_x0 = ptr_x(shell);
+			shell->shot_y0 = ptr_y(shell);
 			shot_place(shell);
 		} else if (shell->shot_dragging) {
 			struct wlr_box b = {
-				.x = (int)fmin(shell->shot_x0, shell->cursor->x), .y = (int)fmin(shell->shot_y0, shell->cursor->y),
-				.width = (int)fabs(shell->cursor->x - shell->shot_x0), .height = (int)fabs(shell->cursor->y - shell->shot_y0),
+				.x = (int)fmin(shell->shot_x0, ptr_x(shell)), .y = (int)fmin(shell->shot_y0, ptr_y(shell)),
+				.width = (int)fabs(ptr_x(shell) - shell->shot_x0), .height = (int)fabs(ptr_y(shell) - shell->shot_y0),
 			};
 			if (b.width < 4 || b.height < 4) {   // a click: the screen it was on
-				struct output *o = output_at(shell, shell->cursor->x, shell->cursor->y);
+				struct output *o = output_at(shell, ptr_x(shell), ptr_y(shell));
 				if (o != NULL) shot_screen_at(shell, o);
 				else shot_end(shell, NULL);
 			} else {
@@ -3451,28 +3488,28 @@ static void cursor_button(struct wl_listener *listener, void *data) {
 			return;
 		}
 	}
-	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && toast_click(shell, shell->cursor->x, shell->cursor->y)) return;
+	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && toast_click(shell, ptr_x(shell), ptr_y(shell))) return;
 	if (overview_up(shell)) {   // a picture: go there on release (dragged: reorder); anywhere else: back
 		if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
-			int at = overview_at(shell->overview, shell->cursor->x, shell->cursor->y);
+			int at = overview_at(shell->overview, ptr_x(shell), ptr_y(shell));
 			if (at == -1) overview_close(shell);
 			else if (at >= 0) {
 				shell->ov_press = at;
-				shell->ov_px = shell->cursor->x;
-				shell->ov_py = shell->cursor->y;
+				shell->ov_px = ptr_x(shell);
+				shell->ov_py = ptr_y(shell);
 				shell->ov_drag = false;
 			} else overview_go(shell, at);
 		} else if (shell->ov_press >= 0) {
 			bool dragged = shell->ov_drag;
 			shell->ov_press = -1;
 			shell->ov_drag = false;
-			if (!dragged) overview_go(shell, overview_at(shell->overview, shell->cursor->x, shell->cursor->y));
+			if (!dragged) overview_go(shell, overview_at(shell->overview, ptr_x(shell), ptr_y(shell)));
 		}
 		return;
 	}
 	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && shell->greeter == NULL) {
 		struct wlr_scene_node *hit;
-		struct toplevel *toplevel = toplevel_at(shell, shell->cursor->x, shell->cursor->y, &hit);
+		struct toplevel *toplevel = toplevel_at(shell, ptr_x(shell), ptr_y(shell), &hit);
 		struct sheet *open = shell->drawer.open ? &shell->drawer : shell->widgets.open ? &shell->widgets :
 			shell->quick.open ? &shell->quick : shell->launcher.open ? &shell->launcher :
 			shell->hotspot.open ? &shell->hotspot : shell->monitor.open ? &shell->monitor : NULL;
@@ -3493,7 +3530,7 @@ static void cursor_button(struct wl_listener *listener, void *data) {
 			if (toplevel->frame != NULL && !on_surface) {
 				int fx, fy;
 				wlr_scene_node_coords(&toplevel->frame_tree->node, &fx, &fy);
-				switch (frame_part_at(toplevel->frame, shell->cursor->x - fx, shell->cursor->y - fy)) {
+				switch (frame_part_at(toplevel->frame, ptr_x(shell) - fx, ptr_y(shell) - fy)) {
 				case FRAME_CLOSE:
 					wlr_xdg_toplevel_send_close(toplevel->xdg_toplevel);
 					return;
@@ -3953,7 +3990,7 @@ static void handle_swipe_begin(struct wl_listener *listener, void *data) {
 	struct shell *shell = wl_container_of(listener, shell, swipe_begin);
 	struct wlr_pointer_swipe_begin_event *event = data;
 	shell->swipe_ours = event->fingers == 3 && !shell->locked && (shell_gestures_ready(shell) || overview_up(shell));
-	struct output *over = output_at(shell, shell->cursor->x, shell->cursor->y);
+	struct output *over = output_at(shell, ptr_x(shell), ptr_y(shell));
 	shell->swipe_screen = over != NULL && over->term != NULL && !overview_up(shell) ? over : NULL;
 	if (shell->swipe_ours) {
 		shell->swipe_axis = 0;
@@ -4202,6 +4239,20 @@ static void probe_frame(long t, double commit_ms) {
 
 static void startup_mark(const char *what);
 
+// the curved screen: on only while the frame of a screen is drawn (the compositor's own offscreen passes, the
+// thumbnails and the pictures, are not curved), and the whole screen is damaged: the renderer draws the scene
+// into a texture of its own and curves all of it
+static void curve_begin(struct shell *shell, struct wlr_scene_output *so) {
+	if (shell->crt_curve > 0 && shell->curve_set != NULL) {
+		shell->curve_set(shell->renderer, shell->crt_curve);
+		if (so != NULL) wlr_damage_ring_add_whole(&so->damage_ring);
+	}
+}
+
+static void curve_end(struct shell *shell) {
+	if (shell->curve_set != NULL) shell->curve_set(shell->renderer, 0);
+}
+
 static void output_frame(struct wl_listener *listener, void *data) {
 	struct output *output = wl_container_of(listener, output, frame);
 	static bool first_frame = true;
@@ -4215,6 +4266,7 @@ static void output_frame(struct wl_listener *listener, void *data) {
 	bool shown;
 	bool kms_gamma = wlr_output_get_gamma_size(output->wlr_output) > 0 && !output->gamma_refused;
 	bool tear = wants_tearing(output->shell, output);
+	curve_begin(output->shell, scene_output);
 	if ((kms_gamma && output->night_dirty) || tear) {
 		struct wlr_output_state st;
 		wlr_output_state_init(&st);
@@ -4243,6 +4295,7 @@ static void output_frame(struct wl_listener *listener, void *data) {
 		struct wlr_scene_output_state_options opts = {.color_transform = kms_gamma ? NULL : output->night};
 		shown = wlr_scene_output_commit(scene_output, &opts);
 	}
+	curve_end(output->shell);
 	clock_gettime(CLOCK_MONOTONIC, &c1);
 	if (shown) {
 		probe_frame(c1.tv_sec * 1000L + c1.tv_nsec / 1000000,
@@ -4658,7 +4711,9 @@ static bool output_turn_on(struct shell *shell, struct wlr_output *o, struct wlr
 	if (out != NULL && out->scale > 0) wlr_output_state_set_scale(&st, out->scale);
 	if (mode != NULL) wlr_output_state_set_mode(&st, mode);
 	struct wlr_scene_output *so = wlr_scene_get_scene_output(shell->scene, o);
+	curve_begin(shell, so);
 	bool ok = so != NULL && wlr_scene_output_build_state(so, &st, NULL) && wlr_output_commit_state(o, &st);
+	curve_end(shell);
 	wlr_output_state_finish(&st);
 	if (!ok) wlr_log(WLR_ERROR, "screens: %s would not turn on", o->name);
 	return ok;
@@ -7072,7 +7127,7 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		}
 		if (shell->crt != 0) {   // the values now, for whoever wants them (the quick settings' tile reads the name only)
 			float g = CRT_OV_GLOW >= 0 ? CRT_OV_GLOW : CRTS[shell->crt].glow, b = CRT_OV_BOOST >= 0 ? CRT_OV_BOOST : CRTS[shell->crt].boost;
-			snprintf(out, n, "%s %.31s glow=%.0f%% boost=%.0f%%", shell->crt_set != NULL ? "ok" : "unavailable", CRTS[shell->crt].name, g * 100, b * 100);
+			snprintf(out, n, "%s %.31s glow=%.0f%% boost=%.0f%% curve=%.0f%%", shell->crt_set != NULL ? "ok" : "unavailable", CRTS[shell->crt].name, g * 100, b * 100, shell->crt_curve * 100);
 		} else {
 			snprintf(out, n, "%s %.31s", shell->crt_set != NULL ? "ok" : "unavailable", CRTS[shell->crt].name);
 		}
