@@ -1,3 +1,14 @@
+carbonian-shell (0.24.50) unstable; urgency=medium
+
+  * carbonian-idle: a screensaver. screensaver=N (minutes, 0 = never, the default) in idle.conf runs
+    screensaver-program (default "cmatrix -s", which takes the palette and cmatrix.conf) full screen with
+    carbonian-foot -f -a carbonian-screensaver after N idle minutes, and closes it when the machine is used again
+    (the foot's pid is kept in $XDG_RUNTIME_DIR/carbonian-screensaver.pid; nothing is looked up by name). It comes
+    before lock and screens: a value that is not less than a lock or screens that is on is ignored. Nothing changes
+    while it is 0. CARBONIAN_IDLE_DRY=1 prints the swayidle arguments instead of running it.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 24 Oct 2026 19:00:00 -0300
+
 carbonian-shell (0.24.49) unstable; urgency=medium
 
   * carbonian-foot says "not found (in PATH)" and exits 127 for a program that is not there, instead of opening a window

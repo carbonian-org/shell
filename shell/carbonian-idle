@@ -5,16 +5,51 @@
 # ~/.config/carbonian/idle.conf, minutes, 0 for never:
 #   lock=10        lock the session
 #   screens=15     turn the screens off (any key or move turns them on)
+#   screensaver=0  run a screensaver full screen after N minutes, until a key or a move (0: never)
+#   screensaver-program=cmatrix -s
+#                  what it runs (carbonian-foot -f -a carbonian-screensaver); cmatrix is the Carbonian one,
+#                  which reads ~/.config/carbonian/cmatrix.conf (colour and characters)
+# The screensaver comes before the lock: a value of screensaver that is not less than lock or than screens
+# (when those are not 0) is ignored, since the lock or the screens would come first.
+# This file is older than the /etc/carbonian convention (docs/configuration.md): key=value, minutes.
 # The session is also locked before the machine sleeps (the lid, the power menu).
 lock=10
 screens=15
+screensaver=0
+saver='cmatrix -s'
+pidfile=${XDG_RUNTIME_DIR:-/tmp}/carbonian-screensaver.pid
+# "carbonian-idle --screensaver start|stop" is what swayidle runs (below). The screensaver's foot is found by
+# its pid: the program writes its parent's (the foot's) in the pid file, so no process is looked up by name.
+case "$1" in
+--screensaver)
+	pid=; [ -r "$pidfile" ] && read -r pid <"$pidfile"
+	case "$pid" in ""|*[!0-9]*) ;; *)   # only a foot that is ours (the pid may have been reused)
+		case $(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null) in *carbonian-screensaver*) kill "$pid" ;; esac ;;
+	esac
+	rm -f "$pidfile"
+	[ "$2" = start ] || exit 0
+	conf=${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/idle.conf
+	v=$(sed -n 's/^[[:space:]]*screensaver-program[[:space:]]*=[[:space:]]*\(.*[^[:space:]]\).*/\1/p' "$conf" 2>/dev/null | tail -n 1); [ -n "$v" ] && saver=$v
+	set -f   # the program's words, not globbed
+	command -v ${saver%% *} >/dev/null 2>&1 || exit 0
+	exec carbonian-foot -f -a carbonian-screensaver sh -c 'echo $PPID >"$1"; shift; exec "$@"' sh "$pidfile" $saver
+	;;
+esac
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/idle.conf
 if [ -r "$conf" ]; then
 	v=$(sed -n 's/^[[:space:]]*lock[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$conf" | tail -n 1); [ -n "$v" ] && lock=$v
 	v=$(sed -n 's/^[[:space:]]*screens[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$conf" | tail -n 1); [ -n "$v" ] && screens=$v
+	v=$(sed -n 's/^[[:space:]]*screensaver[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$conf" | tail -n 1); [ -n "$v" ] && screensaver=$v
+fi
+if [ "$screensaver" -gt 0 ]; then
+	[ "$lock" -gt 0 ] && [ "$screensaver" -ge "$lock" ] && screensaver=0
+	[ "$screens" -gt 0 ] && [ "$screensaver" -ge "$screens" ] && screensaver=0
 fi
 command -v swayidle >/dev/null 2>&1 || exit 0
 set -- -w
+me=$0; case $me in */*) ;; *) me=$(command -v "$me" || echo "$me") ;; esac
+[ "$screensaver" -gt 0 ] && set -- "$@" timeout $((screensaver * 60)) "$me --screensaver start" resume "$me --screensaver stop"
 [ "$lock" -gt 0 ] && set -- "$@" timeout $((lock * 60)) 'carbonian-ctl lock'
 [ "$screens" -gt 0 ] && set -- "$@" timeout $((screens * 60)) 'carbonian-ctl power off' resume 'carbonian-ctl power on'
+[ -n "$CARBONIAN_IDLE_DRY" ] && { printf '%s\n' swayidle "$@" before-sleep 'carbonian-lock -f' after-resume 'carbonian-ctl power on'; exit 0; }   # for testing
 exec swayidle "$@" before-sleep 'carbonian-lock -f' after-resume 'carbonian-ctl power on'
