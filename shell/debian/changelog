@@ -1,3 +1,11 @@
+carbonian-shell (0.24.59) unstable; urgency=medium
+
+  * The title that floated in over a window's top-left corner when the pointer came near is gone: it covered
+    the app's own menu bar (KeePassXC's Database, Entries, Tools...) and took the clicks. The controls at the
+    top right stay.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 25 Oct 2026 07:45:00 -0300
+
 carbonian-shell (0.24.58) unstable; urgency=medium
 
   * The open widgets panel has a grip: a small accent pill at the bottom middle, in a 16 px strip of its own under

@@ -25,7 +25,6 @@
 #define GLOW 6                      // how far the border's colour spills out, px
 #define UNDER PAL_BG                // what shows past the cut: the terminal's background (ANSI 0)
 #define DRIFT 3                     // the controls float down this far as they fade in
-#define TAG_FADE 96                 // the title's tag fades out to the right over this, px
 
 struct frame {
 	struct wlr_scene_tree *tree;
@@ -59,13 +58,6 @@ struct frame {
 	float o, from, to;
 	long start;
 	struct wl_event_source *timer;
-
-	// no title bar: the title floats in over the top-left corner when the pointer comes near,
-	// on a tag that fades out to the right
-	struct canvas *tag;
-	int tag_w, tag_h;
-	float to_o, to_from, to_to;
-	long to_start;
 };
 
 static float *rgba(uint32_t rgb, float out[4]) {
@@ -128,91 +120,15 @@ static void pill_show(struct frame *f) {
 	wlr_scene_node_set_enabled(&f->pill->node->node, f->o > 0 && !f->console && !f->hidden);
 }
 
-static void tag_show(struct frame *f) {
-	if (f->tag == NULL) return;
-	float e = f->to_o * (2 - f->to_o);
-	canvas_set_opacity(f->tag, f->to_o);
-	canvas_set_position(f->tag, f->bw, f->bw - (int)lroundf((1 - e) * DRIFT));
-	wlr_scene_node_set_enabled(&f->tag->node->node, f->to_o > 0 && !f->console && !f->hidden);
-}
-
 static int pill_tick(void *data) {
 	struct frame *f = data;
 	long now = now_ms();
-	float t = anim_t(now - f->start, FADE_MS), u = anim_t(now - f->to_start, FADE_MS);
+	float t = anim_t(now - f->start, FADE_MS);
 	if (t > 1) t = 1;
-	if (u > 1) u = 1;
 	f->o = f->from + (f->to - f->from) * t;
-	f->to_o = f->to_from + (f->to_to - f->to_from) * u;
 	pill_show(f);
-	tag_show(f);
-	if (t < 1 || u < 1) wl_event_source_timer_update(f->timer, 16);
+	if (t < 1) wl_event_source_timer_update(f->timer, 16);
 	return 0;
-}
-
-static void tag_fade_to(struct frame *f, float to) {
-	if (f->to_to == to) return;
-	f->to_from = f->to_o;
-	f->to_to = to;
-	f->to_start = now_ms();
-	if (f->timer) wl_event_source_timer_update(f->timer, 1);
-	else {
-		f->to_o = to;
-		tag_show(f);
-	}
-}
-
-// the title's tag: the bar's colour under the title, fading out to the right after it
-static void draw_tag(struct frame *f) {
-	if (f->minimal || f->width <= 0) {
-		if (f->tag) canvas_destroy(f->tag);
-		f->tag = NULL;
-		return;
-	}
-	int cw = text_font_cell_width(f->font), ch = text_font_cell_height(f->font);
-	int chars = 0;
-	for (int i = 0; f->text[i]; i++) chars += ((unsigned char)f->text[i] & 0xc0) != 0x80;
-	int room = (f->width * 2 / 3 - TAG_FADE) / cw - 2;    // at most two thirds of the window
-	if (room < 4) room = 4;
-	if (chars > room) chars = room;
-	int w = (chars + 2) * cw + TAG_FADE, h = ch + 10;
-	if (w > f->width) w = f->width;
-	if (f->tag == NULL || f->tag->width != w || f->tag->height != h) {
-		if (f->tag) canvas_destroy(f->tag);
-		f->tag = canvas_create(f->tree, w, h);
-		tag_show(f);
-	}
-	f->tag_w = w;
-	f->tag_h = h;
-	float r = ((TITLE_BG >> 16) & 0xff) / 255.0f, g = ((TITLE_BG >> 8) & 0xff) / 255.0f, b = (TITLE_BG & 0xff) / 255.0f;
-	int solid = w - TAG_FADE;
-	for (int x = 0; x < w; x++) {
-		float a = 0.94f;
-		if (x >= solid) {
-			float k = 1 - (float)(x - solid) / TAG_FADE;
-			a *= k * k;
-		}
-		uint32_t px = (uint32_t)(a * 255 + 0.5f) << 24 | (uint32_t)(a * r * 255 + 0.5f) << 16 |
-			(uint32_t)(a * g * 255 + 0.5f) << 8 | (uint32_t)(a * b * 255 + 0.5f);
-		for (int y = 0; y < h; y++) f->tag->data[y * (f->tag->stride / 4) + x] = px;
-	}
-	char cut[256];
-	snprintf(cut, sizeof cut, "%s", f->text);
-	int n = 0, keep = -1;
-	for (int i = 0; cut[i]; i++) {
-		if (((unsigned char)cut[i] & 0xc0) == 0x80) continue;
-		if (n++ == room - 1) keep = i;
-	}
-	if (keep >= 0 && n > room) {
-		cut[keep] = 0;
-		strncat(cut, "…", sizeof cut - strlen(cut) - 1);
-	}
-	text_grid_clear(f->grid);
-	text_grid_style(f->grid, f->focused ? FG_FOCUSED : FG_IDLE, TEXT_DEFAULT, false);
-	text_grid_move(f->grid, 0, 0);
-	text_grid_puts(f->grid, cut);
-	text_render(f->grid, f->font, palette, f->tag->image, cw, (h - ch) / 2, 0, 0, 0, f->grid->cols - 1, 1);
-	canvas_commit(f->tag);
 }
 
 static void pill_fade_to(struct frame *f, float to) {
@@ -263,7 +179,6 @@ static void place_pill(struct frame *f) {
 }
 
 static void draw_title(struct frame *f) {
-	draw_tag(f);
 	if (f->title == NULL) return;
 	pixman_image_t *img = f->title->image;
 	int w = f->title->width, h = f->title->height, cw = text_font_cell_width(f->font);
@@ -368,7 +283,6 @@ static void show_parts(struct frame *f) {
 	for (int i = 0; i < 4; i++) wlr_scene_node_set_enabled(&f->border[i]->node, frame && f->bw > 0);
 	if (f->title) wlr_scene_node_set_enabled(&f->title->node->node, frame);
 	pill_show(f);
-	tag_show(f);
 	if (f->console && f->handle == NULL && f->width > 0) {
 		f->handle = canvas_create(f->tree, f->full_h, f->full_h);
 		canvas_set_position(f->handle, f->bw + f->width - f->full_h, 0);
@@ -390,7 +304,7 @@ struct frame *frame_create(struct wlr_scene_tree *tree, struct text_font *font, 
 	f->font = font;
 	f->full_h = text_font_cell_height(font) + 12;
 	f->min_h = text_font_cell_height(font) + 2;
-	f->title_h = 0;                     // no bar: the title floats in (see draw_tag)
+	f->title_h = 0;                     // no bar and no title: the app has its own
 	float c[4];
 	rgba(BORDER_IDLE, c);
 	for (int i = 0; i < 4; i++) f->border[i] = wlr_scene_rect_create(tree, 0, 0, c);
@@ -406,7 +320,6 @@ void frame_destroy(struct frame *f) {
 	if (f->corner) canvas_destroy(f->corner);
 	if (f->halo) canvas_destroy(f->halo);
 	if (f->pill) canvas_destroy(f->pill);
-	if (f->tag) canvas_destroy(f->tag);
 	if (f->timer) wl_event_source_remove(f->timer);
 	text_grid_destroy(f->grid);
 	free(f);
@@ -453,8 +366,6 @@ void frame_layout(struct frame *f, int width, int height) {
 	f->laid_bw = f->bw;
 	if (f->pill) canvas_destroy(f->pill);   // over the title, so made after it
 	f->pill = NULL;
-	if (f->tag) canvas_destroy(f->tag);
-	f->tag = NULL;
 	draw_title(f);
 	place_pill(f);
 	show_parts(f);
@@ -550,8 +461,6 @@ enum frame_part frame_part_at(const struct frame *f, double x, double y) {
 		int i = controls_at(f->pill_h, c.n, x - f->pill_x, y - f->pill_y);
 		if (i >= 0) return part_of(c.kind[i]);
 	}
-	if (f->tag != NULL && f->to_to > 0 && x >= B && x < B + f->tag_w && y >= B && y < B + f->tag_h)
-		return FRAME_TITLE;
 	if (y < B || y >= B + h || x < B || x >= B + f->width) return FRAME_NONE;
 	return FRAME_TITLE;
 }
@@ -563,10 +472,6 @@ bool frame_hover(struct frame *f, double x, double y) {
 	// near: along the top, from a little before the pill to the frame's right edge
 	int top = f->bw + (f->title_h ? f->title_h : f->pill_h + 10) + 6;
 	bool near = n > 0 && !f->console && y >= -4 && y < top && x >= f->pill_x - 60 && x < W + 4;
-	// the title: along the top from the left edge, as far as its tag reaches
-	bool near_tag = f->tag != NULL && !f->console && y >= -4 && y < f->bw + f->tag_h + 8 &&
-		x >= -4 && x < f->tag_w;
-	tag_fade_to(f, near_tag ? 1 : 0);
 	int hover = near ? controls_at(f->pill_h, n, x - f->pill_x, y - f->pill_y) : -1;
 	if (hover != f->hover) {
 		f->hover = hover;
@@ -579,6 +484,6 @@ bool frame_hover(struct frame *f, double x, double y) {
 void frame_repaint(struct frame *f) {
 	paint_border(f);   // the border, the cut corner, the halo
 	f->drawn = -1;
-	draw_title(f);     // the title strip, the tag, the pill
+	draw_title(f);     // the title strip, the pill
 	draw_handle(f);
 }
