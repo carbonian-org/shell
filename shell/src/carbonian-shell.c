@@ -150,7 +150,7 @@ struct sheet {
 };
 
 // a window rule (rules.conf): which windows (app_id or title glob), and what happens to them
-enum rule_action { RULE_SPACE, RULE_FULLSCREEN, RULE_CONSOLE };
+enum rule_action { RULE_SPACE, RULE_FULLSCREEN, RULE_CONSOLE, RULE_KEYS };
 #define MAX_RULES 64
 struct window_rule {
 	char pat[96];
@@ -550,6 +550,7 @@ static void fit_background(struct shell *shell) {
 static pid_t spawn(const char *cmd);
 static struct wlr_scene_buffer *picture_of(struct toplevel *term, struct wlr_scene_tree *parent);
 static bool overview_up(struct shell *shell);
+static bool rules_keep_prefix(struct toplevel *toplevel);
 static void overview_reorder(struct shell *shell, int dx);
 static void focus_toplevel(struct toplevel *toplevel);
 static void idle_activity(struct shell *shell);
@@ -1540,10 +1541,10 @@ static void dock_rect(struct shell *shell, const struct dock_pane *pane, struct 
 }
 
 // Alt+key and the prefix are tmux's: the terminal gets the keyboard for them
-static bool tmux_key(struct shell *shell, const xkb_keysym_t *syms, int nsyms, uint32_t mods) {
+static bool tmux_key(struct shell *shell, const xkb_keysym_t *syms, int nsyms, uint32_t mods, bool keep_prefix) {
 	if (mods & WLR_MODIFIER_LOGO) return false;
 	if ((mods & WLR_MODIFIER_ALT) && !(mods & WLR_MODIFIER_CTRL)) return true;
-	char prefix = dock_get(shell->dock)->prefix_key;
+	char prefix = keep_prefix ? 0 : dock_get(shell->dock)->prefix_key;   // `rule APP keys`: the app keeps Ctrl+B
 	if (prefix && (mods & WLR_MODIFIER_CTRL) && !(mods & WLR_MODIFIER_ALT)) {
 		for (int i = 0; i < nsyms; i++) {
 			if (xkb_keysym_to_lower(syms[i]) == (xkb_keysym_t)prefix) return true;
@@ -1594,6 +1595,7 @@ static void sheet_resize(struct sheet *sheet);
 static void sheet_mapped(struct toplevel *toplevel);
 static void sheet_gone(struct toplevel *toplevel);
 static bool overview_up(struct shell *shell);
+static bool rules_keep_prefix(struct toplevel *toplevel);
 static void overview_open(struct shell *shell);
 static void overview_close(struct shell *shell);
 static void overview_go(struct shell *shell, int choice);
@@ -1781,7 +1783,7 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED && shell->dock != NULL && shell->greeter == NULL) {
 		struct toplevel *guest = focused_guest(shell);
 		if (guest != NULL && guest->docked &&
-				tmux_key(shell, syms, nsyms, wlr_keyboard_get_modifiers(keyboard->wlr_keyboard))) {
+				tmux_key(shell, syms, nsyms, wlr_keyboard_get_modifiers(keyboard->wlr_keyboard), rules_keep_prefix(guest))) {
 			shell->dock_hold_until = now_ms() + 700;
 			dock_hint(shell->dock, 120);   // the prefix arms a key table: ask again soon
 			focus_toplevel(terminal_toplevel(shell));
@@ -6066,6 +6068,7 @@ static void rules_load(struct shell *shell) {
 			if (strcmp(act, "space") == 0) r->action = RULE_SPACE;
 			else if (strcmp(act, "fullscreen") == 0) r->action = RULE_FULLSCREEN;
 			else if (strcmp(act, "console") == 0) r->action = RULE_CONSOLE;
+			else if (strcmp(act, "keys") == 0) r->action = RULE_KEYS;
 			else continue;
 			shell->nrules++;
 		}
@@ -6073,19 +6076,31 @@ static void rules_load(struct shell *shell) {
 	}
 }
 
+static bool rule_matches(const struct window_rule *r, struct toplevel *toplevel) {
+	const char *what = r->title ? toplevel->xdg_toplevel->title : toplevel->xdg_toplevel->app_id;
+	if (what == NULL) return false;
+	char lw[200], lp[96];   // the match ignores case
+	snprintf(lw, sizeof lw, "%s", what);
+	snprintf(lp, sizeof lp, "%s", r->pat);
+	for (char *c = lw; *c; c++) *c = (char)tolower((unsigned char)*c);
+	for (char *c = lp; *c; c++) *c = (char)tolower((unsigned char)*c);
+	return fnmatch(lp, lw, 0) == 0;
+}
+
+// `rule PATTERN keys`: the app keeps the tmux prefix (Ctrl+B) for itself; Alt+key stays tmux's
+static bool rules_keep_prefix(struct toplevel *toplevel) {
+	struct shell *shell = toplevel->shell;
+	for (int i = 0; i < shell->nrules; i++) {
+		if (shell->rules[i].action == RULE_KEYS && rule_matches(&shell->rules[i], toplevel)) return true;
+	}
+	return false;
+}
+
 static void rules_apply(struct toplevel *toplevel) {
 	struct shell *shell = toplevel->shell;
-	const char *app = toplevel->xdg_toplevel->app_id, *title = toplevel->xdg_toplevel->title;
 	for (int i = 0; i < shell->nrules; i++) {
 		const struct window_rule *r = &shell->rules[i];
-		const char *what = r->title ? title : app;
-		if (what == NULL) continue;
-		char lw[200], lp[96];   // the match ignores case
-		snprintf(lw, sizeof lw, "%s", what);
-		snprintf(lp, sizeof lp, "%s", r->pat);
-		for (char *c = lw; *c; c++) *c = (char)tolower((unsigned char)*c);
-		for (char *c = lp; *c; c++) *c = (char)tolower((unsigned char)*c);
-		if (fnmatch(lp, lw, 0) != 0) continue;
+		if (r->action == RULE_KEYS || !rule_matches(r, toplevel)) continue;
 		switch (r->action) {
 		case RULE_SPACE: if (toplevel->docked && toplevel->home_window[0] == 0) dock_toggle_space(toplevel); break;
 		case RULE_FULLSCREEN: set_fullscreen(toplevel, true); break;
