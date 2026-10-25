@@ -26,6 +26,12 @@
 #define UNDER PAL_BG                // what shows past the cut: the terminal's background (ANSI 0)
 #define DRIFT 3                     // the controls float down this far as they fade in
 
+// a fixed title strip on every app that does not draw its own bar (layout.conf: title-bar fixed), or no strip at all
+// (title-bar floating: the controls float in when the pointer nears)
+static bool fixed_bar = true;
+
+void frame_set_fixed_bar(bool fixed) { fixed_bar = fixed; }
+
 struct frame {
 	struct wlr_scene_tree *tree;
 	struct text_font *font;
@@ -86,6 +92,8 @@ static void outline(pixman_image_t *img, uint32_t rgb, int x, int y, int s, int 
 	fill(img, rgb, x, y, t, s);
 	fill(img, rgb, x + s - t, y, t, s);
 }
+
+static int strip_height(const struct frame *f) { return fixed_bar && !f->minimal ? f->full_h : 0; }
 
 int frame_title_height(const struct frame *f) { return f->title_h; }
 
@@ -174,6 +182,7 @@ static void place_pill(struct frame *f) {
 	}
 	f->pill_x = f->bw + f->width - controls_width(H, n) - 4;
 	f->pill_y = f->bw + (f->title_h ? (f->title_h - H) / 2 : 5);
+	if (f->title_h > 0) f->o = f->to = 1;   // in a strip the controls always show
 	draw_pill(f);
 	pill_show(f);
 }
@@ -304,7 +313,7 @@ struct frame *frame_create(struct wlr_scene_tree *tree, struct text_font *font, 
 	f->font = font;
 	f->full_h = text_font_cell_height(font) + 12;
 	f->min_h = text_font_cell_height(font) + 2;
-	f->title_h = 0;                     // no bar and no title: the app has its own
+	f->title_h = strip_height(f);       // a fixed strip, or none: the app has its own bar
 	float c[4];
 	rgba(BORDER_IDLE, c);
 	for (int i = 0; i < 4; i++) f->border[i] = wlr_scene_rect_create(tree, 0, 0, c);
@@ -337,7 +346,7 @@ void frame_layout(struct frame *f, int width, int height) {
 	wlr_scene_node_set_position(&f->border[2]->node, 0, B);
 	wlr_scene_rect_set_size(f->border[3], B, H - 2 * B);
 	wlr_scene_node_set_position(&f->border[3]->node, W - B, B);
-	if (f->title_h == 0) {               // no strip (the title floats in)
+	if (f->title_h == 0) {               // no strip
 		if (f->title) canvas_destroy(f->title);
 		f->title = NULL;
 	} else if (f->title == NULL || f->title->width != width || f->title->height != f->title_h) {
@@ -407,7 +416,7 @@ void frame_set_maximized(struct frame *f, bool maximized) {
 void frame_set_minimal(struct frame *f, bool minimal) {
 	if (f->minimal == minimal) return;
 	f->minimal = minimal;
-	f->title_h = 0;   // the client's own bar is all there is: no strip over it (the pill floats in)
+	f->title_h = strip_height(f);   // the client's own bar is all there is: no strip over it (the pill floats in)
 }
 
 bool frame_minimal(const struct frame *f) { return f->minimal; }
@@ -477,7 +486,7 @@ bool frame_hover(struct frame *f, double x, double y) {
 		f->hover = hover;
 		draw_pill(f);
 	}
-	pill_fade_to(f, near ? 1 : 0);
+	pill_fade_to(f, near || f->title_h > 0 ? 1 : 0);   // in a strip the controls stay
 	return hover >= 0;
 }
 

@@ -29,6 +29,8 @@ enum frame_part {
 struct frame *frame_create(struct wlr_scene_tree *tree, struct text_font *font, struct wl_event_loop *loop);
 void frame_destroy(struct frame *f);
 int frame_title_height(const struct frame *f);
+// layout.conf's title-bar: a fixed strip on apps without a bar of their own (true), or the floating title and controls
+void frame_set_fixed_bar(bool fixed);
 // content: the window's size; draws the frame around it
 void frame_layout(struct frame *f, int content_width, int content_height);
 void frame_set_title(struct frame *f, const char *title);

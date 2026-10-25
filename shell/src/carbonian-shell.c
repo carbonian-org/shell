@@ -161,6 +161,7 @@ static int layout_value(const char *name) {
 	static int margin = -1, padding = -1;
 	if (margin < 0) {
 		margin = padding = 0;
+		frame_set_fixed_bar(true);
 		char user[512] = "";
 		const char *home = getenv("HOME");
 		if (home) snprintf(user, sizeof user, "%s/.config/carbonian/layout.conf", home);
@@ -168,9 +169,11 @@ static int layout_value(const char *name) {
 		for (int i = 0; i < 2; i++) {
 			FILE *f = files[i][0] ? fopen(files[i], "r") : NULL;
 			if (f == NULL) continue;
-			char line[256], key[64];
+			char line[256], key[64], word[32];
 			int v;
 			while (fgets(line, sizeof line, f)) {
+				if (line[0] != '#' && sscanf(line, "%63s %31s", key, word) == 2 && strcmp(key, "title-bar") == 0)
+					frame_set_fixed_bar(strcmp(word, "floating") != 0);
 				if (line[0] == '#' || sscanf(line, "%63s %d", key, &v) != 2 || v < 0 || v > 200) continue;
 				if (strcmp(key, "margin-bottom") == 0) margin = v;
 				else if (strcmp(key, "guest-padding") == 0) padding = v;
@@ -906,10 +909,78 @@ static bool input_setting(const char *name) {
 	return on;
 }
 
+// The touchpad switched off from the quick settings (carbonian-ctl touchpad off): libinput stops sending
+// its events (no pointer, no gestures); a mouse is not touched. Kept in ~/.config/carbonian/touchpad.
+bool touchpad_off;
+static struct wl_list touchpads;   // the touchpads present, to apply a change to
+
+struct touchpad {
+	struct libinput_device *li;
+	struct wl_listener destroy;
+	struct wl_list link;
+};
+
+static void touchpad_path(char *path, size_t n) {
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	if (xdg && *xdg) snprintf(path, n, "%s/carbonian/touchpad", xdg);
+	else if (home) snprintf(path, n, "%s/.config/carbonian/touchpad", home);
+	else path[0] = 0;
+}
+
+static void touchpad_load(void) {
+	char path[512], word[16] = "";
+	touchpad_path(path, sizeof path);
+	FILE *f = path[0] ? fopen(path, "r") : NULL;
+	touchpad_off = false;
+	if (f == NULL) return;
+	if (fscanf(f, "%15s", word) == 1) touchpad_off = strcmp(word, "off") == 0;
+	fclose(f);
+}
+
+static void touchpad_save(void) {
+	char path[512], dir[512];
+	touchpad_path(path, sizeof path);
+	if (!path[0]) return;
+	snprintf(dir, sizeof dir, "%s", path);
+	char *slash = strrchr(dir, '/');
+	if (slash) { *slash = 0; mkdir(dir, 0755); }
+	FILE *f = fopen(path, "w");
+	if (f == NULL) return;
+	fprintf(f, "%s\n", touchpad_off ? "off" : "on");
+	fclose(f);
+}
+
+static void touchpad_apply(struct libinput_device *li) {
+	libinput_device_config_send_events_set_mode(li, touchpad_off ?
+		LIBINPUT_CONFIG_SEND_EVENTS_DISABLED : LIBINPUT_CONFIG_SEND_EVENTS_ENABLED);
+}
+
+static void touchpad_gone(struct wl_listener *listener, void *data) {
+	struct touchpad *tp = wl_container_of(listener, tp, destroy);
+	wl_list_remove(&tp->destroy.link);
+	wl_list_remove(&tp->link);
+	free(tp);
+}
+
+void touchpad_set(bool off) {
+	touchpad_off = off;
+	touchpad_save();
+	struct touchpad *tp;
+	wl_list_for_each(tp, &touchpads, link) touchpad_apply(tp->li);
+}
+
 static void configure_pointer(struct wlr_input_device *device) {
 	if (!wlr_input_device_is_libinput(device)) return;
 	struct libinput_device *li = wlr_libinput_get_device_handle(device);
 	if (libinput_device_config_tap_get_finger_count(li) > 0) {   // a touchpad
+		struct touchpad *tp = calloc(1, sizeof *tp);
+		if (tp != NULL) {
+			tp->li = li;
+			tp->destroy.notify = touchpad_gone;
+			wl_signal_add(&device->events.destroy, &tp->destroy);
+			wl_list_insert(&touchpads, &tp->link);
+		}
+		touchpad_apply(li);
 		bool tap = input_setting("tap");
 		libinput_device_config_tap_set_enabled(li, tap ? LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED);
 		libinput_device_config_tap_set_drag_enabled(li, tap ? LIBINPUT_CONFIG_DRAG_ENABLED : LIBINPUT_CONFIG_DRAG_DISABLED);
@@ -3053,6 +3124,9 @@ static void ftl_destroy(struct toplevel *toplevel) {
 }
 
 
+static bool plain_window(struct toplevel *t);
+static void dock_into(struct toplevel *t, const struct dock_pane *pane);
+
 static void toplevel_map(struct wl_listener *listener, void *data) {
 	struct toplevel *toplevel = wl_container_of(listener, toplevel, map);
 	static bool first_terminal = true;
@@ -3060,6 +3134,16 @@ static void toplevel_map(struct wl_listener *listener, void *data) {
 		first_terminal = false;
 		startup_mark("the terminal's first frame (mapped)");
 		start_fade_in(toplevel);
+	}
+	if (toplevel->floating && toplevel->blocked[0] && toplevel->frame != NULL && toplevel->shell->dock != NULL &&
+			plain_window(toplevel)) {   // the window holding its pane (a splash) went before this one showed
+		const struct dock_pane *pane = dock_pane_by_id(toplevel->shell->dock, toplevel->blocked);
+		struct toplevel *held;
+		bool taken = false;
+		wl_list_for_each(held, &toplevel->shell->toplevels, link) {
+			if (held != toplevel && held->docked && strcmp(held->pane, toplevel->blocked) == 0) taken = true;
+		}
+		if (pane != NULL && !taken) dock_into(toplevel, pane);
 	}
 	if (toplevel->floating) {
 		place_toplevel(toplevel);
@@ -3078,12 +3162,44 @@ static void toplevel_map(struct wl_listener *listener, void *data) {
 	if (toplevel->docked) dock_refresh(toplevel->shell->dock);
 }
 
+// An app's first window can be a splash (DBeaver, Eclipse's): it takes the pane, and the main window,
+// finding the pane held, floats. When the holder goes, the app's remaining plain window (same
+// process, no parent, not a fixed-size dialog) takes the pane.
+static bool plain_window(struct toplevel *t) {
+	struct wlr_xdg_toplevel_state *cur = &t->xdg_toplevel->current;
+	return t->xdg_toplevel->parent == NULL && wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(t->xdg_toplevel) == NULL &&
+		!(cur->min_width > 0 && cur->min_width == cur->max_width && cur->min_height == cur->max_height);
+}
+
+static void dock_into(struct toplevel *t, const struct dock_pane *pane) {
+	t->docked = true;
+	t->blocked[0] = 0;
+	snprintf(t->pane, sizeof t->pane, "%s", pane->id);
+	wlr_xdg_toplevel_set_tiled(t->xdg_toplevel, WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
+	wlr_scene_node_reparent(&t->frame_tree->node, t->shell->live);
+	dock_place(t, pane);
+}
+
+static void pane_handoff(struct toplevel *gone) {
+	struct shell *shell = gone->shell;
+	if (!gone->docked || gone->pid == 0 || shell->dock == NULL) return;
+	const struct dock_pane *pane = dock_pane_by_id(shell->dock, gone->pane);
+	if (pane == NULL) return;
+	struct toplevel *t;
+	wl_list_for_each(t, &shell->toplevels, link) {
+		if (t == gone || t->docked || !t->floating || t->sheet || t->pid != gone->pid || t->frame == NULL || !plain_window(t)) continue;
+		dock_into(t, pane);
+		return;
+	}
+}
+
 static void toplevel_unmap(struct wl_listener *listener, void *data) {
 	struct toplevel *toplevel = wl_container_of(listener, toplevel, unmap);
 	ftl_destroy(toplevel);
 	wl_list_remove(&toplevel->link);
 	wl_list_init(&toplevel->link);   // a later wl_list_remove (a second unmap, a focus) is then harmless
 	if (toplevel->sheet) sheet_gone(toplevel);
+	pane_handoff(toplevel);
 	// give the keyboard to the next one down that shows (not an app behind its console)
 	struct toplevel *next;
 	wl_list_for_each(next, &toplevel->shell->toplevels, link) {
@@ -3126,6 +3242,7 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 		struct wlr_box box = toplevel_box(toplevel);
 		pid_t pid = 0;
 		wl_client_get_credentials(wl_resource_get_client(toplevel->xdg_toplevel->resource), &pid, NULL, NULL);
+		toplevel->pid = pid;
 		toplevel->floating = toplevel->shell->child != 0 && pid != toplevel->shell->child;
 		struct output *so;
 		wl_list_for_each(so, &toplevel->shell->outputs, link) {
@@ -3171,6 +3288,10 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 				toplevel->restore_width = toplevel->restore_height = 0;
 				if (toplevel->frame != NULL) frame_set_dialog(toplevel->frame, true);
 			}
+			if (access("/tmp/carbonian-debug-geometry", F_OK) == 0)   // why a guest did or did not dock
+				fprintf(stderr, "dock check \"%s\" pid %d: dialog %d, out %d, frame %d, dock %d\n",
+					toplevel->xdg_toplevel->title ? toplevel->xdg_toplevel->title : "", (int)pid, dialog,
+					toplevel->out != NULL, toplevel->frame != NULL, toplevel->shell->dock != NULL);
 			if (!dialog && toplevel->out == NULL && toplevel->frame != NULL && toplevel->shell->dock != NULL &&
 					dock_refresh_sync(toplevel->shell->dock)) {
 				// started from a tmux pane? then it lives there
@@ -3179,8 +3300,13 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 				// floats over it instead
 				struct toplevel *held;
 				wl_list_for_each(held, &toplevel->shell->toplevels, link) {
-					if (pane != NULL && held != toplevel && held->docked && strcmp(held->pane, pane->id) == 0) pane = NULL;
+					if (pane != NULL && held != toplevel && held->docked && strcmp(held->pane, pane->id) == 0) {
+						snprintf(toplevel->blocked, sizeof toplevel->blocked, "%s", pane->id);
+						pane = NULL;
+					}
 				}
+				if (access("/tmp/carbonian-debug-geometry", F_OK) == 0)
+					fprintf(stderr, "dock check pid %d: pane %s\n", (int)pid, pane != NULL ? pane->id : "none");
 				if (pane != NULL) {
 					struct wlr_box r;
 					dock_rect(toplevel->shell, pane, &r);
@@ -3682,6 +3808,10 @@ int main(int argc, char *argv[]) {
 	shell.output_layout = wlr_output_layout_create(shell.display);
 	wl_list_init(&shell.outputs);
 	hints_load(&shell);
+	wl_list_init(&touchpads);
+	touchpad_load();
+	wl_list_init(&touchpads);
+	touchpad_load();
 	anim_load(&shell);
 	toasts_load(&shell);
 	dnd_load(&shell);

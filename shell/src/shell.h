@@ -348,6 +348,8 @@ struct toplevel {
 	bool maximized;
 	int restore_width, restore_height;
 	bool docked;            // lives in a tmux pane: see dock.h
+	pid_t pid;              // the client's process
+	char blocked[16];       // the pane it would dock in, held by another window of its app
 	char pane[16];
 	int dock_w, dock_h;     // the content size last asked for
 	char home_window[16];   // in a space of its own: the tmux window it came from ("" = home)
@@ -450,6 +452,8 @@ void awake_save(struct shell *shell);
 void idle_inhibit_update(struct shell *shell, struct wlr_idle_inhibitor_v1 *going);
 void scale_save(struct shell *shell, struct output *out);
 void screens_apply(struct shell *shell);
+extern bool touchpad_off;      // the touchpad switched off from the quick settings
+void touchpad_set(bool off);
 bool output_internal(struct wlr_output *o);
 bool output_turn_on(struct shell *shell, struct wlr_output *o, struct wlr_output_mode *mode);
 void hotspot_conf_load(struct shell *shell);

@@ -339,6 +339,11 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		}
 		return shell->hints_off ? "ok off" : "ok on";
 	}
+	if (strcmp(verb, "touchpad") == 0) {   // touchpad [on|off|toggle]
+		if (arg != NULL && strcmp(arg, "on") != 0 && strcmp(arg, "off") != 0 && strcmp(arg, "toggle") != 0) return "error: on, off or toggle";
+		if (arg != NULL) touchpad_set(strcmp(arg, "toggle") == 0 ? !touchpad_off : strcmp(arg, "off") == 0);
+		return touchpad_off ? "ok off" : "ok on";
+	}
 	if (strcmp(verb, "display") == 0) return screens_set(shell, arg, strtok_r(NULL, " \t\r", &save), out, n);
 	if (strcmp(verb, "state") == 0) {
 		snprintf(out, n, "ok %s drawer=%d widgets=%d quick=%d launcher=%d overview=%d hotspot=%d monitor=%d",
@@ -346,7 +351,7 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 			shell->quick.open, shell->launcher.open, overview_up(shell), shell->hotspot.open, shell->monitor.open);
 		return out;
 	}
-	return "error: unknown (widgets, drawer, quick, launcher, hotspot, monitor, overview, palette, display, hints, animations, toasts, toast, dnd, state)";
+	return "error: unknown (widgets, drawer, quick, launcher, hotspot, monitor, overview, palette, display, hints, touchpad, animations, toasts, toast, dnd, state)";
 }
 
 static int ctl_readable(int fd, uint32_t mask, void *data) {

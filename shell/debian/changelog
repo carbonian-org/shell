@@ -1,3 +1,15 @@
+carbonian-shell (0.24.60) unstable; urgency=medium
+
+  * A fixed title strip (the title on the left, close and maximize on the right) on the apps that draw no bar of
+    their own, so nothing floats over their menus. layout.conf `title-bar fixed|floating` (default fixed; floating
+    keeps the controls that float in with the pointer and no title). The tweaks screen has it.
+  * `carbonian-ctl touchpad [on|off|toggle]`: libinput stops the touchpad's events (a mouse is not touched); kept in
+    ~/.config/carbonian/touchpad and applied to every touchpad that appears. The quick settings have the tile.
+  * A guest whose app opened with a splash (DBeaver) docks when the splash goes: the pane it was refused is
+    remembered and taken at the main window's map. A debug line `dock check` under /tmp/carbonian-debug-geometry.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 25 Oct 2026 18:30:00 -0300
+
 carbonian-shell (0.24.59) unstable; urgency=medium
 
   * The title that floated in over a window's top-left corner when the pointer came near is gone: it covered
