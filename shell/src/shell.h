@@ -394,6 +394,17 @@ struct keyboard {
 	struct wl_listener destroy;
 };
 
+struct thumb_part {   // see gpu_thumb
+	struct wlr_texture *tex;
+	int x, y;
+};
+
+#define GRIP_W 72
+#define GRIP_H 6
+#define GRIP_REACH_X 110
+#define GRIP_REACH_Y 44
+#define GRIP_STRIP 16   // the strip under the widgets' content that holds the pill (px)
+
 // Functions of the core (carbonian-shell.c) that modules split out of it call.
 pid_t spawn(const char *cmd);
 long now_ms(void);
@@ -417,3 +428,12 @@ void overview_open(struct shell *shell);
 void screen_slide(struct shell *shell, struct output *o, const char *what, int dir);
 bool status_row(struct shell *shell, const struct dock_state *st, int *y);
 bool band_copy(struct canvas *c, struct wlr_texture *tex, int y);
+void set_buffer_opacity(struct wlr_scene_buffer *buffer, int sx, int sy, void *data);
+float ease_in_out(float t);
+void focus_toplevel(struct toplevel *toplevel);
+struct wlr_buffer *gpu_small(struct shell *shell, int full_w, int full_h, const struct thumb_part *parts, int n, int w, int h);
+pixman_image_t *texture_image(struct wlr_texture *tex);
+pixman_image_t *scaled_image(pixman_image_t *src, int w);
+void startup_mark(const char *what);
+void corner_glow_drop(struct shell *shell);
+void screen_covers(struct shell *shell);
