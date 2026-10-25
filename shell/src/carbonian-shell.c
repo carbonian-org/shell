@@ -129,6 +129,7 @@
 #include "rules.h"
 #include "style.h"
 #include "toasts.h"
+#include "bell.h"
 
 // ---- layout: everything is full screen ----
 
@@ -1314,36 +1315,6 @@ static void power_set_mode(struct wl_listener *listener, void *data) {
 	}
 }
 
-// ---- the system bell (xdg-system-bell: a terminal's ^G, GTK's beep): the edge of the screen in use
-// flashes in the accent colour, a moment ----
-static int bell_end(void *data) {
-	struct shell *shell = data;
-	if (shell->bell != NULL) {
-		wlr_scene_node_destroy(&shell->bell->node);
-		shell->bell = NULL;
-	}
-	return 0;
-}
-
-static void bell_ring(struct wl_listener *listener, void *data) {
-	struct shell *shell = wl_container_of(listener, shell, bell_ring);
-	(void)data;
-	if (shell->locked || shell->dnd) return;
-	bell_end(shell);
-	struct wlr_box b = output_box(shell, focus_screen(shell));
-	float accent[4];
-	palette_rgba(PAL_ACCENT, accent);
-	shell->bell = wlr_scene_tree_create(&shell->scene->tree);
-	int t = 3;
-	struct { int x, y, w, h; } e[4] = {{b.x, b.y, b.width, t}, {b.x, b.y + b.height - t, b.width, t},
-		{b.x, b.y, t, b.height}, {b.x + b.width - t, b.y, t, b.height}};
-	for (int i = 0; i < 4; i++) {
-		struct wlr_scene_rect *r = wlr_scene_rect_create(shell->bell, e[i].w, e[i].h, accent);
-		wlr_scene_node_set_position(&r->node, e[i].x, e[i].y);
-	}
-	if (shell->bell_timer == NULL) shell->bell_timer = wl_event_loop_add_timer(wl_display_get_event_loop(shell->display), bell_end, shell);
-	wl_event_source_timer_update(shell->bell_timer, 150);
-}
 
 // ---- ext-image-copy-capture: a session open is a screen being captured ----
 struct capture_watch {
