@@ -130,6 +130,7 @@
 #include "style.h"
 #include "toasts.h"
 #include "bell.h"
+#include "capture.h"
 
 // ---- layout: everything is full screen ----
 
@@ -197,10 +198,6 @@ static void focus_toplevel(struct toplevel *toplevel);
 static struct wlr_keyboard_shortcuts_inhibitor_v1 *kbd_inhibitor_active(struct shell *shell);
 static void kbd_inhibit_refresh(struct shell *shell);
 static bool output_turn_on(struct shell *shell, struct wlr_output *o, struct wlr_output_mode *mode);
-static void shot_begin(struct shell *shell);
-static void shot_end(struct shell *shell, const struct wlr_box *box);
-static void shot_screen_at(struct shell *shell, struct output *o);
-static void shot_place(struct shell *shell);
 long now_ms(void);
 #ifndef SLIDE_MS
 #define SLIDE_MS 560
@@ -1125,111 +1122,6 @@ static bool lid_closed_now(void) {
 	return closed;
 }
 
-// ---- the Print key: the screen dims, the pointer drags an area (a click: the whole screen it is on;
-// Enter: the screen in use; Escape: nothing), then carbonian-shot takes it once a frame without the
-// dimming is on screen ----
-
-static void shot_place(struct shell *shell) {
-	struct wlr_box all = {0};
-	wlr_output_layout_get_box(shell->output_layout, NULL, &all);
-	struct wlr_box sel = {0};
-	if (shell->shot_dragging) {
-		double x0 = fmin(shell->shot_x0, ptr_x(shell)), y0 = fmin(shell->shot_y0, ptr_y(shell));
-		sel.x = (int)x0;
-		sel.y = (int)y0;
-		sel.width = (int)fabs(ptr_x(shell) - shell->shot_x0);
-		sel.height = (int)fabs(ptr_y(shell) - shell->shot_y0);
-	}
-	// four dim bands around the area (all of it dim before the drag)
-	struct { int x, y, w, h; } band[4] = {
-		{all.x, all.y, all.width, sel.width ? sel.y - all.y : all.height},
-		{all.x, sel.y + sel.height, all.width, sel.width ? all.y + all.height - sel.y - sel.height : 0},
-		{all.x, sel.y, sel.width ? sel.x - all.x : 0, sel.height},
-		{sel.x + sel.width, sel.y, sel.width ? all.x + all.width - sel.x - sel.width : 0, sel.height},
-	};
-	for (int i = 0; i < 4; i++) {
-		wlr_scene_rect_set_size(shell->shot_dim[i], band[i].w > 0 ? band[i].w : 0, band[i].h > 0 ? band[i].h : 0);
-		wlr_scene_node_set_position(&shell->shot_dim[i]->node, band[i].x, band[i].y);
-	}
-	struct { int x, y, w, h; } edge[4] = {
-		{sel.x - 2, sel.y - 2, sel.width + 4, 2}, {sel.x - 2, sel.y + sel.height, sel.width + 4, 2},
-		{sel.x - 2, sel.y, 2, sel.height}, {sel.x + sel.width, sel.y, 2, sel.height},
-	};
-	for (int i = 0; i < 4; i++) {
-		wlr_scene_node_set_enabled(&shell->shot_edge[i]->node, sel.width > 0);
-		wlr_scene_rect_set_size(shell->shot_edge[i], edge[i].w, edge[i].h);
-		wlr_scene_node_set_position(&shell->shot_edge[i]->node, edge[i].x, edge[i].y);
-	}
-}
-
-static void shot_begin(struct shell *shell) {
-	if (shell->shot_selecting || shell->locked || shell->greeter_mode || shell->greeter != NULL) return;
-	shell->shot_selecting = true;
-	shell->shot_dragging = false;
-	shell->shot_tree = wlr_scene_tree_create(&shell->scene->tree);
-	float dim[4] = {0, 0, 0, 0.45f}, accent[4];
-	palette_rgba(PAL_ACCENT, accent);
-	for (int i = 0; i < 4; i++) {
-		shell->shot_dim[i] = wlr_scene_rect_create(shell->shot_tree, 0, 0, dim);
-		shell->shot_edge[i] = wlr_scene_rect_create(shell->shot_tree, 0, 0, accent);
-	}
-	shot_place(shell);
-	wlr_seat_pointer_clear_focus(shell->seat);
-	wlr_cursor_set_xcursor(shell->cursor, shell->cursor_mgr, "crosshair");
-	shell->cursor_ours = true;
-	shell->our_cursor = "crosshair";
-}
-
-static int shot_go(void *data) {
-	struct shell *shell = data;
-	if (shell->shot_cmd[0]) spawn(shell->shot_cmd);
-	shell->shot_cmd[0] = 0;
-	return 0;
-}
-
-static void shot_end(struct shell *shell, const struct wlr_box *box) {
-	if (!shell->shot_selecting) return;
-	shell->shot_selecting = false;
-	shell->shot_dragging = false;
-	wlr_scene_node_destroy(&shell->shot_tree->node);
-	shell->shot_tree = NULL;
-	shell->cursor_ours = false;
-	if (box == NULL || box->width < 1 || box->height < 1) return;
-	snprintf(shell->shot_cmd, sizeof shell->shot_cmd, "exec carbonian-shot %d %d %d %d", box->x, box->y, box->width, box->height);
-	// a frame without the dimming first: the picture is taken from the screen
-	if (shell->shot_timer == NULL) shell->shot_timer = wl_event_loop_add_timer(wl_display_get_event_loop(shell->display), shot_go, shell);
-	wl_event_source_timer_update(shell->shot_timer, 120);
-}
-
-static void shot_screen_at(struct shell *shell, struct output *o) {
-	struct wlr_box b = output_box(shell, o);
-	shot_end(shell, &b);
-}
-
-// ---- the screen shared or recorded: a client asking wlr-screencopy for frame after frame (a
-// portal's screencast, a recorder), not a single picture (grim) ----
-
-static int share_poll(void *data) {
-	struct shell *shell = data;
-	long now = now_ms();
-	bool asking = shell->ext_captures > 0 || (shell->screencopy != NULL && !wl_list_empty(&shell->screencopy->frames));
-	if (asking) {
-		shell->share_streak++;
-		shell->share_seen = now;
-	} else {
-		shell->share_streak = 0;
-	}
-	bool sharing = shell->sharing ? now - shell->share_seen < 2500 : shell->share_streak >= 4;
-	if (sharing != shell->sharing) {
-		shell->sharing = sharing;
-		char cmd[160];
-		snprintf(cmd, sizeof cmd, "tmux set-option -g @carbonian-sharing %d 2>/dev/null; tmux refresh-client -S 2>/dev/null", sharing ? 1 : 0);
-		spawn(cmd);
-	}
-	wl_event_source_timer_update(shell->share_timer, 200);
-	return 0;
-}
-
 
 // ---- an app holding the keyboard shortcuts: only while it has the keyboard; Super+Escape gives them
 // back to Carbonian (until that app has the keyboard again); a toast says so the first time ----
@@ -1315,31 +1207,6 @@ static void power_set_mode(struct wl_listener *listener, void *data) {
 	}
 }
 
-
-// ---- ext-image-copy-capture: a session open is a screen being captured ----
-struct capture_watch {
-	struct shell *shell;
-	struct wl_listener destroy;
-};
-
-static void capture_gone(struct wl_listener *listener, void *data) {
-	struct capture_watch *w = wl_container_of(listener, w, destroy);
-	(void)data;
-	w->shell->ext_captures--;
-	wl_list_remove(&w->destroy.link);
-	free(w);
-}
-
-static void new_capture(struct wl_listener *listener, void *data) {
-	struct shell *shell = wl_container_of(listener, shell, new_capture);
-	struct wlr_ext_image_copy_capture_session_v1 *session = data;
-	struct capture_watch *w = calloc(1, sizeof *w);
-	if (w == NULL) return;
-	w->shell = shell;
-	w->destroy.notify = capture_gone;
-	wl_signal_add(&session->events.destroy, &w->destroy);
-	shell->ext_captures++;
-}
 
 // a full-screen guest on this screen asking for tearing (a game without vsync)
 static bool wants_tearing(struct shell *shell, struct output *output) {
