@@ -454,3 +454,5 @@ void anim_save(void);
 void anim_tell_apps(void);
 const char *screens_set(struct shell *shell, const char *what, const char *arg2, char *out, size_t n);
 struct toplevel *session_terminal(struct shell *shell);
+pixman_image_t *gpu_thumb(struct shell *shell, int full_w, int full_h, const struct thumb_part *parts, int n, int w, int h);
+struct wlr_buffer *space_picture(struct shell *shell);

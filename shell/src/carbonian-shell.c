@@ -137,6 +137,7 @@
 #include "lock.h"
 #include "animations.h"
 #include "hotcorner.h"
+#include "overview_glue.h"
 
 // ---- layout: everything is full screen ----
 
@@ -198,7 +199,6 @@ static void fit_background(struct shell *shell) {
 
 pid_t spawn(const char *cmd);
 static struct wlr_scene_buffer *picture_of(struct toplevel *term, struct wlr_scene_tree *parent);
-static void overview_reorder(struct shell *shell, int dx);
 static struct wlr_keyboard_shortcuts_inhibitor_v1 *kbd_inhibitor_active(struct shell *shell);
 static void kbd_inhibit_refresh(struct shell *shell);
 long now_ms(void);
@@ -579,11 +579,6 @@ static void keyboard_handle_modifiers(struct wl_listener *listener, void *data) 
 static void toggle_maximize(struct toplevel *toplevel);
 static void dock_toggle_float(struct toplevel *toplevel);
 void sheet_set(struct sheet *sheet, bool open);
-static void overview_go(struct shell *shell, int choice);
-static void overview_hidden(void *data);
-static pixman_image_t *gpu_thumb(struct shell *shell, int full_w, int full_h,
-	const struct thumb_part *parts, int n, int w, int h);
-static struct wlr_buffer *space_picture(struct shell *shell);
 
 static struct toplevel *focused_guest(struct shell *shell) {
 	if (wl_list_empty(&shell->toplevels)) return NULL;
@@ -1628,252 +1623,6 @@ static void cursor_axis(struct wl_listener *listener, void *data) {
 static void cursor_frame(struct wl_listener *listener, void *data) {
 	struct shell *shell = wl_container_of(listener, shell, cursor_frame);
 	wlr_seat_pointer_notify_frame(shell->seat);
-}
-
-// ---- the overview ----
-
-// A space not on screen, live: tmux has its panes' text (capture-pane), the compositor draws it
-// into a grid the window's size, small, with the docked guests' last frames where their panes are.
-static struct text_grid *preview_grid(struct shell *shell, int space, bool fresh) {
-	for (int i = 0; i < shell->npreviews; i++) {
-		if (shell->previews[i].space != space) continue;
-		if (fresh && shell->previews[i].grid) text_grid_clear(shell->previews[i].grid);
-		return shell->previews[i].grid;
-	}
-	return NULL;
-}
-
-static void preview_draw(struct shell *shell, int k) {
-	const struct dock_state *st = dock_get(shell->dock);
-	struct text_grid *g = shell->previews[k].grid;
-	if (shell->preview_font == NULL) shell->preview_font = text_font_create("JetBrains Mono", 9);
-	int cw = text_font_cell_width(shell->preview_font), ch = text_font_cell_height(shell->preview_font);
-	int w = g->cols * cw, h = g->rows * ch;
-	pixman_image_t *img = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, h, NULL, 0);
-	const uint32_t *palette = pal.ansi;
-	pixman_color_t bg = {
-		.red = ((palette[0] >> 16) & 0xff) * 257, .green = ((palette[0] >> 8) & 0xff) * 257,
-		.blue = (palette[0] & 0xff) * 257, .alpha = 0xffff,
-	};
-	pixman_image_fill_rectangles(PIXMAN_OP_SRC, img, &bg, 1, &(pixman_rectangle16_t){0, 0, w, h});
-	text_render(g, shell->preview_font, palette, img, 0, 0, 0, 0, g->rows - 1, g->cols - 1, 1);
-	// the guests docked in its panes: their last frame, over the pane
-	struct toplevel *top;
-	wl_list_for_each(top, &shell->toplevels, link) {
-		if (!top->docked || top->console) continue;
-		const struct dock_pane *p = dock_pane_by_id(shell->dock, top->pane);
-		if (p == NULL || p->window_index != shell->previews[k].space) continue;
-		struct wlr_texture *gt = wlr_surface_get_texture(top->xdg_toplevel->base->surface);
-		int pw = p->width * cw, ph = p->height * ch;
-		pixman_image_t *gs = gt == NULL ? NULL :
-			gpu_thumb(shell, (int)gt->width, (int)gt->height, &(struct thumb_part){gt, 0, 0}, 1, pw, ph);
-		if (gs != NULL) {
-			pixman_image_composite32(PIXMAN_OP_SRC, gs, NULL, img, 0, 0, 0, 0, p->left * cw, p->top * ch, pw, ph);
-			pixman_image_unref(gs);
-			continue;
-		}
-		pixman_image_t *gi = texture_image(gt);
-		if (gi == NULL) continue;
-		pixman_transform_t t;
-		pixman_transform_init_scale(&t, pixman_double_to_fixed((double)pixman_image_get_width(gi) / pw),
-			pixman_double_to_fixed((double)pixman_image_get_height(gi) / ph));
-		pixman_image_set_transform(gi, &t);
-		pixman_image_set_filter(gi, PIXMAN_FILTER_GOOD, NULL, 0);
-		pixman_image_composite32(PIXMAN_OP_SRC, gi, NULL, img, 0, 0, 0, 0, p->left * cw, p->top * ch, pw, ph);
-		pixman_image_unref(gi);
-	}
-	(void)st;
-	pixman_image_t *small = scaled_image(img, OVERVIEW_THUMB_W);
-	overview_keep(shell->overview, shell->previews[k].space, image_buffer(small));
-	pixman_image_unref(small);
-	pixman_image_unref(img);
-	overview_refresh(shell->overview);
-}
-
-static void preview_captured(void *data, const char *pane_id, const char *text) {
-	struct shell *shell = data;
-	if (shell->overview == NULL || !overview_is_open(shell->overview)) return;
-	const struct dock_pane *p = dock_pane_by_id(shell->dock, pane_id);
-	if (p == NULL) return;
-	for (int k = 0; k < shell->npreviews; k++) {
-		if (shell->previews[k].space != p->window_index) continue;
-		struct text_grid *g = shell->previews[k].grid;
-		int row = 0;
-		for (const char *line = text; *line && row < p->height; row++) {
-			const char *end = strchr(line, '\n');
-			size_t len = end ? (size_t)(end - line) : strlen(line);
-			text_grid_move(g, p->top + row, p->left);
-			text_grid_style(g, TEXT_DEFAULT, TEXT_DEFAULT, false);
-			text_grid_feed(g, line, len);
-			line = end ? end + 1 : line + len;
-		}
-		if (--shell->previews[k].waiting <= 0) preview_draw(shell, k);
-		return;
-	}
-}
-
-// ask tmux for the text of every pane of every space not on screen; the current one is a
-// picture of the screen itself
-static void previews_ask(struct shell *shell) {
-	const struct dock_state *st = dock_get(shell->dock);
-	if (!st->valid) return;
-	for (int i = 0; i < st->npanes; i++) {
-		const struct dock_pane *p = &st->panes[i];
-		if (p->window_active || p->floating) continue;
-		int k = -1;
-		for (int j = 0; j < shell->npreviews; j++) {
-			if (shell->previews[j].space == p->window_index) k = j;
-		}
-		if (k < 0) {
-			if (shell->npreviews == 16) continue;
-			k = shell->npreviews++;
-			shell->previews[k].space = p->window_index;
-			shell->previews[k].grid = NULL;
-		}
-		struct text_grid *g = shell->previews[k].grid;
-		if (g == NULL || g->cols != st->cols || g->rows != st->win_rows) {
-			if (g) text_grid_destroy(g);
-			shell->previews[k].grid = text_grid_create(st->cols, st->win_rows);
-		}
-		shell->previews[k].waiting = 0;
-	}
-	for (int k = 0; k < shell->npreviews; k++) {
-		if (shell->previews[k].grid) text_grid_clear(shell->previews[k].grid);
-	}
-	for (int i = 0; i < st->npanes; i++) {
-		const struct dock_pane *p = &st->panes[i];
-		if (p->window_active || p->floating) continue;
-		for (int k = 0; k < shell->npreviews; k++) {
-			if (shell->previews[k].space == p->window_index) {
-				shell->previews[k].waiting++;
-				dock_capture(shell->dock, p->id);
-			}
-		}
-	}
-	(void)preview_grid;
-}
-
-static int overview_tick(void *data) {
-	struct shell *shell = data;
-	if (shell->overview == NULL || !overview_is_open(shell->overview)) return 0;
-	const struct dock_state *st = dock_get(shell->dock);
-	int active = -1;
-	for (int i = 0; i < st->npanes; i++) {
-		if (st->panes[i].window_active) active = st->panes[i].window_index;
-	}
-	if (active >= 0) overview_keep(shell->overview, active, space_picture(shell));
-	previews_ask(shell);
-	overview_refresh(shell->overview);
-	wl_event_source_timer_update(shell->overview_timer, 1000);
-	return 0;
-}
-
-void overview_open(struct shell *shell) {
-	if (shell->dock == NULL || shell->greeter != NULL || shell->slide_pending || shell->slide_start) return;
-	if (shell->overview == NULL) {
-		shell->overview = overview_create(wl_display_get_event_loop(shell->display), shell->above, shell->frame_font);
-	}
-	overview_on_hidden(shell->overview, overview_hidden, shell);
-	shell->ov_press = -1;
-	shell->ov_drag = false;
-	if (shell->drawer.open) sheet_set(&shell->drawer, false);
-	if (shell->widgets.open) sheet_set(&shell->widgets, false);
-	if (shell->quick.open) sheet_set(&shell->quick, false);
-	if (shell->launcher.open) sheet_set(&shell->launcher, false);
-	if (shell->hotspot.open) sheet_set(&shell->hotspot, false);
-	if (shell->monitor.open) sheet_set(&shell->monitor, false);
-	const struct dock_state *st = dock_get(shell->dock);
-	int spaces[DOCK_MAX_PANES], n = 0, active = -1;
-	for (int i = 0; i < st->npanes; i++) {
-		int w = st->panes[i].window_index;
-		bool seen = false;
-		for (int j = 0; j < n; j++) seen |= spaces[j] == w;
-		if (!seen) spaces[n++] = w;
-		if (st->panes[i].window_active) active = w;
-	}
-	for (int i = 1; i < n; i++) {   // in order, as the dots show them
-		for (int j = i; j > 0 && spaces[j - 1] > spaces[j]; j--) {
-			int t = spaces[j];
-			spaces[j] = spaces[j - 1];
-			spaces[j - 1] = t;
-		}
-	}
-	if (active >= 0) overview_keep(shell->overview, active, space_picture(shell));
-	struct wlr_buffer *widgets = shell->widgets_picture;
-	wlr_seat_pointer_clear_focus(shell->seat);
-	overview_show(shell->overview, screen_box(shell), spaces, n, active, widgets, shell->hotspot_picture, shell->monitor_picture);
-	struct overview_item items[DOCK_MAX_PANES];
-	int ni = 0;
-	for (int i = 0; i < st->npanes && ni < DOCK_MAX_PANES; i++) {
-		const struct dock_pane *p = &st->panes[i];
-		struct overview_item *it = &items[ni++];
-		it->space = p->window_index;
-		snprintf(it->pane, sizeof it->pane, "%s", p->id);
-		snprintf(it->command, sizeof it->command, "%s", p->command);
-		snprintf(it->title, sizeof it->title, "%s", p->title);
-		snprintf(it->window_name, sizeof it->window_name, "%s", p->window_name);
-	}
-	overview_items(shell->overview, items, ni);
-	if (shell->overview_timer == NULL) {
-		shell->overview_timer = wl_event_loop_add_timer(wl_display_get_event_loop(shell->display), overview_tick, shell);
-		dock_on_capture(shell->dock, preview_captured);
-	}
-	previews_ask(shell);
-	wl_event_source_timer_update(shell->overview_timer, 1000);
-}
-
-void overview_close(struct shell *shell) {
-	if (shell->overview == NULL || !overview_is_open(shell->overview)) return;
-	overview_hide(shell->overview);
-	struct toplevel *term = terminal_toplevel(shell);
-	if (term != NULL) focus_toplevel(term);
-	if (shell->dock) dock_refresh(shell->dock);   // the keyboard follows tmux again
-}
-
-// the overview has faded out: the pointer is over the space again (a click there, unmoved, is
-// the client's; while it faded it was over the overview)
-static void overview_hidden(void *data) {
-	struct shell *shell = data;
-	process_cursor_motion(shell, (uint32_t)now_ms());
-}
-
-// go where the overview says: a space, or a panel (the widgets, the hot spot, the monitor)
-static void overview_go(struct shell *shell, int choice) {
-	const struct overview_item *found = overview_searching(shell->overview) ? overview_found(shell->overview) : NULL;
-	if (found != NULL && choice == found->space) {   // a program found by name: its space, its pane
-		char target[16], pane[16];
-		snprintf(target, sizeof target, ":%d", found->space);
-		snprintf(pane, sizeof pane, "%s", found->pane);
-		overview_close(shell);
-		dock_command(shell->dock, "select-window", "-t", target, ";", "select-pane", "-t", pane, NULL);
-		return;
-	}
-	overview_close(shell);
-	if (choice == OVERVIEW_WIDGETS) {
-		sheet_set(&shell->widgets, true);
-	} else if (choice == OVERVIEW_HOTSPOT) {
-		sheet_set(&shell->hotspot, true);
-	} else if (choice == OVERVIEW_MONITOR) {
-		sheet_set(&shell->monitor, true);
-	} else if (choice >= 0) {
-		char target[16];
-		snprintf(target, sizeof target, ":%d", choice);
-		dock_command(shell->dock, "select-window", "-t", target, NULL);
-	}
-}
-
-// the chosen space trades places with its neighbour, in tmux too
-static void overview_reorder(struct shell *shell, int dx) {
-	int sw = overview_swap(shell->overview, dx);
-	if (sw < 0) return;
-	char a[16], b[16];
-	snprintf(a, sizeof a, ":%d", sw / 1000);
-	snprintf(b, sizeof b, ":%d", sw % 1000);
-	dock_command(shell->dock, "swap-window", "-d", "-s", a, "-t", b, NULL);
-}
-
-bool overview_up(struct shell *shell) {
-	return shell->overview != NULL && overview_is_open(shell->overview);
 }
 
 
@@ -3167,7 +2916,7 @@ struct wlr_buffer *gpu_small(struct shell *shell, int full_w, int full_h,
 
 // the same, read back as an image: only where pixels are needed on the CPU (a guest's frame inside
 // a text preview); the read back waits for the GPU
-static pixman_image_t *gpu_thumb(struct shell *shell, int full_w, int full_h,
+pixman_image_t *gpu_thumb(struct shell *shell, int full_w, int full_h,
 		const struct thumb_part *parts, int n, int w, int h) {
 	struct wlr_buffer *buf = gpu_small(shell, full_w, full_h, parts, n, w, h);
 	if (buf == NULL) return NULL;
@@ -3240,7 +2989,7 @@ static int space_thumb_width(void) {
 	return width;
 }
 
-static struct wlr_buffer *space_picture(struct shell *shell) {
+struct wlr_buffer *space_picture(struct shell *shell) {
 	struct toplevel *term = terminal_toplevel(shell);
 	if (term == NULL) return NULL;
 	struct wlr_texture *base = wlr_surface_get_texture(term->xdg_toplevel->base->surface);
