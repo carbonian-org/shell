@@ -1,2 +1,4 @@
 option('floating', type: 'boolean', value: false,
   description: 'Floating windows and panes: the float button on frames and panes, Super+T (off until the mode is reworked)')
+option('tests', type: 'boolean', value: false,
+  description: 'Define the test() entries of tests/ (unit tests and the headless regression net); the Debian build leaves them off')

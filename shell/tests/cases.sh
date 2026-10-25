@@ -1,0 +1,166 @@
+# Test cases, sourced by run.sh (uses ctl, expect, check_log, fail, die, $reply).
+# Only verbs that act on the compositor itself. Never used here (they act on the machine or the user's
+# files): palette, lock, idle, power, display, scale, shot, hotspot reload, night. See README.
+
+PANELS="drawer widgets quick launcher hotspot monitor"
+
+state_of() { ctl state; echo "$reply" | tr ' ' '\n' | sed -n "s/^$1=//p"; }
+nap() { sleep "${1:-0.05}"; }
+
+case_smoke() {
+	echo "case smoke"
+	ctl state
+	case $reply in "ok session drawer=0 widgets=0 quick=0 launcher=0 overview=0 hotspot=0 monitor=0") ;; *) fail "state at start: $reply";; esac
+	ctl caps
+	case $reply in "ok renderer=gles2"*) ;; *) fail "caps: $reply";; esac
+	# an unknown verb must be answered, with an error
+	ctl nosuchverb
+	case $reply in error*) ;; *) fail "unknown verb answered '$reply'";; esac
+	check_log smoke
+}
+
+# each panel alone: open, see it open, close, see it closed
+case_panels() {
+	echo "case panels"
+	local p i v n=$((15 * CYCLES))
+	for p in $PANELS; do
+		for i in $(seq 1 "$n"); do
+			expect "$p" open; nap 0.15
+			v=$(state_of "$p"); [ "$v" = 1 ] || fail "$p did not report open (state $p=$v, round $i)"
+			expect "$p" close; nap 0.15
+			v=$(state_of "$p"); [ "$v" = 0 ] || fail "$p did not report closed (state $p=$v, round $i)"
+		done
+		check_log "panel $p alone"
+	done
+	# toggle form, no waiting
+	for i in $(seq 1 $((10 * CYCLES))); do for p in $PANELS; do expect "$p"; done; done
+	for p in $PANELS; do expect "$p" close; done
+	# one after another quickly: each opened before the previous one has finished closing
+	for i in $(seq 1 $((10 * CYCLES))); do
+		for p in $PANELS; do expect "$p" open; expect "$p" close; done
+		for p in $PANELS; do expect "$p" open; done
+		for p in $PANELS; do expect "$p" close; done
+	done
+	check_log "panels in a row"
+	nap 0.5
+	ctl state
+	case $reply in "ok session drawer=0 widgets=0 quick=0 launcher=0 overview=0 hotspot=0 monitor=0") ;; *) fail "state after panels: $reply";; esac
+}
+
+# the overview alone, 100+ times (the double unlock showed on the second opening)
+case_overview() {
+	echo "case overview"
+	local i n=$((110 * CYCLES))
+	for i in $(seq 1 "$n"); do
+		expect overview open; [ $((i % 3)) -eq 0 ] && nap 0.1
+		expect overview close; [ $((i % 4)) -eq 0 ] && nap 0.1
+	done
+	check_log "overview alone"
+	for i in $(seq 1 $((60 * CYCLES))); do expect overview; done   # toggled, no waiting
+	expect overview close
+	check_log "overview toggled"
+}
+
+# the overview with panels opened and closed in between: the sequence of the double unlock
+case_overview_panels() {
+	echo "case overview+panels"
+	local i p n=$((12 * CYCLES))
+	for p in $PANELS; do
+		for i in $(seq 1 "$n"); do
+			expect "$p" open; nap 0.1
+			expect overview open; nap 0.1
+			expect "$p" close; nap 0.1
+			expect overview close; nap 0.1
+			expect overview open
+			expect overview close
+		done
+		check_log "overview and $p"
+	done
+	for i in $(seq 1 $((30 * CYCLES))); do
+		expect hotspot open; expect monitor open; expect widgets open
+		expect overview open; expect overview close
+		expect overview open; expect overview close
+		expect hotspot close; expect monitor close; expect widgets close
+	done
+	check_log "overview with all panels"
+}
+
+# looks: style, filter, animations, hints, dnd, toasts
+case_looks() {
+	echo "case looks"
+	local i s f
+	for i in $(seq 1 $((3 * CYCLES))); do
+		for s in off scanlines soft crt aperture phosphor tube off; do expect style "$s"; nap 0.05; done
+		for f in off grayscale eink sepia invert off; do expect filter "$f"; nap 0.05; done
+		for s in 1 2 3 4 5 6 7 8; do expect style next; done
+		expect style off
+		for s in 1 2 3 4 5 6; do expect filter next; done
+		expect filter off
+		expect style toggle; expect style toggle; expect filter toggle; expect filter toggle
+		expect style reload; expect filter reload
+		for s in fast reduced off normal; do expect animations "$s"; done
+		expect hints on; expect hints off
+		expect dnd on; expect dnd off
+		expect toasts next; expect toasts pile
+	done
+	# looks while the overview and a panel are up
+	expect widgets open; expect overview open
+	for s in scanlines crt off; do expect style "$s"; done
+	for f in sepia off; do expect filter "$f"; done
+	expect overview close; expect widgets close
+	check_log looks
+}
+
+case_misc() {
+	echo "case misc"
+	local i w
+	for i in $(seq 1 $((10 * CYCLES))); do expect rules reload; done
+	ctl rules reload
+	case $reply in "ok "*" rules") ;; *) fail "rules reload: $reply";; esac
+	# odd input on the socket must not take the shell down
+	for w in "" " " "widgets open extra words here" "$(printf 'x%.0s' $(seq 1 300))" "style ../../etc/passwd" 'filter $(true)'; do
+		ctl $w
+	done
+	ctl state
+	check_log misc
+}
+
+# golden screenshots: see README. The status line's clock is masked.
+GOLDEN_THRESHOLD=${GOLDEN_THRESHOLD:-1.0}
+GOLDEN_MASKS=${GOLDEN_MASKS:-}   # extra "--mask X,Y,W,H" arguments
+shot() {   # shot NAME
+	WAYLAND_DISPLAY=$rt/wayland-0 XDG_RUNTIME_DIR=$rt timeout 20 grim "$work/$1.png" || die "grim failed for $1"
+}
+golden_state() {  # golden_state NAME COMMAND...
+	local name=$1 out; shift
+	"$@"; nap 1.5; shot "$name"
+	if [ "$gmode" = update-golden ]; then
+		mkdir -p "$here/golden"
+		python3 -I -c "
+import sys
+from PIL import Image
+Image.open(sys.argv[1]).convert('RGB').save(sys.argv[2], optimize=True)" "$work/$name.png" "$here/golden/$name.png"
+		echo "wrote golden/$name.png"
+	else
+		[ -f "$here/golden/$name.png" ] || { fail "no golden/$name.png (run update-golden)"; return; }
+		out=$(python3 -I "$here/compare.py" "$here/golden/$name.png" "$work/$name.png" --threshold "$GOLDEN_THRESHOLD" \
+			--diff "$work/$name.diff.png" --mask 0,0,1280,40 $GOLDEN_MASKS)
+		if [ $? -ne 0 ]; then
+			fail "golden $name: $out (diff: $work/$name.diff.png, new: $work/$name.png)"; failed=1
+		else echo "golden $name: $out"; fi
+	fi
+}
+case_golden() {
+	gmode=$1
+	echo "case golden ($gmode)"
+	expect animations off
+	golden_state empty true
+	golden_state scanlines expect style scanlines
+	golden_state crt expect style crt
+	expect style off
+	golden_state sepia expect filter sepia
+	golden_state grayscale expect filter grayscale
+	golden_state invert expect filter invert
+	expect filter off
+	check_log golden
+}

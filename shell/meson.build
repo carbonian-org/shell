@@ -92,3 +92,7 @@ install_man(
   'man/carbonian-shot.1', 'man/carbonian-suspend.1', 'man/carbonian-widgets.1',
   'man/carbonian-state.5', 'man/display.conf.5', 'man/idle.conf.5', 'man/input.conf.5',
   'man/carbonian-rescue.8')
+
+if get_option('tests')
+  subdir('tests')
+endif
