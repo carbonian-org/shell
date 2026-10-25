@@ -134,6 +134,7 @@
 #include "gestures.h"
 #include "sheets.h"
 #include "ctl.h"
+#include "lock.h"
 
 // ---- layout: everything is full screen ----
 
@@ -1322,117 +1323,14 @@ void awake_save(struct shell *shell) {
 	fclose(f);
 }
 
-// ---- the lock (ext-session-lock): the locker (carbonian-lock, swaylock in the palette) draws; the
-// compositor keeps everything else out of sight and out of reach. The background covers every
-// screen the moment the lock is asked for, before the locker's first frame; if the locker dies
-// without unlocking, the session stays locked and a new locker is started.
+// ---- scene helpers the lock (lock.c) and the pointer code share ----
 
-static struct toplevel *session_terminal(struct shell *shell);
 
 bool node_in_tree(struct wlr_scene_node *node, struct wlr_scene_tree *tree) {
 	for (struct wlr_scene_tree *t = node ? node->parent : NULL; t != NULL; t = t->node.parent) {
 		if (t == tree) return true;
 	}
 	return false;
-}
-
-static void lock_cover(struct shell *shell) {
-	if (shell->lock_tree == NULL) {
-		shell->lock_tree = wlr_scene_tree_create(&shell->scene->tree);
-		float bg[4];
-		palette_rgba(PAL_BG, bg);
-		struct output *out;
-		wl_list_for_each(out, &shell->outputs, link) {
-			struct wlr_box b = {0};
-			wlr_output_layout_get_box(shell->output_layout, out->wlr_output, &b);
-			if (wlr_box_empty(&b)) continue;
-			struct wlr_scene_rect *r = wlr_scene_rect_create(shell->lock_tree, b.width, b.height, bg);
-			wlr_scene_node_set_position(&r->node, b.x, b.y);
-		}
-	}
-	wlr_scene_node_raise_to_top(&shell->lock_tree->node);
-}
-
-static void lock_focus(struct shell *shell, struct wlr_surface *surface) {
-	struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(shell->seat);
-	if (keyboard != NULL) {
-		wlr_seat_keyboard_notify_enter(shell->seat, surface, keyboard->keycodes, keyboard->num_keycodes, &keyboard->modifiers);
-	} else {
-		wlr_seat_keyboard_notify_enter(shell->seat, surface, NULL, 0, NULL);
-	}
-}
-
-static void lock_new_surface(struct wl_listener *listener, void *data) {
-	struct shell *shell = wl_container_of(listener, shell, lock_new_surface);
-	struct wlr_session_lock_surface_v1 *ls = data;
-	struct wlr_box b = {0};
-	wlr_output_layout_get_box(shell->output_layout, ls->output, &b);
-	struct wlr_scene_tree *t = wlr_scene_subsurface_tree_create(shell->lock_tree, ls->surface);
-	if (t != NULL) wlr_scene_node_set_position(&t->node, b.x, b.y);
-	wlr_session_lock_surface_v1_configure(ls, b.width, b.height);
-	// the keyboard goes to the locker on the screen in use (the first one until then)
-	struct wlr_surface *focused = shell->seat->keyboard_state.focused_surface;
-	struct output *fs = focus_screen(shell);
-	if (focused == NULL || wlr_session_lock_surface_v1_try_from_wlr_surface(focused) == NULL ||
-			(fs != NULL && fs->wlr_output == ls->output)) {
-		lock_focus(shell, ls->surface);
-	}
-}
-
-static void lock_detach(struct shell *shell) {
-	wl_list_remove(&shell->lock_new_surface.link);
-	wl_list_remove(&shell->lock_unlock.link);
-	wl_list_remove(&shell->lock_destroy.link);
-	shell->lock = NULL;
-}
-
-static void lock_unlock(struct wl_listener *listener, void *data) {
-	struct shell *shell = wl_container_of(listener, shell, lock_unlock);
-	(void)data;
-	lock_detach(shell);
-	shell->locked = false;
-	if (shell->lock_tree != NULL) {
-		wlr_scene_node_destroy(&shell->lock_tree->node);
-		shell->lock_tree = NULL;
-	}
-	wlr_seat_keyboard_clear_focus(shell->seat);
-	focus_toplevel(session_terminal(shell));
-	process_cursor_motion(shell, (uint32_t)now_ms());
-}
-
-static void lock_destroy(struct wl_listener *listener, void *data) {
-	struct shell *shell = wl_container_of(listener, shell, lock_destroy);
-	(void)data;
-	lock_detach(shell);
-	if (!shell->locked) return;
-	// the locker died locked: still locked; another one, at most once a second
-	wlr_log(WLR_ERROR, "the locker went away without unlocking: the session stays locked");
-	wlr_seat_keyboard_clear_focus(shell->seat);
-	if (now_ms() - shell->lock_respawned > 1000) {
-		shell->lock_respawned = now_ms();
-		spawn("exec carbonian-lock");
-	}
-}
-
-static void new_lock(struct wl_listener *listener, void *data) {
-	struct shell *shell = wl_container_of(listener, shell, new_lock);
-	struct wlr_session_lock_v1 *lock = data;
-	if (shell->lock != NULL || shell->greeter_mode) {   // one locker at a time
-		wlr_session_lock_v1_destroy(lock);
-		return;
-	}
-	shell->lock = lock;
-	shell->locked = true;
-	lock_cover(shell);
-	wlr_seat_keyboard_clear_focus(shell->seat);
-	wlr_seat_pointer_clear_focus(shell->seat);
-	shell->lock_new_surface.notify = lock_new_surface;
-	wl_signal_add(&lock->events.new_surface, &shell->lock_new_surface);
-	shell->lock_unlock.notify = lock_unlock;
-	wl_signal_add(&lock->events.unlock, &shell->lock_unlock);
-	shell->lock_destroy.notify = lock_destroy;
-	wl_signal_add(&lock->events.destroy, &shell->lock_destroy);
-	wlr_session_lock_v1_send_locked(lock);
 }
 
 // pointer-constraints: the pointer locked (a game, Blender orbiting) or kept inside a region of
@@ -2602,7 +2500,6 @@ static void displays_save(struct shell *shell) {
 }
 
 static void place_toplevel(struct toplevel *toplevel);
-static struct toplevel *session_terminal(struct shell *shell);
 
 // The other screens (extend) show the background, over the spaces: a space sliding out of the main
 // screen (a swipe, Super+Left/Right) would otherwise slide onto the screen beside it.
@@ -3281,7 +3178,7 @@ static void place_toplevel(struct toplevel *toplevel) {
 	center_toplevel(toplevel);
 }
 
-static struct toplevel *session_terminal(struct shell *shell) {
+struct toplevel *session_terminal(struct shell *shell) {
 	struct toplevel *top;
 	wl_list_for_each(top, &shell->toplevels, link) {
 		if (!top->floating && !top->sheet && !top->screen_term) return top;

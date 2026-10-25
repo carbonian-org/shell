@@ -453,3 +453,4 @@ void anim_set(int mode);
 void anim_save(void);
 void anim_tell_apps(void);
 const char *screens_set(struct shell *shell, const char *what, const char *arg2, char *out, size_t n);
+struct toplevel *session_terminal(struct shell *shell);
