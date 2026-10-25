@@ -401,3 +401,6 @@ struct wlr_box output_box(struct shell *shell, struct output *o);
 struct output *focus_screen(struct shell *shell);
 void sheet_set(struct sheet *sheet, bool open);
 float ease_out(float t);   // the animation curve (animations.conf) at t in 0..1
+void set_fullscreen(struct toplevel *toplevel, bool on);
+void set_console(struct toplevel *toplevel, bool console);
+void dock_toggle_space(struct toplevel *toplevel);

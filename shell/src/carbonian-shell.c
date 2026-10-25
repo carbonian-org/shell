@@ -124,6 +124,7 @@
 #include "palette.h"
 #include "controls.h"
 #include "shell.h"
+#include "rules.h"
 #include "style.h"
 #include "toasts.h"
 
@@ -188,7 +189,6 @@ static void fit_background(struct shell *shell) {
 pid_t spawn(const char *cmd);
 static struct wlr_scene_buffer *picture_of(struct toplevel *term, struct wlr_scene_tree *parent);
 static bool overview_up(struct shell *shell);
-static bool rules_keep_prefix(struct toplevel *toplevel);
 static void overview_reorder(struct shell *shell, int dx);
 static void focus_toplevel(struct toplevel *toplevel);
 static void idle_activity(struct shell *shell);
@@ -837,10 +837,7 @@ static void keyboard_handle_modifiers(struct wl_listener *listener, void *data) 
 }
 
 static void toggle_maximize(struct toplevel *toplevel);
-static void set_fullscreen(struct toplevel *toplevel, bool on);
 static void dock_toggle_float(struct toplevel *toplevel);
-static void dock_toggle_space(struct toplevel *toplevel);
-static void set_console(struct toplevel *toplevel, bool console);
 void sheet_set(struct sheet *sheet, bool open);
 static const char *screens_set(struct shell *shell, const char *what, const char *arg2, char *out, size_t n);
 static struct sheet *sheet_of_pid(struct shell *shell, pid_t pid);
@@ -849,7 +846,6 @@ static void sheet_resize(struct sheet *sheet);
 static void sheet_mapped(struct toplevel *toplevel);
 static void sheet_gone(struct toplevel *toplevel);
 static bool overview_up(struct shell *shell);
-static bool rules_keep_prefix(struct toplevel *toplevel);
 static void overview_open(struct shell *shell);
 static void overview_close(struct shell *shell);
 static void overview_go(struct shell *shell, int choice);
@@ -4040,7 +4036,7 @@ static struct toplevel *session_terminal(struct shell *shell) {
 // Every docked app has a console: its tmux pane. Showing it hides the app (only a handle is
 // left over the pane's corner) and gives the keyboard to the terminal on that pane; going back
 // shows the app and gives the keyboard to it.
-static void set_console(struct toplevel *toplevel, bool console) {
+void set_console(struct toplevel *toplevel, bool console) {
 	if (!toplevel->docked || toplevel->console == console) return;
 	struct shell *shell = toplevel->shell;
 	toplevel->console = console;
@@ -4080,7 +4076,7 @@ static void dock_toggle_float(struct toplevel *toplevel) {
 // A space of its own: tmux break-pane moves the guest's pane to a window of its own (the window
 // keeps a new shell when the pane was its only one); back home, join-pane puts it next to the
 // window it came from. Each switch of window slides (see the spaces below).
-static void dock_toggle_space(struct toplevel *toplevel) {
+void dock_toggle_space(struct toplevel *toplevel) {
 	struct shell *shell = toplevel->shell;
 	const struct dock_pane *pane = shell->dock ? dock_pane_by_id(shell->dock, toplevel->pane) : NULL;
 	if (pane == NULL) return;
@@ -4823,72 +4819,6 @@ static void ftl_destroy(struct toplevel *toplevel) {
 	toplevel->ftl = NULL;
 }
 
-// ---- window rules: rules.conf, `rule PATTERN ACTION`, the user's first (~/.config/carbonian), then
-// /etc/carbonian; the first rule that matches a new window wins. PATTERN is a glob on the app_id,
-// or title:GLOB on the title; ACTION is space (a space of its own), fullscreen, or console (starts
-// minimized, in its pane's console) ----
-
-static void rules_load(struct shell *shell) {
-	shell->nrules = 0;
-	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-	char user[512] = "";
-	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/rules.conf", xdg);
-	else if (home) snprintf(user, sizeof user, "%s/.config/carbonian/rules.conf", home);
-	const char *files[] = {user, "/etc/carbonian/rules.conf"};
-	for (int i = 0; i < 2; i++) {
-		FILE *f = files[i][0] ? fopen(files[i], "r") : NULL;
-		if (f == NULL) continue;
-		char line[300];
-		while (fgets(line, sizeof line, f) && shell->nrules < MAX_RULES) {
-			char key[16], pat[96], act[16];
-			if (line[0] == '#' || sscanf(line, "%15s %95s %15s", key, pat, act) != 3 || strcmp(key, "rule") != 0) continue;
-			struct window_rule *r = &shell->rules[shell->nrules];
-			if (strncmp(pat, "title:", 6) == 0) { r->title = true; snprintf(r->pat, sizeof r->pat, "%s", pat + 6); }
-			else { r->title = false; snprintf(r->pat, sizeof r->pat, "%s", pat); }
-			if (strcmp(act, "space") == 0) r->action = RULE_SPACE;
-			else if (strcmp(act, "fullscreen") == 0) r->action = RULE_FULLSCREEN;
-			else if (strcmp(act, "console") == 0) r->action = RULE_CONSOLE;
-			else if (strcmp(act, "keys") == 0) r->action = RULE_KEYS;
-			else continue;
-			shell->nrules++;
-		}
-		fclose(f);
-	}
-}
-
-static bool rule_matches(const struct window_rule *r, struct toplevel *toplevel) {
-	const char *what = r->title ? toplevel->xdg_toplevel->title : toplevel->xdg_toplevel->app_id;
-	if (what == NULL) return false;
-	char lw[200], lp[96];   // the match ignores case
-	snprintf(lw, sizeof lw, "%s", what);
-	snprintf(lp, sizeof lp, "%s", r->pat);
-	for (char *c = lw; *c; c++) *c = (char)tolower((unsigned char)*c);
-	for (char *c = lp; *c; c++) *c = (char)tolower((unsigned char)*c);
-	return fnmatch(lp, lw, 0) == 0;
-}
-
-// `rule PATTERN keys`: the app keeps the tmux prefix (Ctrl+B) for itself; Alt+key stays tmux's
-static bool rules_keep_prefix(struct toplevel *toplevel) {
-	struct shell *shell = toplevel->shell;
-	for (int i = 0; i < shell->nrules; i++) {
-		if (shell->rules[i].action == RULE_KEYS && rule_matches(&shell->rules[i], toplevel)) return true;
-	}
-	return false;
-}
-
-static void rules_apply(struct toplevel *toplevel) {
-	struct shell *shell = toplevel->shell;
-	for (int i = 0; i < shell->nrules; i++) {
-		const struct window_rule *r = &shell->rules[i];
-		if (r->action == RULE_KEYS || !rule_matches(r, toplevel)) continue;
-		switch (r->action) {
-		case RULE_SPACE: if (toplevel->docked && toplevel->home_window[0] == 0) dock_toggle_space(toplevel); break;
-		case RULE_FULLSCREEN: set_fullscreen(toplevel, true); break;
-		case RULE_CONSOLE: set_console(toplevel, true); break;
-		}
-		return;
-	}
-}
 
 static void toplevel_map(struct wl_listener *listener, void *data) {
 	struct toplevel *toplevel = wl_container_of(listener, toplevel, map);
@@ -5096,7 +5026,7 @@ static void toplevel_request_state(struct wl_listener *listener, void *data) {
 // goes home next to the panes it left, its pane's size again. A guest of its own has no space:
 // it covers the screen, over everything, until it comes back. The session's terminal is always
 // full screen already.
-static void set_fullscreen(struct toplevel *toplevel, bool on) {
+void set_fullscreen(struct toplevel *toplevel, bool on) {
 	struct shell *shell = toplevel->shell;
 	if (!toplevel->floating || toplevel->sheet || toplevel->fullscreen == on) {
 		if (toplevel->xdg_toplevel->base->initialized) wlr_xdg_surface_schedule_configure(toplevel->xdg_toplevel->base);
