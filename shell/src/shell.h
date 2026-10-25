@@ -409,6 +409,11 @@ struct thumb_part {   // see gpu_thumb
 extern const char *const anim_names[];   // the animation speeds, by index (anim_index)
 struct wlr_idle_inhibitor_v1;
 
+#ifndef SLIDE_MS
+#define SLIDE_MS 560
+#endif
+#define DOTS_AFTER_MS 700
+
 // Functions of the core (carbonian-shell.c) that modules split out of it call.
 pid_t spawn(const char *cmd);
 long now_ms(void);
@@ -456,3 +461,9 @@ const char *screens_set(struct shell *shell, const char *what, const char *arg2,
 struct toplevel *session_terminal(struct shell *shell);
 pixman_image_t *gpu_thumb(struct shell *shell, int full_w, int full_h, const struct thumb_part *parts, int n, int w, int h);
 struct wlr_buffer *space_picture(struct shell *shell);
+void dock_place(struct toplevel *toplevel, const struct dock_pane *pane);
+void dock_apply(struct shell *shell, const struct dock_state *st);
+void status_update(struct shell *shell);
+struct wlr_scene_buffer *picture_of(struct toplevel *term, struct wlr_scene_tree *parent);
+uint32_t dock_resize(struct toplevel *toplevel, const struct dock_pane *pane);
+void status_hold(struct shell *shell, const struct dock_state *st);

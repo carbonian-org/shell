@@ -139,6 +139,7 @@
 #include "hotcorner.h"
 #include "overview_glue.h"
 #include "thumbs.h"
+#include "slide.h"
 
 // ---- layout: everything is full screen ----
 
@@ -199,13 +200,9 @@ static void fit_background(struct shell *shell) {
 }
 
 pid_t spawn(const char *cmd);
-static struct wlr_scene_buffer *picture_of(struct toplevel *term, struct wlr_scene_tree *parent);
 static struct wlr_keyboard_shortcuts_inhibitor_v1 *kbd_inhibitor_active(struct shell *shell);
 static void kbd_inhibit_refresh(struct shell *shell);
 long now_ms(void);
-#ifndef SLIDE_MS
-#define SLIDE_MS 560
-#endif
 
 
 // the screen under a point (NULL: none, or the main one)
@@ -2598,7 +2595,7 @@ static void center_toplevel(struct toplevel *toplevel) {
 }
 
 // asks a docked guest for the size of its pane; the configure's serial, or 0 when it has it
-static uint32_t dock_resize(struct toplevel *toplevel, const struct dock_pane *pane) {
+uint32_t dock_resize(struct toplevel *toplevel, const struct dock_pane *pane) {
 	struct wlr_box r;
 	dock_rect(toplevel->shell, pane, &r);
 	int B = frame_border(toplevel->frame), T = title_height(toplevel);
@@ -2611,7 +2608,7 @@ static uint32_t dock_resize(struct toplevel *toplevel, const struct dock_pane *p
 }
 
 // a docked guest sits over its pane (and shows only when its pane does); any other guest is centred
-static void dock_place(struct toplevel *toplevel, const struct dock_pane *pane) {
+void dock_place(struct toplevel *toplevel, const struct dock_pane *pane) {
 	struct shell *shell = toplevel->shell;
 	if (fullscreen_place(toplevel, pane)) return;   // its pane waits for it
 	struct wlr_box r;
@@ -2733,7 +2730,7 @@ void dock_toggle_space(struct toplevel *toplevel) {
 
 // every docked guest goes where its pane is (the ones sliding out stay with the picture), and
 // the keyboard follows
-static void dock_apply(struct shell *shell, const struct dock_state *st) {
+void dock_apply(struct shell *shell, const struct dock_state *st) {
 	bool any = false;
 	struct toplevel *top, *tmp;
 	wl_list_for_each_safe(top, tmp, &shell->toplevels, link) {
@@ -2758,8 +2755,6 @@ static void dock_apply(struct shell *shell, const struct dock_state *st) {
 // compositor takes a picture of the terminal at once (before foot draws the new window), and the
 // picture slides out while the space on screen slides in, ease-in-out, like the Mac. ----
 
-#define SLIDE_MS 560
-#define DOTS_AFTER_MS 700
 
 float ease_in_out(float t) {
 	return t < 0.5f ? 4 * t * t * t : 1 - powf(-2 * t + 2, 3) / 2;
@@ -2767,7 +2762,7 @@ float ease_in_out(float t) {
 
 // the terminal as it is now, without a copy: its current buffer, held by the picture (the
 // terminal draws into new ones meanwhile; a copy of 1920x1080 costs a Pi 2 tens of ms)
-static struct wlr_scene_buffer *picture_of(struct toplevel *term, struct wlr_scene_tree *parent) {
+struct wlr_scene_buffer *picture_of(struct toplevel *term, struct wlr_scene_tree *parent) {
 	struct wlr_surface *surface = term->xdg_toplevel->base->surface;
 	if (surface->buffer == NULL) return NULL;
 	struct wlr_scene_buffer *pic = wlr_scene_buffer_create(parent, &surface->buffer->base);
@@ -2830,7 +2825,7 @@ bool band_copy(struct canvas *c, struct wlr_texture *tex, int y) {
 
 // the terminal drew again: the still status row copies its latest pixels (a band: holding the
 // terminal's buffer instead would make each of its frames a new texture, a full upload)
-static void status_update(struct shell *shell) {
+void status_update(struct shell *shell) {
 	struct toplevel *term = terminal_toplevel(shell);
 	if (shell->status == NULL || term == NULL || shell->status_seen == shell->term_commits) return;
 	shell->status_seen = shell->term_commits;
@@ -2840,7 +2835,7 @@ static void status_update(struct shell *shell) {
 // The status line stays still while the spaces slide, like the Mac's menu bar: the picture of
 // the outgoing space is cut above it, and the terminal's own status row is shown on top, fixed,
 // copied from its live buffer (so it shows the space coming in as soon as tmux draws it).
-static void status_hold(struct shell *shell, const struct dock_state *st) {
+void status_hold(struct shell *shell, const struct dock_state *st) {
 	int y;
 	struct toplevel *term = terminal_toplevel(shell);
 	if (shell->status != NULL || shell->snap == NULL || term == NULL || !status_row(shell, st, &y)) return;
@@ -2906,228 +2901,6 @@ static void __attribute__((unused)) draw_dots(struct shell *shell, const struct 
 	shell->dots = c;
 }
 
-// A guest whose pane went to the space coming in moves there once it has drawn itself at the
-// new size, so it never slides in stretched or cut; until then it stays with the picture.
-static void slide_arrive(struct toplevel *top) {
-	struct shell *shell = top->shell;
-	top->arriving = false;
-	top->leaving = false;
-	wlr_scene_node_reparent(&top->frame_tree->node, shell->live);
-	const struct dock_pane *pane = dock_pane_by_id(shell->dock, top->pane);
-	if (pane != NULL) dock_place(top, pane);
-}
-
-static void slide_go(struct shell *shell) {
-	shell->slide_hold = false;
-	shell->slide_start = now_ms();
-	wl_event_source_timer_update(shell->slide_timer, 1);
-}
-
-static void slide_arrive_all(struct shell *shell) {
-	struct toplevel *top;
-	wl_list_for_each(top, &shell->toplevels, link) {
-		if (top->arriving) slide_arrive(top);
-	}
-	if (shell->slide_hold) slide_go(shell);
-}
-
-// a guest committed: if it was waiting for its new size, it may come in now
-static void slide_guest_commit(struct toplevel *top) {
-	if (!top->arriving || top->xdg_toplevel->base->current.configure_serial < top->arrive_serial) return;
-	struct shell *shell = top->shell;
-	slide_arrive(top);
-	struct toplevel *other;
-	wl_list_for_each(other, &shell->toplevels, link) {
-		if (other->arriving) return;
-	}
-	if (shell->slide_hold) slide_go(shell);
-}
-
-
-static void slide_finish(struct shell *shell) {
-	if (shell->slide_start && shell->frames > 0 && access("/tmp/carbonian-debug-slide", F_OK) == 0) {
-		fprintf(stderr, "slide: %d frames, %.1f ms apart on average, worst %ld ms\n", shell->frames,
-			(double)shell->frame_sum / shell->frames, shell->frame_worst);
-	}
-	shell->frames = 0;
-	shell->frame_last = shell->frame_sum = shell->frame_worst = 0;
-	shell->slide_pending = false;
-	shell->slide_hold = false;
-	shell->slide_start = 0;
-	if (shell->snap) {
-		wlr_scene_node_destroy(&shell->snap->node);
-		shell->snap = NULL;
-	}
-	if (shell->status) {
-		canvas_destroy(shell->status);
-		shell->status = NULL;
-	}
-	float one = 1;   // a reduced slide faded what it held: whole again before it goes back
-	wlr_scene_node_for_each_buffer(&shell->leaving->node, set_buffer_opacity, &one);
-	struct toplevel *top;
-	wl_list_for_each(top, &shell->toplevels, link) {
-		if (top->leaving) {
-			wlr_scene_node_reparent(&top->frame_tree->node, shell->live);
-			top->leaving = false;
-		}
-		top->arriving = false;
-	}
-	wlr_scene_node_set_position(&shell->leaving->node, 0, 0);
-	wlr_scene_node_set_position(&shell->live->node, 0, 0);
-	wlr_scene_node_set_enabled(&shell->live->node, true);
-	shell->slide_from = 0;
-	if (shell->dock) dock_apply(shell, dock_get(shell->dock));   // the ones that left hide now
-}
-
-static int slide_tick(void *data) {
-	struct shell *shell = data;
-	long now = now_ms();
-	bool more = false;
-	if (shell->slide_pending) {
-		if (now > shell->slide_deadline) slide_finish(shell);
-		else more = true;
-	}
-	if (shell->slide_hold) {   // a guest coming in is late with its new size: it comes as it is
-		if (now > shell->slide_hold_until) slide_arrive_all(shell);
-		more = true;
-	}
-	status_update(shell);
-	if (shell->slide_start) {
-		float t = anim_t(now - shell->slide_start, SLIDE_MS);
-		if (t > 1) t = 1;
-		float e = ease_in_out(t);
-		int W = screen_box(shell).width, from = shell->slide_from;
-		int out = (int)lroundf(from + (-shell->slide_dir * W - from) * e);   // a swipe left it at `from`
-		if (anim_reduced) {   // no motion: the old space fades out over the new one
-			float o = 1 - e;
-			wlr_scene_node_for_each_buffer(&shell->leaving->node, set_buffer_opacity, &o);
-			out = 0;
-		}
-		wlr_scene_node_set_position(&shell->leaving->node, out, 0);
-		wlr_scene_node_set_position(&shell->live->node, anim_reduced ? 0 : out + shell->slide_dir * W, 0);
-		if (t >= 1) slide_finish(shell);
-		else more = true;
-	}
-	if (shell->dots) {
-		long in = now - shell->dots_start, out = shell->dots_until - now;
-		float a = in < 180 ? in / 180.0f : out < 350 ? out / 350.0f : 1;
-		if (out <= 0) {
-			canvas_destroy(shell->dots);
-			shell->dots = NULL;
-		} else {
-			canvas_set_opacity(shell->dots, a < 0 ? 0 : a);
-			more = true;
-		}
-	}
-	if (more) wl_event_source_timer_update(shell->slide_timer, 16);
-	return 0;
-}
-
-// tmux said the session switched windows: the picture now, the direction with the answer
-static void slide_begin(void *data) {
-	struct shell *shell = data;
-	if (access("/tmp/carbonian-debug-slide", F_OK) == 0) {
-		fprintf(stderr, "slide_begin: window %d, pending %d, start %ld\n", shell->window_index,
-			shell->slide_pending, shell->slide_start);
-	}
-	if (shell->greeter != NULL) return;
-	if (shell->slide_pending || shell->slide_hold || shell->slide_start) slide_finish(shell);   // a switch on a switch
-	struct toplevel *term = terminal_toplevel(shell);
-	if (term == NULL) return;
-	// the session just began: the terminal is still fading in, and a slide would show a picture of
-	// it at full strength over the fade (it blinked); the first window needs no slide
-	if (term->fade != NULL) return;
-	// a swipe may have the space part way out: the picture is taken where it would be at rest,
-	// and the outgoing side starts where the space was
-	shell->slide_from = shell->live->node.x;
-	wlr_scene_node_set_position(&shell->live->node, 0, 0);
-	if (shell->overview == NULL && shell->frame_font != NULL) {
-		shell->overview = overview_create(wl_display_get_event_loop(shell->display), shell->above, shell->frame_font);
-	}
-	if (shell->overview != NULL && shell->window_index >= 0) {   // for the overview: as it was left
-		overview_keep(shell->overview, shell->window_index, space_picture(shell));
-	}
-	if (shell->swipe_timer) wl_event_source_timer_update(shell->swipe_timer, 0);
-	swipe_peek_hide(shell);
-	wlr_scene_node_set_position(&shell->live->node, 0, 0);
-	wlr_scene_node_set_position(&shell->leaving->node, shell->slide_from, 0);
-	shell->snap = picture_of(term, shell->leaving);
-	if (shell->snap == NULL) {
-		wlr_scene_node_set_position(&shell->leaving->node, 0, 0);
-		shell->slide_from = 0;
-		return;
-	}
-	struct toplevel *top;
-	wl_list_for_each(top, &shell->toplevels, link) {   // the guests on screen go with the picture
-		if (access("/tmp/carbonian-debug-slide", F_OK) == 0 && top->docked) {
-			fprintf(stderr, "slide_begin guest %s: enabled %d, in live %d\n", top->pane,
-				top->frame_tree->node.enabled, top->frame_tree->node.parent == shell->live);
-		}
-		if (top->docked && top->frame_tree->node.enabled && top->frame_tree->node.parent == shell->live) {
-			wlr_scene_node_reparent(&top->frame_tree->node, shell->leaving);
-			top->leaving = true;
-		}
-	}
-	wlr_scene_node_set_enabled(&shell->live->node, false);   // the picture covers until we know the way
-	shell->slide_pending = true;
-	shell->slide_deadline = now_ms() + 300;
-	wl_event_source_timer_update(shell->slide_timer, 16);
-}
-
-// with tmux's answer: which window is on screen now, so which way to slide
-static void slide_follow(struct shell *shell, const struct dock_state *st) {
-	if (!st->valid) return;
-	int active = -1, count = 0, pos = 0;
-	int seen[DOCK_MAX_PANES];
-	for (int i = 0; i < st->npanes; i++) {
-		if (st->panes[i].window_active) active = st->panes[i].window_index;
-		bool dup = false;
-		for (int j = 0; j < count; j++) dup |= seen[j] == st->panes[i].window_index;
-		if (!dup) seen[count++] = st->panes[i].window_index;
-	}
-	for (int j = 0; j < count; j++) pos += seen[j] < active;
-	int before = shell->window_index;
-	shell->window_index = active;
-	if (access("/tmp/carbonian-debug-slide", F_OK) == 0 && shell->slide_pending) {
-		fprintf(stderr, "slide_follow: %d -> %d\n", before, active);
-	}
-	if (!shell->slide_pending) return;
-	if (before < 0 || active < 0 || active == before) {
-		slide_finish(shell);
-		return;
-	}
-	shell->slide_pending = false;
-	shell->slide_dir = active > before ? 1 : -1;
-	// a guest whose pane went to the new window (a space of its own, or home) comes in with it,
-	// once it has its new size: the slide waits for it (a little)
-	struct toplevel *top;
-	wl_list_for_each(top, &shell->toplevels, link) {
-		if (!top->leaving) continue;
-		const struct dock_pane *pane = dock_pane_by_id(shell->dock, top->pane);
-		if (pane == NULL || !pane->window_active) continue;
-		uint32_t serial = dock_resize(top, pane);
-		if (serial == 0) {
-			slide_arrive(top);
-		} else {
-			top->arriving = true;
-			top->arrive_serial = serial;
-			shell->slide_hold = true;
-		}
-	}
-	int W = screen_box(shell).width;
-	wlr_scene_node_set_position(&shell->live->node, shell->slide_dir * W, 0);   // off screen yet
-	wlr_scene_node_set_enabled(&shell->live->node, true);
-	status_hold(shell, st);
-	(void)pos;   // the dots (draw_dots) are off: the status line shows the spaces already
-	shell->dots_start = now_ms();
-	shell->dots_until = shell->dots_start + SLIDE_MS + DOTS_AFTER_MS + 250;
-	if (shell->slide_hold) {
-		shell->slide_hold_until = now_ms() + 250;
-		wl_event_source_timer_update(shell->slide_timer, 1);
-	} else {
-		slide_go(shell);
-	}
-}
 
 // the terminal takes whole rows (tmux's cell height), and the bar's colour fills what is left under it
 static void terminal_fit(struct shell *shell) {
