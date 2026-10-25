@@ -405,6 +405,10 @@ struct thumb_part {   // see gpu_thumb
 #define GRIP_REACH_Y 44
 #define GRIP_STRIP 16   // the strip under the widgets' content that holds the pill (px)
 
+#define ANIM_MODES 4
+extern const char *const anim_names[];   // the animation speeds, by index (anim_index)
+struct wlr_idle_inhibitor_v1;
+
 // Functions of the core (carbonian-shell.c) that modules split out of it call.
 pid_t spawn(const char *cmd);
 long now_ms(void);
@@ -437,3 +441,15 @@ pixman_image_t *scaled_image(pixman_image_t *src, int w);
 void startup_mark(const char *what);
 void corner_glow_drop(struct shell *shell);
 void screen_covers(struct shell *shell);
+void awake_save(struct shell *shell);
+void idle_inhibit_update(struct shell *shell, struct wlr_idle_inhibitor_v1 *going);
+void scale_save(struct shell *shell, struct output *out);
+void screens_apply(struct shell *shell);
+bool output_internal(struct wlr_output *o);
+bool output_turn_on(struct shell *shell, struct wlr_output *o, struct wlr_output_mode *mode);
+void hotspot_conf_load(struct shell *shell);
+int anim_index(void);
+void anim_set(int mode);
+void anim_save(void);
+void anim_tell_apps(void);
+const char *screens_set(struct shell *shell, const char *what, const char *arg2, char *out, size_t n);

@@ -133,6 +133,7 @@
 #include "capture.h"
 #include "gestures.h"
 #include "sheets.h"
+#include "ctl.h"
 
 // ---- layout: everything is full screen ----
 
@@ -197,7 +198,6 @@ static struct wlr_scene_buffer *picture_of(struct toplevel *term, struct wlr_sce
 static void overview_reorder(struct shell *shell, int dx);
 static struct wlr_keyboard_shortcuts_inhibitor_v1 *kbd_inhibitor_active(struct shell *shell);
 static void kbd_inhibit_refresh(struct shell *shell);
-static bool output_turn_on(struct shell *shell, struct wlr_output *o, struct wlr_output_mode *mode);
 long now_ms(void);
 #ifndef SLIDE_MS
 #define SLIDE_MS 560
@@ -280,18 +280,17 @@ static void osd_show(struct shell *shell, const char *msg) {
 float anim_factor = 1;
 bool anim_reduced = false;
 static int anim_mode = 0;   // index in anim_names
-static const char *const anim_names[] = {"normal", "fast", "reduced", "off"};
+const char *const anim_names[] = {"normal", "fast", "reduced", "off"};
 static const float anim_factors[] = {1, 0.5f, 0.6f, 0};
-#define ANIM_MODES 4
 
-static void anim_set(int mode) {
+void anim_set(int mode) {
 	anim_mode = mode;
 	anim_factor = anim_factors[mode];
 	anim_reduced = mode == 2;
 }
 
 // GTK and the apps that read GNOME's settings (and the settings portal) animate less too
-static void anim_tell_apps(void) {
+void anim_tell_apps(void) {
 	char cmd[160];
 	snprintf(cmd, sizeof cmd, "gsettings set org.gnome.desktop.interface enable-animations %s >/dev/null 2>&1",
 		anim_mode >= 2 ? "false" : "true");
@@ -305,7 +304,7 @@ static void anim_path(char *path, size_t n) {
 	else path[0] = 0;
 }
 
-static int anim_index(void) {
+int anim_index(void) {
 	return anim_mode;
 }
 
@@ -361,7 +360,7 @@ static void anim_load(struct shell *shell) {
 	fclose(f);
 }
 
-static void anim_save(void) {
+void anim_save(void) {
 	char path[512];
 	anim_path(path, sizeof path);
 	if (!path[0]) return;
@@ -696,7 +695,6 @@ static void keyboard_handle_modifiers(struct wl_listener *listener, void *data) 
 static void toggle_maximize(struct toplevel *toplevel);
 static void dock_toggle_float(struct toplevel *toplevel);
 void sheet_set(struct sheet *sheet, bool open);
-static const char *screens_set(struct shell *shell, const char *what, const char *arg2, char *out, size_t n);
 static void overview_go(struct shell *shell, int choice);
 static void overview_hidden(void *data);
 static pixman_image_t *gpu_thumb(struct shell *shell, int full_w, int full_h,
@@ -1052,7 +1050,6 @@ static void configure_pointer(struct wlr_input_device *device) {
 	}
 }
 
-static void screens_apply(struct shell *shell);
 
 struct lid {
 	struct shell *shell;
@@ -1261,7 +1258,7 @@ struct idle_inhibitor {
 	struct wl_listener destroy;
 };
 
-static void idle_inhibit_update(struct shell *shell, struct wlr_idle_inhibitor_v1 *going) {
+void idle_inhibit_update(struct shell *shell, struct wlr_idle_inhibitor_v1 *going) {
 	bool inhibited = shell->awake;
 	struct wlr_idle_inhibitor_v1 *in;
 	wl_list_for_each(in, &shell->idle_inhibit->inhibitors, link) {
@@ -1312,7 +1309,7 @@ static void awake_load(struct shell *shell) {
 	}
 }
 
-static void awake_save(struct shell *shell) {
+void awake_save(struct shell *shell) {
 	char path[512], dir[512];
 	awake_path(path, sizeof path);
 	if (!path[0]) return;
@@ -1645,7 +1642,7 @@ static void hotspot_conf_read(struct shell *shell, const char *path) {
 }
 
 // the defaults, then /etc/carbonian/hotspot.conf, then the user's
-static void hotspot_conf_load(struct shell *shell) {
+void hotspot_conf_load(struct shell *shell) {
 	shell->hotcorner_corner = 0;
 	shell->hotcorner_ms = HOTCORNER_MS;
 	shell->corner_glow_off = false;
@@ -2441,7 +2438,6 @@ static void output_request_state(struct wl_listener *listener, void *data) {
 	wlr_output_commit_state(output->wlr_output, event->state);
 }
 
-static void screens_apply(struct shell *shell);
 static void displays_load(struct shell *shell);
 static void screen_leaves(struct shell *shell, struct output *out, bool in_use);
 
@@ -2499,7 +2495,7 @@ static void greeter_done(void *data) {
 // seen starts in extend, the panel as the main screen. The login screen uses extend.
 static const char *const display_names[] = {"extend", "mirror", "internal", "external"};
 
-static bool output_internal(struct wlr_output *o) {
+bool output_internal(struct wlr_output *o) {
 	return strncmp(o->name, "eDP", 3) == 0 || strncmp(o->name, "LVDS", 4) == 0 || strncmp(o->name, "DSI", 3) == 0;
 }
 
@@ -2795,7 +2791,7 @@ static void scale_load(struct shell *shell, struct output *out) {
 	fclose(f);
 }
 
-static void scale_save(struct shell *shell, struct output *out) {
+void scale_save(struct shell *shell, struct output *out) {
 	char path[512], tmp[520], key[200], line[300], k[200];
 	scales_path(path, sizeof path);
 	if (!path[0]) return;
@@ -2820,7 +2816,7 @@ static void scale_save(struct shell *shell, struct output *out) {
 	(void)shell;
 }
 
-static bool output_turn_on(struct shell *shell, struct wlr_output *o, struct wlr_output_mode *mode) {
+bool output_turn_on(struct shell *shell, struct wlr_output *o, struct wlr_output_mode *mode) {
 	struct wlr_output_state st;
 	wlr_output_state_init(&st);
 	wlr_output_state_set_enabled(&st, true);
@@ -2836,7 +2832,7 @@ static bool output_turn_on(struct shell *shell, struct wlr_output *o, struct wlr
 	return ok;
 }
 
-static void screens_apply(struct shell *shell) {
+void screens_apply(struct shell *shell) {
 	int n_int = 0, n_ext = 0;
 	struct output *out;
 	wl_list_for_each(out, &shell->outputs, link) {
@@ -2919,7 +2915,7 @@ static void screens_apply(struct shell *shell) {
 }
 
 // "next": extend, mirror, external, internal, and round again (with one screen: nothing to change)
-static const char *screens_set(struct shell *shell, const char *what, const char *arg2, char *out, size_t n) {
+const char *screens_set(struct shell *shell, const char *what, const char *arg2, char *out, size_t n) {
 	int count = wl_list_length(&shell->outputs);
 	if (what != NULL && strcmp(what, "primary") == 0) {
 		if (arg2 == NULL) return "error: primary NAME (eDP-1, HDMI-A-1, ...) or auto";
@@ -4568,291 +4564,6 @@ pid_t spawn(const char *cmd) {
 		_exit(127);
 	}
 	return pid;
-}
-
-// ---- the control socket: $XDG_RUNTIME_DIR/carbonian-shell.sock ----
-// One line in, one line out ("ok ..." or "error: ..."), and the connection closes: what
-// carbonian-ctl says. The panels (drawer, widgets, quick, launcher) and the overview open or close
-// (alone: the other way; or "open", "close"), "palette" reads the palette again, "state" tells
-// what is open. The login screen has one too (its palette).
-struct ctl_client {
-	struct shell *shell;
-	int fd;
-	struct wl_event_source *source;
-	char buf[2048];
-	size_t len;
-};
-
-static void ctl_close(struct ctl_client *c) {
-	wl_event_source_remove(c->source);
-	close(c->fd);
-	free(c);
-}
-
-static bool ctl_want(const char *arg, bool now, bool *want) {   // "open", "close", or the other way
-	if (arg == NULL) *want = !now;
-	else if (strcmp(arg, "open") == 0) *want = true;
-	else if (strcmp(arg, "close") == 0) *want = false;
-	else return false;
-	return true;
-}
-
-
-static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n) {
-	if (strncmp(line, "toast\t", 6) == 0) {   // toast\tid\turgency\tapp\tsummary\tbody
-		char *f[6] = {0}, *rest = line, *tok;
-		int k = 0;
-		while (k < 6 && rest != NULL) {
-			tok = rest;
-			char *tab = k < 5 ? strchr(rest, '\t') : NULL;   // the body keeps whatever follows
-			if (tab) { *tab = 0; rest = tab + 1; } else rest = NULL;
-			f[k++] = tok;
-		}
-		if (k < 5) return "error: toast\tid\turgency\tapp\tsummary\tbody";
-		toast_add(shell, (uint32_t)strtoul(f[1], NULL, 10), atoi(f[2]), f[3], f[4], k > 5 ? f[5] : "");
-		return "ok";
-	}
-	char *save = NULL, *verb = strtok_r(line, " \t\r", &save), *arg = strtok_r(NULL, " \t\r", &save);
-	if (verb == NULL) return "error: nothing asked";
-	if (strcmp(verb, "lock") == 0) {   // the locker draws (carbonian-lock); already locked: nothing
-		if (shell->greeter_mode || shell->greeter != NULL) return "error: no session here";
-		if (shell->locked) return "ok locked";
-		spawn("exec carbonian-lock");
-		return "ok locking";
-	}
-	if (strcmp(verb, "idle") == 0) {   // on: idle comes (lock, screens off); off: stay awake
-		if (arg != NULL) {
-			if (strcmp(arg, "on") == 0) shell->awake = false;
-			else if (strcmp(arg, "off") == 0) shell->awake = true;
-			else if (strcmp(arg, "toggle") == 0) shell->awake = !shell->awake;
-			else return "error: on, off or toggle";
-			awake_save(shell);
-			idle_inhibit_update(shell, NULL);
-		}
-		return shell->awake ? "ok off" : "ok on";
-	}
-	if (strcmp(verb, "scale") == 0) {   // scale [SCREEN] [1|1.25|1.5|1.75|2|next]: the screen in use by default
-		char *arg2 = strtok_r(NULL, " \t\r", &save);
-		struct output *target = NULL, *o;
-		const char *value = arg;
-		if (arg != NULL) wl_list_for_each(o, &shell->outputs, link) if (strcmp(o->wlr_output->name, arg) == 0) target = o;
-		if (target != NULL) value = arg2;
-		if (target == NULL) target = focus_screen(shell) ? focus_screen(shell) : shell->primary;
-		if (target == NULL) return "error: no screen";
-		if (value != NULL) {
-			static const float steps[] = {1, 1.25f, 1.5f, 1.75f, 2};
-			float want = -1;
-			if (strcmp(value, "next") == 0) {
-				// the next scale that gives whole logical pixels for this mode, and round again
-				struct wlr_output *w = target->wlr_output;
-				int at = 0;
-				for (int i = 0; i < 5; i++) if (fabsf(steps[i] - target->scale) < 0.01f) at = i;
-				for (int k = 1; k <= 5 && want < 0; k++) {
-					float c = steps[(at + k) % 5];
-					float lw = w->width / c, lh = w->height / c;
-					if (fabsf(lw - roundf(lw)) < 0.01f && fabsf(lh - roundf(lh)) < 0.01f) want = c;
-				}
-			} else {
-				want = strtof(value, NULL);
-			}
-			if (want < 0.5f || want > 4) return "error: a scale from 0.5 to 4, or next";
-			target->scale = want;
-			scale_save(shell, target);
-			screens_apply(shell);
-		}
-		snprintf(out, n, "ok %s %.4g", target->wlr_output->name, target->wlr_output->scale);
-		return out;
-	}
-	if (strcmp(verb, "caps") == 0) {   // what this machine gives the shell (carbonian-hwcheck, the survey)
-		struct wlr_renderer *r = shell->renderer;
-		size_t k = (size_t)snprintf(out, n, "ok renderer=%s explicit-sync=%s colour-transform=%s screens=",
-			wlr_renderer_is_gles2(r) ? "gles2" : wlr_renderer_is_pixman(r) ? "pixman" : "vulkan",
-			shell->explicit_sync ? "yes" : "no", r->features.output_color_transform ? "yes" : "no");
-		struct output *o;
-		bool first = true;
-		wl_list_for_each(o, &shell->outputs, link) {
-			struct wlr_output *w = o->wlr_output;
-			if (k >= n) break;
-			k += (size_t)snprintf(out + k, n - k, "%s%s:%dx%d@%d:scale%.2f:gamma%zu:vrr-%s:%s:%s", first ? "" : ",",
-				w->name, w->width, w->height, (w->refresh + 500) / 1000, w->scale, wlr_output_get_gamma_size(w),
-				w->adaptive_sync_supported ? "yes" : "no", output_internal(w) ? "internal" : "external", w->enabled ? "on" : "off");
-			first = false;
-		}
-		return out;
-	}
-	if (strcmp(verb, "shot") == 0) {   // the area picker (the Print key)
-		shot_begin(shell);
-		return "ok";
-	}
-	if (strcmp(verb, "night") == 0) {   // night [on|off|auto|toggle|next] [KELVIN]
-		char *arg2 = strtok_r(NULL, " \t\r", &save);
-		return style_ctl_night(shell, arg, arg2, out, n);
-	}
-	if (strcmp(verb, "rules") == 0) {   // rules [reload]: the window rules again; how many there are
-		if (arg != NULL && strcmp(arg, "reload") == 0) rules_load(shell);
-		snprintf(out, n, "ok %d rules", shell->nrules);
-		return out;
-	}
-	if (strcmp(verb, "filter") == 0) {   // filter [NAME|next|toggle|reload]: the names are filters.conf's and the built-in ones
-		return style_ctl_filter(shell, arg, out, n);
-	}
-	if (strcmp(verb, "style") == 0) {   // style [NAME|next|toggle|reload]: the styles are style.conf's and the built-in ones
-		return style_ctl_style(shell, arg, out, n);
-	}
-	if (strcmp(verb, "power") == 0) {   // the screens off and on again (idle), the layout kept
-		if (arg == NULL) return shell->powered_off ? "ok off" : "ok on";
-		bool off = strcmp(arg, "off") == 0;
-		if (!off && strcmp(arg, "on") != 0) return "error: on or off";
-		if (off == shell->powered_off) return off ? "ok off" : "ok on";
-		struct output *o;
-		wl_list_for_each(o, &shell->outputs, link) {
-			struct wlr_box b = {0};
-			wlr_output_layout_get_box(shell->output_layout, o->wlr_output, &b);
-			if (wlr_box_empty(&b)) continue;   // left out by the mode: stays as it is
-			if (off && o->wlr_output->enabled) {
-				struct wlr_output_state st;
-				wlr_output_state_init(&st);
-				wlr_output_state_set_enabled(&st, false);
-				wlr_output_commit_state(o->wlr_output, &st);
-				wlr_output_state_finish(&st);
-			} else if (!off && !o->wlr_output->enabled) {
-				output_turn_on(shell, o->wlr_output, NULL);
-			}
-		}
-		shell->powered_off = off;
-		if (!off) night_reapply(shell);
-		return off ? "ok off" : "ok on";
-	}
-	if (shell->locked && strcmp(verb, "state") != 0) return "error: locked";
-	struct sheet *sheet = strcmp(verb, "drawer") == 0 ? &shell->drawer : strcmp(verb, "widgets") == 0 ? &shell->widgets :
-		strcmp(verb, "quick") == 0 ? &shell->quick : strcmp(verb, "launcher") == 0 ? &shell->launcher :
-		strcmp(verb, "hotspot") == 0 ? &shell->hotspot : strcmp(verb, "monitor") == 0 ? &shell->monitor : NULL;
-	bool want;
-	if (strcmp(verb, "hotspot") == 0 && arg != NULL && strcmp(arg, "reload") == 0) {   // hotspot.conf again
-		hotspot_conf_load(shell);
-		if (shell->hotspot.top != NULL) sheet_resize(&shell->hotspot);
-		if (shell->monitor.top != NULL) sheet_resize(&shell->monitor);
-		return "ok reloaded";
-	}
-	if (sheet != NULL || strcmp(verb, "overview") == 0) {
-		if (shell->greeter != NULL || shell->dock == NULL) return "error: no session here";
-		bool now = sheet != NULL ? sheet->open : overview_up(shell);
-		if (!ctl_want(arg, now, &want)) return "error: open or close";
-		if (sheet != NULL) sheet_set(sheet, want);
-		else if (want != now) want ? overview_open(shell) : overview_close(shell);
-		return want ? "ok open" : "ok closed";
-	}
-	if (strcmp(verb, "palette") == 0) {
-		handle_palette_signal(0, shell);
-		return "ok";
-	}
-	if (strcmp(verb, "dnd") == 0) {   // do not disturb: on, off, toggle
-		if (arg != NULL) {
-			if (strcmp(arg, "on") == 0) toasts_dnd_set(shell, true);
-			else if (strcmp(arg, "off") == 0) toasts_dnd_set(shell, false);
-			else if (strcmp(arg, "toggle") == 0) toasts_dnd_set(shell, !shell->dnd);
-			else return "error: on, off or toggle";
-		}
-		return shell->dnd ? "ok on" : "ok off";
-	}
-	if (strcmp(verb, "toasts") == 0) {   // top|bottom, pile|queue, or next: the four in turn
-		if (arg != NULL) {
-			if (!toasts_style(shell, arg)) return "error: top, bottom, pile, queue or next";
-		}
-		snprintf(out, n, "ok %s %s", shell->toast_bottom ? "bottom" : "top", shell->toast_queue ? "queue" : "pile");
-		return out;
-	}
-	if (strcmp(verb, "animations") == 0) {
-		if (arg != NULL) {
-			int found = -1;
-			for (int i = 0; i < ANIM_MODES; i++) if (strcmp(arg, anim_names[i]) == 0) found = i;
-			if (strcmp(arg, "next") == 0) found = (anim_index() + 1) % ANIM_MODES;
-			if (found < 0) return "error: normal, fast, reduced, off or next";
-			anim_set(found);
-			anim_save();
-			anim_tell_apps();
-		}
-		snprintf(out, n, "ok %s", anim_names[anim_index()]);
-		return out;
-	}
-	if (strcmp(verb, "hints") == 0) {
-		if (arg != NULL && strcmp(arg, "on") != 0 && strcmp(arg, "off") != 0) return "error: on or off";
-		if (arg != NULL) {
-			shell->hints_off = strcmp(arg, "off") == 0;
-			hints_save(shell);
-			if (shell->hints_off) hints_hide(shell);
-		}
-		return shell->hints_off ? "ok off" : "ok on";
-	}
-	if (strcmp(verb, "display") == 0) return screens_set(shell, arg, strtok_r(NULL, " \t\r", &save), out, n);
-	if (strcmp(verb, "state") == 0) {
-		snprintf(out, n, "ok %s drawer=%d widgets=%d quick=%d launcher=%d overview=%d hotspot=%d monitor=%d",
-			shell->greeter != NULL ? "login" : "session", shell->drawer.open, shell->widgets.open,
-			shell->quick.open, shell->launcher.open, overview_up(shell), shell->hotspot.open, shell->monitor.open);
-		return out;
-	}
-	return "error: unknown (widgets, drawer, quick, launcher, hotspot, monitor, overview, palette, display, hints, animations, toasts, toast, dnd, state)";
-}
-
-static int ctl_readable(int fd, uint32_t mask, void *data) {
-	struct ctl_client *c = data;
-	ssize_t r = (mask & WL_EVENT_READABLE) ? read(fd, c->buf + c->len, sizeof c->buf - 1 - c->len) : 0;
-	if (r <= 0) {
-		ctl_close(c);
-		return 0;
-	}
-	c->len += (size_t)r;
-	c->buf[c->len] = 0;
-	char *nl = strchr(c->buf, '\n');
-	if (nl == NULL && c->len < sizeof c->buf - 1) return 0;   // the rest of the line is coming
-	if (nl != NULL) *nl = 0;
-	char out[512];
-	const char *reply = ctl_run(c->shell, c->buf, out, sizeof out);
-	char line[560];
-	int len = snprintf(line, sizeof line, "%s\n", reply);
-	if (write(fd, line, (size_t)len) < 0) { /* it went away: nothing to tell */ }
-	ctl_close(c);
-	return 0;
-}
-
-static int ctl_accept(int fd, uint32_t mask, void *data) {
-	struct shell *shell = data;
-	int cfd = accept(fd, NULL, NULL);
-	if (cfd < 0) return 0;
-	fcntl(cfd, F_SETFD, FD_CLOEXEC);
-	fcntl(cfd, F_SETFL, O_NONBLOCK);
-	struct ctl_client *c = calloc(1, sizeof(*c));
-	if (c == NULL) {
-		close(cfd);
-		return 0;
-	}
-	c->shell = shell;
-	c->fd = cfd;
-	c->source = wl_event_loop_add_fd(wl_display_get_event_loop(shell->display), cfd, WL_EVENT_READABLE,
-		ctl_readable, c);
-	return 0;
-}
-
-// the socket, owner only; path gets where it is (empty when there is none)
-static void ctl_listen(struct shell *shell, char *path, size_t n) {
-	const char *rt = getenv("XDG_RUNTIME_DIR");
-	struct sockaddr_un addr = {.sun_family = AF_UNIX};
-	path[0] = 0;
-	if (rt == NULL || snprintf(addr.sun_path, sizeof addr.sun_path, "%s/carbonian-shell.sock", rt) >= (int)sizeof addr.sun_path)
-		return;
-	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-	if (fd < 0) return;
-	unlink(addr.sun_path);
-	mode_t old = umask(0177);
-	bool ok = bind(fd, (struct sockaddr *)&addr, sizeof addr) == 0 && listen(fd, 8) == 0;
-	umask(old);
-	if (!ok) {
-		wlr_log(WLR_ERROR, "control socket %s: %s", addr.sun_path, strerror(errno));
-		close(fd);
-		return;
-	}
-	wl_event_loop_add_fd(wl_display_get_event_loop(shell->display), fd, WL_EVENT_READABLE, ctl_accept, shell);
-	snprintf(path, n, "%s", addr.sun_path);
 }
 
 static int handle_overview_signal(int signal, void *data) {

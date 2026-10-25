@@ -1,0 +1,411 @@
+// The control socket (ctl.c): $XDG_RUNTIME_DIR/carbonian-shell.sock, one request and one reply per connection, and every verb carbonian-ctl sends. Moved verbatim out of carbonian-shell.c.
+// 
+// Owners (architecture.md S1 to S3): each connection is a struct ctl_client allocated in ctl_accept and freed in ctl_close, with its own wl_event_source (removed in ctl_close). The listening socket's event source is added in ctl_listen and goes with the display; main() unlinks the socket path. The module adds no wl_listener.
+#define _POSIX_C_SOURCE 200809L
+#include <assert.h>
+#include <math.h>
+#include <getopt.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <ctype.h>
+#include <dirent.h>
+#include <fnmatch.h>
+#include <dlfcn.h>
+#include <stdio.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#include <wayland-server-core.h>
+#include <wlr/interfaces/wlr_keyboard.h>
+#include <wlr/backend.h>
+#include <wlr/render/gles2.h>
+#include <wlr/render/pixman.h>
+#include <wlr/backend/session.h>
+#include <drm_fourcc.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/wlr_texture.h>
+#include <wlr/types/wlr_linux_dmabuf_v1.h>
+#include <xf86drm.h>
+#include <wlr/render/pass.h>
+#include <wlr/render/swapchain.h>
+#include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_buffer.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_input_device.h>
+#include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_output_layout.h>
+#include <libinput.h>
+#include <wlr/backend/libinput.h>
+#include <wlr/types/wlr_pointer.h>
+#include <wlr/types/wlr_switch.h>
+#include <wlr/types/wlr_output_management_v1.h>
+#include <wlr/types/wlr_cursor_shape_v1.h>
+#include <wlr/types/wlr_foreign_toplevel_management_v1.h>
+#include <wlr/types/wlr_xdg_foreign_registry.h>
+#include <wlr/types/wlr_xdg_foreign_v1.h>
+#include <wlr/types/wlr_xdg_foreign_v2.h>
+#include <wlr/types/wlr_idle_inhibit_v1.h>
+#include <wlr/types/wlr_idle_notify_v1.h>
+#include <wlr/types/wlr_relative_pointer_v1.h>
+#include <wlr/types/wlr_pointer_constraints_v1.h>
+#include <wlr/util/region.h>
+#include <wlr/types/wlr_session_lock_v1.h>
+#include <wlr/render/color.h>
+#include <wlr/types/wlr_gamma_control_v1.h>
+#include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
+#include <wlr/types/wlr_tearing_control_v1.h>
+#include <wlr/types/wlr_security_context_v1.h>
+#include <wlr/types/wlr_content_type_v1.h>
+#include <wlr/types/wlr_alpha_modifier_v1.h>
+#include <wlr/types/wlr_virtual_pointer_v1.h>
+#include <wlr/types/wlr_output_power_management_v1.h>
+#include <wlr/types/wlr_xdg_dialog_v1.h>
+#include <wlr/types/wlr_xdg_system_bell_v1.h>
+#include <wlr/types/wlr_xdg_toplevel_icon_v1.h>
+#include <wlr/types/wlr_xdg_toplevel_tag_v1.h>
+#include <wlr/types/wlr_ext_image_copy_capture_v1.h>
+#include <wlr/types/wlr_ext_image_capture_source_v1.h>
+#include <wlr/types/wlr_ext_data_control_v1.h>
+#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
+#include <wlr/backend.h>
+#include <wlr/types/wlr_fractional_scale_v1.h>
+#include <wlr/types/wlr_tablet_v2.h>
+#include <wlr/types/wlr_tablet_tool.h>
+#include <wlr/types/wlr_pointer_gestures_v1.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_screencopy_v1.h>
+#include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_virtual_keyboard_v1.h>
+#include <wlr/types/wlr_xcursor_manager.h>
+#include <wlr/types/wlr_xdg_output_v1.h>
+#include <wlr/types/wlr_presentation_time.h>
+#include <wlr/types/wlr_primary_selection.h>
+#include <wlr/types/wlr_primary_selection_v1.h>
+#include <wlr/types/wlr_data_control_v1.h>
+#include <wlr/types/wlr_server_decoration.h>
+#include <wlr/types/wlr_single_pixel_buffer_v1.h>
+#include <wlr/types/wlr_viewporter.h>
+#include <wlr/types/wlr_xdg_activation_v1.h>
+#include <wlr/types/wlr_xdg_decoration_v1.h>
+#include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/util/log.h>
+#include <xkbcommon/xkbcommon.h>
+#include "anim.h"
+#include "canvas.h"
+#include "dock.h"
+#include "ime.h"
+#include "frame.h"
+#include "greeter.h"
+#include "handoff.h"
+#include "overview.h"
+#include "panes.h"
+#include "shutdown.h"
+#include "palette.h"
+#include "controls.h"
+#include "shell.h"
+#include "keyhints.h"
+#include "pens.h"
+#include "rules.h"
+#include "style.h"
+#include "toasts.h"
+#include "bell.h"
+#include "capture.h"
+#include "gestures.h"
+#include "sheets.h"
+#include "ctl.h"
+
+// ---- the control socket: $XDG_RUNTIME_DIR/carbonian-shell.sock ----
+// One line in, one line out ("ok ..." or "error: ..."), and the connection closes: what
+// carbonian-ctl says. The panels (drawer, widgets, quick, launcher) and the overview open or close
+// (alone: the other way; or "open", "close"), "palette" reads the palette again, "state" tells
+// what is open. The login screen has one too (its palette).
+struct ctl_client {
+	struct shell *shell;
+	int fd;
+	struct wl_event_source *source;
+	char buf[2048];
+	size_t len;
+};
+
+static void ctl_close(struct ctl_client *c) {
+	wl_event_source_remove(c->source);
+	close(c->fd);
+	free(c);
+}
+
+static bool ctl_want(const char *arg, bool now, bool *want) {   // "open", "close", or the other way
+	if (arg == NULL) *want = !now;
+	else if (strcmp(arg, "open") == 0) *want = true;
+	else if (strcmp(arg, "close") == 0) *want = false;
+	else return false;
+	return true;
+}
+
+
+static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n) {
+	if (strncmp(line, "toast\t", 6) == 0) {   // toast\tid\turgency\tapp\tsummary\tbody
+		char *f[6] = {0}, *rest = line, *tok;
+		int k = 0;
+		while (k < 6 && rest != NULL) {
+			tok = rest;
+			char *tab = k < 5 ? strchr(rest, '\t') : NULL;   // the body keeps whatever follows
+			if (tab) { *tab = 0; rest = tab + 1; } else rest = NULL;
+			f[k++] = tok;
+		}
+		if (k < 5) return "error: toast\tid\turgency\tapp\tsummary\tbody";
+		toast_add(shell, (uint32_t)strtoul(f[1], NULL, 10), atoi(f[2]), f[3], f[4], k > 5 ? f[5] : "");
+		return "ok";
+	}
+	char *save = NULL, *verb = strtok_r(line, " \t\r", &save), *arg = strtok_r(NULL, " \t\r", &save);
+	if (verb == NULL) return "error: nothing asked";
+	if (strcmp(verb, "lock") == 0) {   // the locker draws (carbonian-lock); already locked: nothing
+		if (shell->greeter_mode || shell->greeter != NULL) return "error: no session here";
+		if (shell->locked) return "ok locked";
+		spawn("exec carbonian-lock");
+		return "ok locking";
+	}
+	if (strcmp(verb, "idle") == 0) {   // on: idle comes (lock, screens off); off: stay awake
+		if (arg != NULL) {
+			if (strcmp(arg, "on") == 0) shell->awake = false;
+			else if (strcmp(arg, "off") == 0) shell->awake = true;
+			else if (strcmp(arg, "toggle") == 0) shell->awake = !shell->awake;
+			else return "error: on, off or toggle";
+			awake_save(shell);
+			idle_inhibit_update(shell, NULL);
+		}
+		return shell->awake ? "ok off" : "ok on";
+	}
+	if (strcmp(verb, "scale") == 0) {   // scale [SCREEN] [1|1.25|1.5|1.75|2|next]: the screen in use by default
+		char *arg2 = strtok_r(NULL, " \t\r", &save);
+		struct output *target = NULL, *o;
+		const char *value = arg;
+		if (arg != NULL) wl_list_for_each(o, &shell->outputs, link) if (strcmp(o->wlr_output->name, arg) == 0) target = o;
+		if (target != NULL) value = arg2;
+		if (target == NULL) target = focus_screen(shell) ? focus_screen(shell) : shell->primary;
+		if (target == NULL) return "error: no screen";
+		if (value != NULL) {
+			static const float steps[] = {1, 1.25f, 1.5f, 1.75f, 2};
+			float want = -1;
+			if (strcmp(value, "next") == 0) {
+				// the next scale that gives whole logical pixels for this mode, and round again
+				struct wlr_output *w = target->wlr_output;
+				int at = 0;
+				for (int i = 0; i < 5; i++) if (fabsf(steps[i] - target->scale) < 0.01f) at = i;
+				for (int k = 1; k <= 5 && want < 0; k++) {
+					float c = steps[(at + k) % 5];
+					float lw = w->width / c, lh = w->height / c;
+					if (fabsf(lw - roundf(lw)) < 0.01f && fabsf(lh - roundf(lh)) < 0.01f) want = c;
+				}
+			} else {
+				want = strtof(value, NULL);
+			}
+			if (want < 0.5f || want > 4) return "error: a scale from 0.5 to 4, or next";
+			target->scale = want;
+			scale_save(shell, target);
+			screens_apply(shell);
+		}
+		snprintf(out, n, "ok %s %.4g", target->wlr_output->name, target->wlr_output->scale);
+		return out;
+	}
+	if (strcmp(verb, "caps") == 0) {   // what this machine gives the shell (carbonian-hwcheck, the survey)
+		struct wlr_renderer *r = shell->renderer;
+		size_t k = (size_t)snprintf(out, n, "ok renderer=%s explicit-sync=%s colour-transform=%s screens=",
+			wlr_renderer_is_gles2(r) ? "gles2" : wlr_renderer_is_pixman(r) ? "pixman" : "vulkan",
+			shell->explicit_sync ? "yes" : "no", r->features.output_color_transform ? "yes" : "no");
+		struct output *o;
+		bool first = true;
+		wl_list_for_each(o, &shell->outputs, link) {
+			struct wlr_output *w = o->wlr_output;
+			if (k >= n) break;
+			k += (size_t)snprintf(out + k, n - k, "%s%s:%dx%d@%d:scale%.2f:gamma%zu:vrr-%s:%s:%s", first ? "" : ",",
+				w->name, w->width, w->height, (w->refresh + 500) / 1000, w->scale, wlr_output_get_gamma_size(w),
+				w->adaptive_sync_supported ? "yes" : "no", output_internal(w) ? "internal" : "external", w->enabled ? "on" : "off");
+			first = false;
+		}
+		return out;
+	}
+	if (strcmp(verb, "shot") == 0) {   // the area picker (the Print key)
+		shot_begin(shell);
+		return "ok";
+	}
+	if (strcmp(verb, "night") == 0) {   // night [on|off|auto|toggle|next] [KELVIN]
+		char *arg2 = strtok_r(NULL, " \t\r", &save);
+		return style_ctl_night(shell, arg, arg2, out, n);
+	}
+	if (strcmp(verb, "rules") == 0) {   // rules [reload]: the window rules again; how many there are
+		if (arg != NULL && strcmp(arg, "reload") == 0) rules_load(shell);
+		snprintf(out, n, "ok %d rules", shell->nrules);
+		return out;
+	}
+	if (strcmp(verb, "filter") == 0) {   // filter [NAME|next|toggle|reload]: the names are filters.conf's and the built-in ones
+		return style_ctl_filter(shell, arg, out, n);
+	}
+	if (strcmp(verb, "style") == 0) {   // style [NAME|next|toggle|reload]: the styles are style.conf's and the built-in ones
+		return style_ctl_style(shell, arg, out, n);
+	}
+	if (strcmp(verb, "power") == 0) {   // the screens off and on again (idle), the layout kept
+		if (arg == NULL) return shell->powered_off ? "ok off" : "ok on";
+		bool off = strcmp(arg, "off") == 0;
+		if (!off && strcmp(arg, "on") != 0) return "error: on or off";
+		if (off == shell->powered_off) return off ? "ok off" : "ok on";
+		struct output *o;
+		wl_list_for_each(o, &shell->outputs, link) {
+			struct wlr_box b = {0};
+			wlr_output_layout_get_box(shell->output_layout, o->wlr_output, &b);
+			if (wlr_box_empty(&b)) continue;   // left out by the mode: stays as it is
+			if (off && o->wlr_output->enabled) {
+				struct wlr_output_state st;
+				wlr_output_state_init(&st);
+				wlr_output_state_set_enabled(&st, false);
+				wlr_output_commit_state(o->wlr_output, &st);
+				wlr_output_state_finish(&st);
+			} else if (!off && !o->wlr_output->enabled) {
+				output_turn_on(shell, o->wlr_output, NULL);
+			}
+		}
+		shell->powered_off = off;
+		if (!off) night_reapply(shell);
+		return off ? "ok off" : "ok on";
+	}
+	if (shell->locked && strcmp(verb, "state") != 0) return "error: locked";
+	struct sheet *sheet = strcmp(verb, "drawer") == 0 ? &shell->drawer : strcmp(verb, "widgets") == 0 ? &shell->widgets :
+		strcmp(verb, "quick") == 0 ? &shell->quick : strcmp(verb, "launcher") == 0 ? &shell->launcher :
+		strcmp(verb, "hotspot") == 0 ? &shell->hotspot : strcmp(verb, "monitor") == 0 ? &shell->monitor : NULL;
+	bool want;
+	if (strcmp(verb, "hotspot") == 0 && arg != NULL && strcmp(arg, "reload") == 0) {   // hotspot.conf again
+		hotspot_conf_load(shell);
+		if (shell->hotspot.top != NULL) sheet_resize(&shell->hotspot);
+		if (shell->monitor.top != NULL) sheet_resize(&shell->monitor);
+		return "ok reloaded";
+	}
+	if (sheet != NULL || strcmp(verb, "overview") == 0) {
+		if (shell->greeter != NULL || shell->dock == NULL) return "error: no session here";
+		bool now = sheet != NULL ? sheet->open : overview_up(shell);
+		if (!ctl_want(arg, now, &want)) return "error: open or close";
+		if (sheet != NULL) sheet_set(sheet, want);
+		else if (want != now) want ? overview_open(shell) : overview_close(shell);
+		return want ? "ok open" : "ok closed";
+	}
+	if (strcmp(verb, "palette") == 0) {
+		handle_palette_signal(0, shell);
+		return "ok";
+	}
+	if (strcmp(verb, "dnd") == 0) {   // do not disturb: on, off, toggle
+		if (arg != NULL) {
+			if (strcmp(arg, "on") == 0) toasts_dnd_set(shell, true);
+			else if (strcmp(arg, "off") == 0) toasts_dnd_set(shell, false);
+			else if (strcmp(arg, "toggle") == 0) toasts_dnd_set(shell, !shell->dnd);
+			else return "error: on, off or toggle";
+		}
+		return shell->dnd ? "ok on" : "ok off";
+	}
+	if (strcmp(verb, "toasts") == 0) {   // top|bottom, pile|queue, or next: the four in turn
+		if (arg != NULL) {
+			if (!toasts_style(shell, arg)) return "error: top, bottom, pile, queue or next";
+		}
+		snprintf(out, n, "ok %s %s", shell->toast_bottom ? "bottom" : "top", shell->toast_queue ? "queue" : "pile");
+		return out;
+	}
+	if (strcmp(verb, "animations") == 0) {
+		if (arg != NULL) {
+			int found = -1;
+			for (int i = 0; i < ANIM_MODES; i++) if (strcmp(arg, anim_names[i]) == 0) found = i;
+			if (strcmp(arg, "next") == 0) found = (anim_index() + 1) % ANIM_MODES;
+			if (found < 0) return "error: normal, fast, reduced, off or next";
+			anim_set(found);
+			anim_save();
+			anim_tell_apps();
+		}
+		snprintf(out, n, "ok %s", anim_names[anim_index()]);
+		return out;
+	}
+	if (strcmp(verb, "hints") == 0) {
+		if (arg != NULL && strcmp(arg, "on") != 0 && strcmp(arg, "off") != 0) return "error: on or off";
+		if (arg != NULL) {
+			shell->hints_off = strcmp(arg, "off") == 0;
+			hints_save(shell);
+			if (shell->hints_off) hints_hide(shell);
+		}
+		return shell->hints_off ? "ok off" : "ok on";
+	}
+	if (strcmp(verb, "display") == 0) return screens_set(shell, arg, strtok_r(NULL, " \t\r", &save), out, n);
+	if (strcmp(verb, "state") == 0) {
+		snprintf(out, n, "ok %s drawer=%d widgets=%d quick=%d launcher=%d overview=%d hotspot=%d monitor=%d",
+			shell->greeter != NULL ? "login" : "session", shell->drawer.open, shell->widgets.open,
+			shell->quick.open, shell->launcher.open, overview_up(shell), shell->hotspot.open, shell->monitor.open);
+		return out;
+	}
+	return "error: unknown (widgets, drawer, quick, launcher, hotspot, monitor, overview, palette, display, hints, animations, toasts, toast, dnd, state)";
+}
+
+static int ctl_readable(int fd, uint32_t mask, void *data) {
+	struct ctl_client *c = data;
+	ssize_t r = (mask & WL_EVENT_READABLE) ? read(fd, c->buf + c->len, sizeof c->buf - 1 - c->len) : 0;
+	if (r <= 0) {
+		ctl_close(c);
+		return 0;
+	}
+	c->len += (size_t)r;
+	c->buf[c->len] = 0;
+	char *nl = strchr(c->buf, '\n');
+	if (nl == NULL && c->len < sizeof c->buf - 1) return 0;   // the rest of the line is coming
+	if (nl != NULL) *nl = 0;
+	char out[512];
+	const char *reply = ctl_run(c->shell, c->buf, out, sizeof out);
+	char line[560];
+	int len = snprintf(line, sizeof line, "%s\n", reply);
+	if (write(fd, line, (size_t)len) < 0) { /* it went away: nothing to tell */ }
+	ctl_close(c);
+	return 0;
+}
+
+static int ctl_accept(int fd, uint32_t mask, void *data) {
+	struct shell *shell = data;
+	int cfd = accept(fd, NULL, NULL);
+	if (cfd < 0) return 0;
+	fcntl(cfd, F_SETFD, FD_CLOEXEC);
+	fcntl(cfd, F_SETFL, O_NONBLOCK);
+	struct ctl_client *c = calloc(1, sizeof(*c));
+	if (c == NULL) {
+		close(cfd);
+		return 0;
+	}
+	c->shell = shell;
+	c->fd = cfd;
+	c->source = wl_event_loop_add_fd(wl_display_get_event_loop(shell->display), cfd, WL_EVENT_READABLE,
+		ctl_readable, c);
+	return 0;
+}
+
+// the socket, owner only; path gets where it is (empty when there is none)
+void ctl_listen(struct shell *shell, char *path, size_t n) {
+	const char *rt = getenv("XDG_RUNTIME_DIR");
+	struct sockaddr_un addr = {.sun_family = AF_UNIX};
+	path[0] = 0;
+	if (rt == NULL || snprintf(addr.sun_path, sizeof addr.sun_path, "%s/carbonian-shell.sock", rt) >= (int)sizeof addr.sun_path)
+		return;
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+	if (fd < 0) return;
+	unlink(addr.sun_path);
+	mode_t old = umask(0177);
+	bool ok = bind(fd, (struct sockaddr *)&addr, sizeof addr) == 0 && listen(fd, 8) == 0;
+	umask(old);
+	if (!ok) {
+		wlr_log(WLR_ERROR, "control socket %s: %s", addr.sun_path, strerror(errno));
+		close(fd);
+		return;
+	}
+	wl_event_loop_add_fd(wl_display_get_event_loop(shell->display), fd, WL_EVENT_READABLE, ctl_accept, shell);
+	snprintf(path, n, "%s", addr.sun_path);
+}
