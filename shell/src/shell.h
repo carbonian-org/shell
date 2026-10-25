@@ -5,6 +5,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <sys/types.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/render/allocator.h>
@@ -392,3 +393,11 @@ struct keyboard {
 	struct wl_listener key;
 	struct wl_listener destroy;
 };
+
+// Functions of the core (carbonian-shell.c) that modules split out of it call.
+pid_t spawn(const char *cmd);
+long now_ms(void);
+struct wlr_box output_box(struct shell *shell, struct output *o);
+struct output *focus_screen(struct shell *shell);
+void sheet_set(struct sheet *sheet, bool open);
+float ease_out(float t);   // the animation curve (animations.conf) at t in 0..1

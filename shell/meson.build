@@ -69,7 +69,7 @@ foreach p : [
 endforeach
 
 executable('carbonian-shell',
-  ['src/carbonian-shell.c', 'src/text.c', 'src/canvas.c', 'src/greeter.c', 'src/frame.c', 'src/shutdown.c', 'src/handoff.c', 'src/dock.c', 'src/panes.c', 'src/controls.c', 'src/overview.c', 'src/wallpaper.c', 'src/palette.c', 'src/ime.c', protocol_headers],
+  ['src/carbonian-shell.c', 'src/text.c', 'src/canvas.c', 'src/greeter.c', 'src/frame.c', 'src/shutdown.c', 'src/handoff.c', 'src/dock.c', 'src/panes.c', 'src/controls.c', 'src/overview.c', 'src/wallpaper.c', 'src/palette.c', 'src/ime.c', 'src/toasts.c', protocol_headers],
   dependencies: [wlroots, wayland_server, xkbcommon, fcft, pixman, libdrm, libm, libsystemd, libinput],
   install: true)
 
