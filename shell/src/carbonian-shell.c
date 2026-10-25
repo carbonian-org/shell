@@ -135,6 +135,7 @@
 #include "sheets.h"
 #include "ctl.h"
 #include "lock.h"
+#include "animations.h"
 
 // ---- layout: everything is full screen ----
 
@@ -276,125 +277,6 @@ static void osd_show(struct shell *shell, const char *msg) {
 	wl_event_source_timer_update(shell->osd_timer, 1400);
 }
 
-
-// ---- animation speed (anim.h): normal, fast, off ----
-float anim_factor = 1;
-bool anim_reduced = false;
-static int anim_mode = 0;   // index in anim_names
-const char *const anim_names[] = {"normal", "fast", "reduced", "off"};
-static const float anim_factors[] = {1, 0.5f, 0.6f, 0};
-
-void anim_set(int mode) {
-	anim_mode = mode;
-	anim_factor = anim_factors[mode];
-	anim_reduced = mode == 2;
-}
-
-// GTK and the apps that read GNOME's settings (and the settings portal) animate less too
-void anim_tell_apps(void) {
-	char cmd[160];
-	snprintf(cmd, sizeof cmd, "gsettings set org.gnome.desktop.interface enable-animations %s >/dev/null 2>&1",
-		anim_mode >= 2 ? "false" : "true");
-	spawn(cmd);
-}
-
-static void anim_path(char *path, size_t n) {
-	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-	if (xdg && xdg[0]) snprintf(path, n, "%s/carbonian/animations", xdg);
-	else if (home) snprintf(path, n, "%s/.config/carbonian/animations", home);
-	else path[0] = 0;
-}
-
-int anim_index(void) {
-	return anim_mode;
-}
-
-// the curve every animation follows (animations.conf: /etc/carbonian, then ~/.config/carbonian):
-//   curve ease-out | ease-in-out | snappy | soft | linear | bezier X1 Y1 X2 Y2   (CSS's cubic-bezier)
-static struct { bool bezier; float x1, y1, x2, y2; } anim_curve;   // not bezier: the cubic ease-out
-
-static void anim_curve_set(const char *name, const float *p) {
-	anim_curve.bezier = true;
-	if (strcmp(name, "ease-out") == 0) anim_curve.bezier = false;
-	else if (strcmp(name, "linear") == 0) { anim_curve.x1 = 0; anim_curve.y1 = 0; anim_curve.x2 = 1; anim_curve.y2 = 1; }
-	else if (strcmp(name, "ease-in-out") == 0) { anim_curve.x1 = 0.65f; anim_curve.y1 = 0; anim_curve.x2 = 0.35f; anim_curve.y2 = 1; }
-	else if (strcmp(name, "snappy") == 0) { anim_curve.x1 = 0.2f; anim_curve.y1 = 0.9f; anim_curve.x2 = 0.1f; anim_curve.y2 = 1; }
-	else if (strcmp(name, "soft") == 0) { anim_curve.x1 = 0.25f; anim_curve.y1 = 0.1f; anim_curve.x2 = 0.25f; anim_curve.y2 = 1; }
-	else if (strcmp(name, "bezier") == 0 && p != NULL) {
-		anim_curve.x1 = fminf(fmaxf(p[0], 0), 1); anim_curve.x2 = fminf(fmaxf(p[2], 0), 1);   // time stays monotonic
-		anim_curve.y1 = fminf(fmaxf(p[1], 0), 1); anim_curve.y2 = fminf(fmaxf(p[3], 0), 1);   // no overshoot past the edges
-	}
-}
-
-static void anim_curve_load(void) {
-	anim_curve.bezier = false;
-	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
-	char user[512] = "";
-	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/animations.conf", xdg);
-	else if (home) snprintf(user, sizeof user, "%s/.config/carbonian/animations.conf", home);
-	const char *files[] = {"/etc/carbonian/animations.conf", user};   // the user's last: it wins
-	for (int i = 0; i < 2; i++) {
-		FILE *f = files[i][0] ? fopen(files[i], "r") : NULL;
-		if (f == NULL) continue;
-		char line[200];
-		while (fgets(line, sizeof line, f)) {
-			char key[32], name[32];
-			float p[4] = {0};
-			if (line[0] == '#' || sscanf(line, "%31s %31s %f %f %f %f", key, name, &p[0], &p[1], &p[2], &p[3]) < 2) continue;
-			if (strcmp(key, "curve") == 0) anim_curve_set(name, p);
-		}
-		fclose(f);
-	}
-}
-
-static void anim_load(struct shell *shell) {
-	anim_set(0);
-	anim_curve_load();
-	if (shell->greeter_mode) return;   // the login screen: always its own pace
-	char path[512], word[16] = "";
-	anim_path(path, sizeof path);
-	FILE *f = path[0] ? fopen(path, "r") : NULL;
-	if (f == NULL) return;
-	if (fscanf(f, "%15s", word) == 1) {
-		for (int i = 0; i < ANIM_MODES; i++) if (strcmp(word, anim_names[i]) == 0) anim_set(i);
-	}
-	fclose(f);
-}
-
-void anim_save(void) {
-	char path[512];
-	anim_path(path, sizeof path);
-	if (!path[0]) return;
-	char dir[512];
-	snprintf(dir, sizeof dir, "%s", path);
-	char *slash = strrchr(dir, '/');
-	if (slash) { *slash = 0; mkdir(dir, 0755); }
-	FILE *f = fopen(path, "w");
-	if (f == NULL) return;
-	fprintf(f, "%s\n", anim_names[anim_index()]);
-	fclose(f);
-}
-
-
-void sheet_set(struct sheet *sheet, bool open);
-
-float ease_out(float t) {
-	if (t > 1) t = 1;
-	if (t < 0) t = 0;
-	if (!anim_curve.bezier) return 1 - (1 - t) * (1 - t) * (1 - t);
-	// a cubic Bezier from (0,0) to (1,1): find the parameter whose x is t, answer its y
-	float s = t;
-	for (int i = 0; i < 8; i++) {
-		float u = 1 - s;
-		float x = 3 * u * u * s * anim_curve.x1 + 3 * u * s * s * anim_curve.x2 + s * s * s - t;
-		float dx = 3 * u * u * anim_curve.x1 + 6 * u * s * (anim_curve.x2 - anim_curve.x1) + 3 * s * s * (1 - anim_curve.x2);
-		if (fabsf(x) < 1e-4f || fabsf(dx) < 1e-6f) break;
-		s -= x / dx;
-		s = fminf(fmaxf(s, 0), 1);
-	}
-	float u = 1 - s;
-	return 3 * u * u * s * anim_curve.y1 + 3 * u * s * s * anim_curve.y2 + s * s * s;
-}
 
 
 // a tmux command for the session a screen beside the main one shows ("<session>-<screen>")
