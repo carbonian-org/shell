@@ -371,6 +371,9 @@ struct shell {
 	bool corner_glow_off;            // "glow off"
 	int hotspot_size_pct;            // "size": the panels' share of the screen (the hot spot and the monitor)
 	struct overview *overview;         // every space at once (three fingers up, Super+Up)
+	struct wlr_scene_rect *widgets_grip;   // the pill at the bottom of the open widgets: click it or pull it up to put them away
+	bool grip_press;                   // pressed on it
+	double grip_y0;                    // where
 	int ov_press;                      // a space pressed in the overview (window index), -1: none
 	double ov_px, ov_py;               // where it was pressed
 	bool ov_drag;                      // dragged far enough to reorder
@@ -3405,7 +3408,23 @@ static void hotcorner_check(struct shell *shell) {
 	corner_glow_update(shell, wo, b);
 }
 
+// the widgets' grip: a pill at the bottom middle of the open panel; the pointer's reach is wider than it looks
+#define GRIP_W 72
+#define GRIP_H 6
+#define GRIP_REACH_X 110
+#define GRIP_REACH_Y 44
+static bool grip_hit(struct shell *shell, double x, double y) {
+	if (!shell->widgets.open || shell->widgets_grip == NULL || !shell->widgets_grip->node.enabled) return false;
+	struct wlr_box sc = output_box(shell, shell->panel_screen);
+	double cx = sc.x + sc.width / 2.0, bottom = sc.y + sc.height;
+	return fabs(x - cx) <= GRIP_REACH_X && y >= bottom - GRIP_REACH_Y && y <= bottom;
+}
+
 static void process_cursor_motion(struct shell *shell, uint32_t time) {
+	if (shell->grip_press && shell->grip_y0 - ptr_y(shell) > 40) {   // pulled up: put the widgets away
+		shell->grip_press = false;
+		sheet_set(&shell->widgets, false);
+	}
 	hotcorner_check(shell);
 	if (shell->shot_selecting) {
 		if (shell->shot_tree != NULL) shot_place(shell);
@@ -3561,6 +3580,18 @@ static void cursor_button(struct wl_listener *listener, void *data) {
 		}
 		if (shell->tap3) {
 			shell->tap3 = false;
+			return;
+		}
+	}
+	if (shell->greeter == NULL && event->button == 0x110 /* BTN_LEFT */) {   // the widgets' grip: a click or a pull up
+		if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && grip_hit(shell, ptr_x(shell), ptr_y(shell))) {
+			shell->grip_press = true;
+			shell->grip_y0 = ptr_y(shell);
+			return;
+		}
+		if (event->state == WL_POINTER_BUTTON_STATE_RELEASED && shell->grip_press) {
+			shell->grip_press = false;
+			sheet_set(&shell->widgets, false);
 			return;
 		}
 	}
@@ -6716,8 +6747,30 @@ static void sheet_dim_fit(struct sheet *sheet) {
 	wlr_scene_node_set_position(&sheet->dim->node, sc.x, sc.y);
 }
 
+// the widgets' grip (see grip_hit): shown while the panel is wholly down, over everything in it
+static void sheet_grip(struct sheet *sheet, float out) {
+	struct shell *shell = sheet->shell;
+	if (sheet != &shell->widgets) return;
+	if (shell->widgets_grip == NULL) {
+		float none[4] = {0, 0, 0, 0};
+		shell->widgets_grip = wlr_scene_rect_create(shell->above, GRIP_W, GRIP_H, none);
+		if (shell->widgets_grip == NULL) return;
+	}
+	bool show = sheet->open && out < 0.02f && !shell->locked;
+	wlr_scene_node_set_enabled(&shell->widgets_grip->node, show);
+	if (!show) return;
+	float c[4];
+	palette_rgba(PAL_ACCENT, c);
+	for (int i = 0; i < 4; i++) c[i] *= 0.85f;   // premultiplied
+	wlr_scene_rect_set_color(shell->widgets_grip, c);
+	struct wlr_box sc = output_box(shell, shell->panel_screen);
+	wlr_scene_node_set_position(&shell->widgets_grip->node, sc.x + (sc.width - GRIP_W) / 2, sc.y + sc.height - GRIP_H - 5);
+	wlr_scene_node_raise_to_top(&shell->widgets_grip->node);
+}
+
 static void sheet_place(struct sheet *sheet, float out) {   // out: 0 open, 1 off screen
 	if (sheet->top == NULL) return;
+	sheet_grip(sheet, out);
 	struct wlr_box b = sheet_box(sheet);
 	int x = b.x, y = b.y;
 	if (sheet->edge == 'q' || sheet->edge == 'c' || sheet->edge == 'h' || anim_reduced) {   // it rises a little as it fades in
