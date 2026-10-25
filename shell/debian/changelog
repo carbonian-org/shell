@@ -1,7 +1,8 @@
 carbonian-shell (0.24.58) unstable; urgency=medium
 
-  * The open widgets panel has a grip: a small accent pill at the bottom middle. A click on it, or a pull up
-    (40 px), puts the panel away, with no keyboard or gesture. The reach is wider than the pill (220 x 44 px).
+  * The open widgets panel has a grip: a small accent pill at the bottom middle, in a 16 px strip of its own under
+    the content (so it covers none of it). A click on it, or a pull up (40 px), puts the panel away, with no
+    keyboard or gesture. The reach is wider than the pill (220 x 44 px).
 
  -- Carbonian Build <carbonian@localhost>  Sun, 25 Oct 2026 07:10:00 -0300
 

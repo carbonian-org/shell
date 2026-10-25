@@ -371,7 +371,7 @@ struct shell {
 	bool corner_glow_off;            // "glow off"
 	int hotspot_size_pct;            // "size": the panels' share of the screen (the hot spot and the monitor)
 	struct overview *overview;         // every space at once (three fingers up, Super+Up)
-	struct wlr_scene_rect *widgets_grip;   // the pill at the bottom of the open widgets: click it or pull it up to put them away
+	struct wlr_scene_rect *widgets_strip, *widgets_grip;   // under the widgets panel: a strip of its own, and in it the pill: click it or pull it up to put them away
 	bool grip_press;                   // pressed on it
 	double grip_y0;                    // where
 	int ov_press;                      // a space pressed in the overview (window index), -1: none
@@ -3413,8 +3413,9 @@ static void hotcorner_check(struct shell *shell) {
 #define GRIP_H 6
 #define GRIP_REACH_X 110
 #define GRIP_REACH_Y 44
+#define GRIP_STRIP 16   // the strip under the widgets' content that holds the pill (px)
 static bool grip_hit(struct shell *shell, double x, double y) {
-	if (!shell->widgets.open || shell->widgets_grip == NULL || !shell->widgets_grip->node.enabled) return false;
+	if (!shell->widgets.open || shell->widgets.start || shell->widgets_grip == NULL) return false;
 	struct wlr_box sc = output_box(shell, shell->panel_screen);
 	double cx = sc.x + sc.width / 2.0, bottom = sc.y + sc.height;
 	return fabs(x - cx) <= GRIP_REACH_X && y >= bottom - GRIP_REACH_Y && y <= bottom;
@@ -6702,7 +6703,10 @@ static struct wlr_box sheet_box(struct sheet *sheet) {
 	}
 	// the widgets come down over the whole screen, the status line too (as on the Mac): no strips
 	// of different sizes above and below them, whichever side the status line is on
-	if (sheet->edge == 't') return b;
+	if (sheet->edge == 't') {
+		b.height -= GRIP_STRIP;   // the strip under it holds the grip, so the pill covers none of its content
+		return b;
+	}
 	int y;
 	const struct dock_state *st = shell->dock ? dock_get(shell->dock) : NULL;
 	if (st != NULL && status_row(shell, st, &y)) {
@@ -6747,30 +6751,32 @@ static void sheet_dim_fit(struct sheet *sheet) {
 	wlr_scene_node_set_position(&sheet->dim->node, sc.x, sc.y);
 }
 
-// the widgets' grip (see grip_hit): shown while the panel is wholly down, over everything in it
-static void sheet_grip(struct sheet *sheet, float out) {
+// the widgets' strip and grip (see grip_hit): children of the panel's tree, so they slide with it; the
+// colours again at each placement (a palette may have changed)
+static void sheet_grip(struct sheet *sheet) {
 	struct shell *shell = sheet->shell;
-	if (sheet != &shell->widgets) return;
-	if (shell->widgets_grip == NULL) {
+	if (sheet != &shell->widgets || sheet->top == NULL) return;
+	if (shell->widgets_strip == NULL) {
 		float none[4] = {0, 0, 0, 0};
-		shell->widgets_grip = wlr_scene_rect_create(shell->above, GRIP_W, GRIP_H, none);
-		if (shell->widgets_grip == NULL) return;
+		shell->widgets_strip = wlr_scene_rect_create(sheet->top->frame_tree, 1, GRIP_STRIP, none);
+		shell->widgets_grip = wlr_scene_rect_create(sheet->top->frame_tree, GRIP_W, GRIP_H, none);
+		if (shell->widgets_strip == NULL || shell->widgets_grip == NULL) return;
 	}
-	bool show = sheet->open && out < 0.02f && !shell->locked;
-	wlr_scene_node_set_enabled(&shell->widgets_grip->node, show);
-	if (!show) return;
+	struct wlr_box b = sheet_box(sheet);
 	float c[4];
+	palette_rgba(PAL_BG, c);
+	wlr_scene_rect_set_color(shell->widgets_strip, c);
+	wlr_scene_rect_set_size(shell->widgets_strip, b.width, GRIP_STRIP);
+	wlr_scene_node_set_position(&shell->widgets_strip->node, 0, b.height);
 	palette_rgba(PAL_ACCENT, c);
 	for (int i = 0; i < 4; i++) c[i] *= 0.85f;   // premultiplied
 	wlr_scene_rect_set_color(shell->widgets_grip, c);
-	struct wlr_box sc = output_box(shell, shell->panel_screen);
-	wlr_scene_node_set_position(&shell->widgets_grip->node, sc.x + (sc.width - GRIP_W) / 2, sc.y + sc.height - GRIP_H - 5);
-	wlr_scene_node_raise_to_top(&shell->widgets_grip->node);
+	wlr_scene_node_set_position(&shell->widgets_grip->node, (b.width - GRIP_W) / 2, b.height + (GRIP_STRIP - GRIP_H) / 2);
 }
 
 static void sheet_place(struct sheet *sheet, float out) {   // out: 0 open, 1 off screen
 	if (sheet->top == NULL) return;
-	sheet_grip(sheet, out);
+	sheet_grip(sheet);
 	struct wlr_box b = sheet_box(sheet);
 	int x = b.x, y = b.y;
 	if (sheet->edge == 'q' || sheet->edge == 'c' || sheet->edge == 'h' || anim_reduced) {   // it rises a little as it fades in
@@ -7031,6 +7037,7 @@ static void sheet_gone(struct toplevel *toplevel) {
 	sheet->held = -1;
 	sheet->pid = 0;
 	sheet->nedges = 0;   // they went with its tree
+	if (sheet == &shell->widgets) shell->widgets_strip = shell->widgets_grip = NULL;
 	for (int i = 0; i < 3; i++) sheet->shadow[i] = NULL;
 	if (sheet->dim != NULL) wlr_scene_node_destroy(&sheet->dim->node);
 	sheet->dim = NULL;
