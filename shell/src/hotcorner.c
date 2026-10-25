@@ -137,6 +137,8 @@
 // (/etc/carbonian/, then ~/.config/carbonian/, which wins) says, one "key value" per line, in this
 // order (when, what, how it looks; the program is for carbonian-hotspot):
 //   corner bottom-left|bottom-right|top-left|top-right|none     dwell 280ms
+//   widgets-corner bottom-left|bottom-right|top-left|top-right|none   (default none: a second corner
+//     that opens and closes the widgets panel the same way; the hot spot's corner wins if they are the same)
 //   program <a terminal app>
 //   size 80% (of the screen, 50-100)                            glow on|off
 // and "carbonian-ctl hotspot reload" reads it again. docs/configuration.md has the convention.
@@ -162,6 +164,16 @@ static int conf_duration_ms(const char *v) {
 	return -1;
 }
 
+// a corner's name as 0 bottom-left, 1 bottom-right, 2 top-left, 3 top-right, -1 none; -2 when it is not one
+static int corner_of(const char *v) {
+	if (strcmp(v, "bottom-left") == 0) return 0;
+	if (strcmp(v, "bottom-right") == 0) return 1;
+	if (strcmp(v, "top-left") == 0) return 2;
+	if (strcmp(v, "top-right") == 0) return 3;
+	if (strcmp(v, "none") == 0 || strcmp(v, "off") == 0) return -1;
+	return -2;
+}
+
 static void hotspot_conf_read(struct shell *shell, const char *path) {
 	FILE *f = fopen(path, "r");
 	if (f == NULL) return;
@@ -176,6 +188,9 @@ static void hotspot_conf_read(struct shell *shell, const char *path) {
 			else if (strcmp(val, "top-left") == 0) shell->hotcorner_corner = 2;
 			else if (strcmp(val, "top-right") == 0) shell->hotcorner_corner = 3;
 			else if (strcmp(val, "none") == 0 || strcmp(val, "off") == 0) shell->hotcorner_corner = -1;
+		} else if (strcmp(key, "widgets-corner") == 0) {
+			int w = corner_of(val);
+			if (w != -2) shell->widgets_corner = w;
 		} else if (strcmp(key, "dwell") == 0) {
 			int ms = conf_duration_ms(val);
 			if (ms >= 100 && ms <= 3000) shell->hotcorner_ms = ms;
@@ -192,6 +207,7 @@ static void hotspot_conf_read(struct shell *shell, const char *path) {
 // the defaults, then /etc/carbonian/hotspot.conf, then the user's
 void hotspot_conf_load(struct shell *shell) {
 	shell->hotcorner_corner = 0;
+	shell->widgets_corner = -1;
 	shell->hotcorner_ms = HOTCORNER_MS;
 	shell->corner_glow_off = false;
 	shell->hotspot_size_pct = HOTSPOT_SIZE;
@@ -266,19 +282,40 @@ static int hotcorner_fire(void *data) {
 	return 0;
 }
 
+static int widgets_corner_fire(void *data) {
+	struct shell *shell = data;
+	if (!shell->widgets_corner_in) return 0;
+	if (shell->greeter != NULL || shell->dock == NULL || shell->locked) return 0;
+	sheet_set(&shell->widgets, !shell->widgets.open);
+	return 0;
+}
+
+// is the pointer (x, y) in corner c of the box b
+static bool in_corner(struct shell *shell, struct wlr_box b, int c) {
+	bool left = ptr_x(shell) < b.x + HOTCORNER_PX, right = ptr_x(shell) >= b.x + b.width - HOTCORNER_PX;
+	bool top = ptr_y(shell) < b.y + HOTCORNER_PX, bottom = ptr_y(shell) >= b.y + b.height - HOTCORNER_PX;
+	return (c == 0 && left && bottom) || (c == 1 && right && bottom) || (c == 2 && left && top) || (c == 3 && right && top);
+}
+
 void hotcorner_check(struct shell *shell) {
-	bool in = false;
+	bool in = false, win = false;
 	struct wlr_output *wo = NULL;
 	struct wlr_box b = {0};
 	if (shell->greeter == NULL && !shell->greeter_mode && shell->dock != NULL && !shell->locked) {
 		wo = wlr_output_layout_output_at(shell->output_layout, ptr_x(shell), ptr_y(shell));
 		if (wo != NULL) {
 			wlr_output_layout_get_box(shell->output_layout, wo, &b);
-			int c = shell->hotcorner_corner;
-			bool left = ptr_x(shell) < b.x + HOTCORNER_PX, right = ptr_x(shell) >= b.x + b.width - HOTCORNER_PX;
-			bool top = ptr_y(shell) < b.y + HOTCORNER_PX, bottom = ptr_y(shell) >= b.y + b.height - HOTCORNER_PX;
-			in = (c == 0 && left && bottom) || (c == 1 && right && bottom) || (c == 2 && left && top) || (c == 3 && right && top);
+			in = in_corner(shell, b, shell->hotcorner_corner);
+			win = shell->widgets_corner >= 0 && shell->widgets_corner != shell->hotcorner_corner &&
+				in_corner(shell, b, shell->widgets_corner);
 		}
+	}
+	if (win != shell->widgets_corner_in) {
+		shell->widgets_corner_in = win;
+		if (shell->widgets_corner_timer == NULL) {
+			shell->widgets_corner_timer = wl_event_loop_add_timer(wl_display_get_event_loop(shell->display), widgets_corner_fire, shell);
+		}
+		wl_event_source_timer_update(shell->widgets_corner_timer, win ? shell->hotcorner_ms : 0);
 	}
 	if (in != shell->hotcorner_in) {
 		shell->hotcorner_in = in;

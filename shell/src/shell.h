@@ -270,6 +270,9 @@ struct shell {
 	struct canvas *corner_glow;      // the faint glow in that corner, brighter as the pointer nears it
 	int hotcorner_corner;            // hotspot.conf "corner": 0 bottom-left, 1 bottom-right, 2 top-left, 3 top-right, -1 none
 	int hotcorner_ms;                // "dwell": how long the pointer rests in it
+	int widgets_corner;              // hotspot.conf "widgets-corner" (same numbers as hotcorner_corner): the widgets' own corner, -1 none
+	struct wl_event_source *widgets_corner_timer;   // the pointer rested in the widgets' corner this long
+	bool widgets_corner_in;          // it is in that corner now (it toggles the widgets once per visit)
 	bool corner_glow_off;            // "glow off"
 	int hotspot_size_pct;            // "size": the panels' share of the screen (the hot spot and the monitor)
 	struct overview *overview;         // every space at once (three fingers up, Super+Up)
