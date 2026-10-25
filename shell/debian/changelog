@@ -1,3 +1,11 @@
+carbonian-shell (0.24.57) unstable; urgency=medium
+
+  * Fix a crash of the compositor (wlr_buffer_unlock: n_locks > 0): overview_show let go of the hot spot's and the
+    monitor's pictures twice, so the second opening of the overview freed what the sheets still held, and the next
+    pull of a panel hit the freed buffer. overview_destroy also leaked both.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 25 Oct 2026 06:55:00 -0300
+
 carbonian-shell (0.24.56) unstable; urgency=medium
 
   * Window rule `keys` (`rule code keys` in rules.conf): the app keeps Ctrl+B for itself instead of the tmux prefix

@@ -364,9 +364,7 @@ void overview_show(struct overview *o, struct wlr_box screen, const int *spaces,
 	if (o->hotspot) wlr_buffer_unlock(o->hotspot);
 	if (o->monitor) wlr_buffer_unlock(o->monitor);
 	o->widgets = widgets ? wlr_buffer_lock(widgets) : NULL;
-	if (o->hotspot) wlr_buffer_unlock(o->hotspot);
 	o->hotspot = hotspot ? wlr_buffer_lock(hotspot) : NULL;
-	if (o->monitor) wlr_buffer_unlock(o->monitor);
 	o->monitor = monitor ? wlr_buffer_lock(monitor) : NULL;
 	static const float none[4] = {0, 0, 0, 0};
 	if (o->shade == NULL) o->shade = wlr_scene_rect_create(o->parent, screen.width, screen.height, none);
@@ -541,6 +539,8 @@ void overview_destroy(struct overview *o) {
 	if (o == NULL) return;
 	for (int i = 0; i < o->nkept; i++) wlr_buffer_unlock(o->kept[i].pic);
 	if (o->widgets) wlr_buffer_unlock(o->widgets);
+	if (o->hotspot) wlr_buffer_unlock(o->hotspot);
+	if (o->monitor) wlr_buffer_unlock(o->monitor);
 	tiles_destroy(o);
 	if (o->search) canvas_destroy(o->search);
 	if (o->wall) wlr_scene_node_destroy(&o->wall->node);
