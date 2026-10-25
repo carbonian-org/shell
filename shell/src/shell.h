@@ -404,3 +404,6 @@ float ease_out(float t);   // the animation curve (animations.conf) at t in 0..1
 void set_fullscreen(struct toplevel *toplevel, bool on);
 void set_console(struct toplevel *toplevel, bool console);
 void dock_toggle_space(struct toplevel *toplevel);
+bool node_in_tree(struct wlr_scene_node *node, struct wlr_scene_tree *tree);
+void process_cursor_motion(struct shell *shell, uint32_t time);
+void idle_activity(struct shell *shell);

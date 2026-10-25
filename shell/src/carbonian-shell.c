@@ -125,6 +125,7 @@
 #include "controls.h"
 #include "shell.h"
 #include "keyhints.h"
+#include "pens.h"
 #include "rules.h"
 #include "style.h"
 #include "toasts.h"
@@ -192,7 +193,6 @@ static struct wlr_scene_buffer *picture_of(struct toplevel *term, struct wlr_sce
 static bool overview_up(struct shell *shell);
 static void overview_reorder(struct shell *shell, int dx);
 static void focus_toplevel(struct toplevel *toplevel);
-static void idle_activity(struct shell *shell);
 static struct wlr_keyboard_shortcuts_inhibitor_v1 *kbd_inhibitor_active(struct shell *shell);
 static void kbd_inhibit_refresh(struct shell *shell);
 static bool output_turn_on(struct shell *shell, struct wlr_output *o, struct wlr_output_mode *mode);
@@ -200,7 +200,6 @@ static void shot_begin(struct shell *shell);
 static void shot_end(struct shell *shell, const struct wlr_box *box);
 static void shot_screen_at(struct shell *shell, struct output *o);
 static void shot_place(struct shell *shell);
-static bool node_in_tree(struct wlr_scene_node *node, struct wlr_scene_tree *tree);
 long now_ms(void);
 #ifndef SLIDE_MS
 #define SLIDE_MS 560
@@ -470,7 +469,6 @@ static void space_to_screen(struct shell *shell, int dir) {
 	spawn(cmd);
 }
 
-static void process_cursor_motion(struct shell *shell, uint32_t time);
 
 // Super+Alt+Left/Right: the screen beside becomes the one in use, for the keyboard alone: the
 // pointer jumps to its middle (the rule stays "the screen in use is the pointer's")
@@ -1126,97 +1124,6 @@ static bool lid_closed_now(void) {
 	return closed;
 }
 
-// ---- pens (tablet-v2): to an app that speaks tablet, the pen as it is (pressure, tilt, its
-// buttons); to any other, a mouse (the tip is the left button) ----
-
-static struct wlr_tablet_v2_tablet_tool *tool_v2(struct shell *shell, struct wlr_tablet_tool *tool) {
-	if (tool->data == NULL) tool->data = wlr_tablet_tool_create(shell->tablets, shell->seat, tool);
-	return tool->data;
-}
-
-// the surface under the pointer, and where on it
-static struct wlr_surface *surface_under(struct shell *shell, double *sx, double *sy) {
-	struct wlr_scene_node *node = wlr_scene_node_at(&shell->scene->tree.node, ptr_x(shell), ptr_y(shell), sx, sy);
-	if (node == NULL || node->type != WLR_SCENE_NODE_BUFFER) return NULL;
-	struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
-	if (ss == NULL) return NULL;
-	if (shell->locked && (shell->lock_tree == NULL || !node_in_tree(node, shell->lock_tree))) return NULL;
-	return ss->surface;
-}
-
-static void tool_axis(struct wl_listener *listener, void *data) {
-	struct shell *shell = wl_container_of(listener, shell, tool_axis);
-	struct wlr_tablet_tool_axis_event *ev = data;
-	idle_activity(shell);
-	double x = (ev->updated_axes & WLR_TABLET_TOOL_AXIS_X) ? ev->x : NAN;
-	double y = (ev->updated_axes & WLR_TABLET_TOOL_AXIS_Y) ? ev->y : NAN;
-	wlr_cursor_warp_absolute(shell->cursor, &ev->tablet->base, x, y);
-	struct wlr_tablet_v2_tablet *tab = ev->tablet->base.data;
-	struct wlr_tablet_v2_tablet_tool *t = tool_v2(shell, ev->tool);
-	double sx, sy;
-	struct wlr_surface *surface = surface_under(shell, &sx, &sy);
-	if (tab != NULL && t != NULL && surface != NULL && wlr_surface_accepts_tablet_v2(surface, tab)) {
-		if (t->focused_surface != surface) wlr_tablet_v2_tablet_tool_notify_proximity_in(t, tab, surface);
-		wlr_tablet_v2_tablet_tool_notify_motion(t, sx, sy);
-		if (ev->updated_axes & WLR_TABLET_TOOL_AXIS_PRESSURE) wlr_tablet_v2_tablet_tool_notify_pressure(t, ev->pressure);
-		if (ev->updated_axes & WLR_TABLET_TOOL_AXIS_DISTANCE) wlr_tablet_v2_tablet_tool_notify_distance(t, ev->distance);
-		if (ev->updated_axes & (WLR_TABLET_TOOL_AXIS_TILT_X | WLR_TABLET_TOOL_AXIS_TILT_Y)) {
-			wlr_tablet_v2_tablet_tool_notify_tilt(t, ev->tilt_x, ev->tilt_y);
-		}
-		if (ev->updated_axes & WLR_TABLET_TOOL_AXIS_ROTATION) wlr_tablet_v2_tablet_tool_notify_rotation(t, ev->rotation);
-		if (ev->updated_axes & WLR_TABLET_TOOL_AXIS_SLIDER) wlr_tablet_v2_tablet_tool_notify_slider(t, ev->slider);
-		if (ev->updated_axes & WLR_TABLET_TOOL_AXIS_WHEEL) wlr_tablet_v2_tablet_tool_notify_wheel(t, ev->wheel_delta, 0);
-		return;
-	}
-	if (t != NULL && t->focused_surface != NULL) wlr_tablet_v2_tablet_tool_notify_proximity_out(t);
-	process_cursor_motion(shell, ev->time_msec);
-	wlr_seat_pointer_notify_frame(shell->seat);
-}
-
-static void tool_proximity(struct wl_listener *listener, void *data) {
-	struct shell *shell = wl_container_of(listener, shell, tool_proximity);
-	struct wlr_tablet_tool_proximity_event *ev = data;
-	struct wlr_tablet_v2_tablet_tool *t = tool_v2(shell, ev->tool);
-	if (ev->state == WLR_TABLET_TOOL_PROXIMITY_OUT) {
-		if (t != NULL && t->focused_surface != NULL) wlr_tablet_v2_tablet_tool_notify_proximity_out(t);
-		return;
-	}
-	wlr_cursor_warp_absolute(shell->cursor, &ev->tablet->base, ev->x, ev->y);
-	process_cursor_motion(shell, ev->time_msec);
-}
-
-static void tool_tip(struct wl_listener *listener, void *data) {
-	struct shell *shell = wl_container_of(listener, shell, tool_tip);
-	struct wlr_tablet_tool_tip_event *ev = data;
-	idle_activity(shell);
-	struct wlr_tablet_v2_tablet_tool *t = tool_v2(shell, ev->tool);
-	if (t != NULL && t->focused_surface != NULL) {
-		if (ev->state == WLR_TABLET_TOOL_TIP_DOWN) wlr_tablet_v2_tablet_tool_notify_down(t);
-		else wlr_tablet_v2_tablet_tool_notify_up(t);
-		return;
-	}
-	// a mouse: the tip is the left button (through the same path as a click: frames, focus)
-	struct wlr_pointer_button_event b = {
-		.time_msec = ev->time_msec, .button = 0x110 /* BTN_LEFT */,
-		.state = ev->state == WLR_TABLET_TOOL_TIP_DOWN ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED,
-	};
-	wl_signal_emit_mutable(&shell->cursor->events.button, &b);
-}
-
-static void tool_button(struct wl_listener *listener, void *data) {
-	struct shell *shell = wl_container_of(listener, shell, tool_button);
-	struct wlr_tablet_tool_button_event *ev = data;
-	struct wlr_tablet_v2_tablet_tool *t = tool_v2(shell, ev->tool);
-	if (t != NULL && t->focused_surface != NULL) {
-		wlr_tablet_v2_tablet_tool_notify_button(t, ev->button,
-			ev->state == WLR_BUTTON_PRESSED ? ZWP_TABLET_PAD_V2_BUTTON_STATE_PRESSED : ZWP_TABLET_PAD_V2_BUTTON_STATE_RELEASED);
-		return;
-	}
-	wlr_seat_pointer_notify_button(shell->seat, ev->time_msec, ev->button,
-		ev->state == WLR_BUTTON_PRESSED ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
-	wlr_seat_pointer_notify_frame(shell->seat);
-}
-
 // ---- the Print key: the screen dims, the pointer drags an area (a click: the whole screen it is on;
 // Enter: the screen in use; Escape: nothing), then carbonian-shot takes it once a frame without the
 // dimming is on screen ----
@@ -1559,7 +1466,7 @@ static void new_idle_inhibitor(struct wl_listener *listener, void *data) {
 	idle_inhibit_update(shell, NULL);
 }
 
-static void idle_activity(struct shell *shell) {
+void idle_activity(struct shell *shell) {
 	if (shell->idle != NULL) wlr_idle_notifier_v1_notify_activity(shell->idle, shell->seat);
 }
 
@@ -1601,7 +1508,7 @@ static void awake_save(struct shell *shell) {
 
 static struct toplevel *session_terminal(struct shell *shell);
 
-static bool node_in_tree(struct wlr_scene_node *node, struct wlr_scene_tree *tree) {
+bool node_in_tree(struct wlr_scene_node *node, struct wlr_scene_tree *tree) {
 	for (struct wlr_scene_tree *t = node ? node->parent : NULL; t != NULL; t = t->node.parent) {
 		if (t == tree) return true;
 	}
@@ -2027,7 +1934,7 @@ static bool grip_hit(struct shell *shell, double x, double y) {
 	return fabs(x - cx) <= GRIP_REACH_X && y >= bottom - GRIP_REACH_Y && y <= bottom;
 }
 
-static void process_cursor_motion(struct shell *shell, uint32_t time) {
+void process_cursor_motion(struct shell *shell, uint32_t time) {
 	if (shell->grip_press && shell->grip_y0 - ptr_y(shell) > 40) {   // pulled up: put the widgets away
 		shell->grip_press = false;
 		sheet_set(&shell->widgets, false);
