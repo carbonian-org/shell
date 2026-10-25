@@ -69,7 +69,7 @@ foreach p : [
 endforeach
 
 executable('carbonian-shell',
-  ['src/carbonian-shell.c', 'src/text.c', 'src/canvas.c', 'src/greeter.c', 'src/frame.c', 'src/shutdown.c', 'src/handoff.c', 'src/dock.c', 'src/panes.c', 'src/controls.c', 'src/overview.c', 'src/wallpaper.c', 'src/palette.c', 'src/ime.c', 'src/toasts.c', 'src/style.c', 'src/rules.c', 'src/keyhints.c', 'src/pens.c', 'src/bell.c', 'src/capture.c', protocol_headers],
+  ['src/carbonian-shell.c', 'src/text.c', 'src/canvas.c', 'src/greeter.c', 'src/frame.c', 'src/shutdown.c', 'src/handoff.c', 'src/dock.c', 'src/panes.c', 'src/controls.c', 'src/overview.c', 'src/wallpaper.c', 'src/palette.c', 'src/ime.c', 'src/toasts.c', 'src/style.c', 'src/rules.c', 'src/keyhints.c', 'src/pens.c', 'src/bell.c', 'src/capture.c', 'src/gestures.c', protocol_headers],
   dependencies: [wlroots, wayland_server, xkbcommon, fcft, pixman, libdrm, libm, libsystemd, libinput],
   install: true)
 
