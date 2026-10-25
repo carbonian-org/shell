@@ -18,3 +18,6 @@ void dnd_tell(struct shell *shell);       // tmux's @carbonian-dnd, for the bell
 void toast_add(struct shell *shell, uint32_t id, int urgency, const char *app, const char *summary, const char *body);
 // a click at (x, y) in layout coordinates: on a card it opens the drawer, clears the toasts, true
 bool toast_click(struct shell *shell, double x, double y);
+void toasts_fini(struct shell *shell);    // teardown: the timer off, the cards freed
+void toasts_dnd_set(struct shell *shell, bool on);   // "dnd on|off": saves, tells tmux, clears the cards
+bool toasts_style(struct shell *shell, const char *arg);   // "toasts top|bottom|pile|queue|next"; false if unknown

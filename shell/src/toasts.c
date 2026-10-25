@@ -6,12 +6,12 @@
 //    buffer): created by toast_draw/toast_add, freed by toast_free, only from toast_tick (a card
 //    that finished leaving). Nothing else frees or locks them.
 //  - shell->toast_timer: created by toast_add, fired by toast_tick, which re-arms it. It lives as
-//    long as the shell does; there is no teardown today (the display's destruction ends the
-//    event loop and the scene), and the module adds no wl_listener, so wlroots has nothing to assert.
+//    long as the shell does; toasts_fini removes it at teardown (and frees the cards). The module
+//    adds no wl_listener, so wlroots has nothing to assert.
 //  - ~/.config/carbonian/toasts and ~/.config/carbonian/dnd: read by toasts_load/dnd_load at
 //    start, written by toasts_save/dnd_save when the control socket changes them.
-// The `toast` and `dnd` verbs of the control socket stay in carbonian-shell.c (they set the
-// fields of struct shell and call the functions below).
+// The `toast`, `dnd` and `toasts` verbs of the control socket live in carbonian-shell.c; they call
+// toast_add, toasts_dnd_set and toasts_style and no longer touch the fields of the module.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -387,4 +387,49 @@ bool toast_click(struct shell *shell, double x, double y) {
 		}
 	}
 	return false;
+}
+
+// Teardown (called by main() before the scene is destroyed): the timer comes off and every card
+// is freed with its canvas. Added after the split; before it, nothing freed them at exit.
+void toasts_fini(struct shell *shell) {
+	if (shell->toast_timer) {
+		wl_event_source_remove(shell->toast_timer);
+		shell->toast_timer = NULL;
+	}
+	while (shell->toasts) {
+		struct toast *t = shell->toasts;
+		shell->toasts = t->next;
+		toast_free(t);
+	}
+}
+
+// do not disturb on or off (the "dnd" verb): saved, told to tmux, and when on the cards on screen
+// go (a critical one stays)
+void toasts_dnd_set(struct shell *shell, bool on) {
+	shell->dnd = on;
+	dnd_save(shell);
+	dnd_tell(shell);
+	if (shell->dnd) {   // the toasts on screen go too
+		for (struct toast *t = shell->toasts; t; t = t->next) {
+			if (!t->leaving && t->urgency != 2) t->leaving = t->shown ? now_ms() : 1;
+		}
+		if (shell->toast_timer) wl_event_source_timer_update(shell->toast_timer, 1);
+	}
+}
+
+// the "toasts" verb: top, bottom, pile, queue, or next (the four in turn); saved. False for
+// anything else (nothing changed)
+bool toasts_style(struct shell *shell, const char *arg) {
+	if (strcmp(arg, "top") == 0) shell->toast_bottom = false;
+	else if (strcmp(arg, "bottom") == 0) shell->toast_bottom = true;
+	else if (strcmp(arg, "pile") == 0) shell->toast_queue = false;
+	else if (strcmp(arg, "queue") == 0) shell->toast_queue = true;
+	else if (strcmp(arg, "next") == 0) {
+		int k = (shell->toast_bottom ? 2 : 0) + (shell->toast_queue ? 1 : 0);
+		k = (k + 1) % 4;
+		shell->toast_bottom = k >= 2;
+		shell->toast_queue = k % 2;
+	} else return false;
+	toasts_save(shell);
+	return true;
 }

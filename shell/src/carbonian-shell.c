@@ -6612,34 +6612,16 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 	}
 	if (strcmp(verb, "dnd") == 0) {   // do not disturb: on, off, toggle
 		if (arg != NULL) {
-			if (strcmp(arg, "on") == 0) shell->dnd = true;
-			else if (strcmp(arg, "off") == 0) shell->dnd = false;
-			else if (strcmp(arg, "toggle") == 0) shell->dnd = !shell->dnd;
+			if (strcmp(arg, "on") == 0) toasts_dnd_set(shell, true);
+			else if (strcmp(arg, "off") == 0) toasts_dnd_set(shell, false);
+			else if (strcmp(arg, "toggle") == 0) toasts_dnd_set(shell, !shell->dnd);
 			else return "error: on, off or toggle";
-			dnd_save(shell);
-			dnd_tell(shell);
-			if (shell->dnd) {   // the toasts on screen go too
-				for (struct toast *t = shell->toasts; t; t = t->next) {
-					if (!t->leaving && t->urgency != 2) t->leaving = t->shown ? now_ms() : 1;
-				}
-				if (shell->toast_timer) wl_event_source_timer_update(shell->toast_timer, 1);
-			}
 		}
 		return shell->dnd ? "ok on" : "ok off";
 	}
 	if (strcmp(verb, "toasts") == 0) {   // top|bottom, pile|queue, or next: the four in turn
 		if (arg != NULL) {
-			if (strcmp(arg, "top") == 0) shell->toast_bottom = false;
-			else if (strcmp(arg, "bottom") == 0) shell->toast_bottom = true;
-			else if (strcmp(arg, "pile") == 0) shell->toast_queue = false;
-			else if (strcmp(arg, "queue") == 0) shell->toast_queue = true;
-			else if (strcmp(arg, "next") == 0) {
-				int k = (shell->toast_bottom ? 2 : 0) + (shell->toast_queue ? 1 : 0);
-				k = (k + 1) % 4;
-				shell->toast_bottom = k >= 2;
-				shell->toast_queue = k % 2;
-			} else return "error: top, bottom, pile, queue or next";
-			toasts_save(shell);
+			if (!toasts_style(shell, arg)) return "error: top, bottom, pile, queue or next";
 		}
 		snprintf(out, n, "ok %s %s", shell->toast_bottom ? "bottom" : "top", shell->toast_queue ? "queue" : "pile");
 		return out;
@@ -7175,6 +7157,7 @@ int main(int argc, char *argv[]) {
 	ime_finish(shell.ime);
 
 	wl_display_destroy_clients(shell.display);
+	toasts_fini(&shell);
 	dock_destroy(shell.dock);
 	greeter_destroy(shell.greeter);
 	shutdown_watch_destroy(shell.shutdown);
