@@ -57,6 +57,16 @@ ensure() {
 # ask carbonian-shell through its control socket (carbonian-ctl); the scripts come with the compositor, so the socket
 # is always there (the old fallback, a signal to a process found by name, is gone)
 ask_shell() { carbonian-ctl "$1" >/dev/null 2>&1; }
+# how far the panel's content keeps from its sides: layout.conf `panel-padding` (the user's, then the
+# system's; 16px by default), so the dividers between panes do not touch the screen's edges
+panel_pad() {
+	local f v
+	for f in "${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/layout.conf" /etc/carbonian/layout.conf; do
+		v=$(sed -n 's/^[[:space:]]*panel-padding[[:space:]]\{1,\}\([0-9]\{1,\}\)px.*/\1/p' "$f" 2>/dev/null | head -n1)
+		[ -n "$v" ] && { echo "$v"; return; }
+	done
+	echo 16
+}
 case "${1:-toggle}" in
 	toggle) ask_shell drawer ;;
 	ensure) ensure ;;
@@ -64,6 +74,6 @@ case "${1:-toggle}" in
 		ensure
 		cfg=
 		[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ] || cfg="-c /usr/share/carbonian/foot/foot.ini"
-		exec foot $cfg --app-id carbonian-drawer tmux attach-session -t drawer ;;
+		exec foot $cfg -o pad="$(panel_pad)x0" --app-id carbonian-drawer tmux attach-session -t drawer ;;
 	*) echo "usage: carbonian-drawer [toggle|ensure|terminal]" >&2; exit 2 ;;
 esac
