@@ -4,7 +4,8 @@
 #   tests/run.sh soak MINUTES     loop the churn cases for that long
 #   tests/run.sh golden           screenshots against tests/golden/*.png
 #   tests/run.sh update-golden    rewrite tests/golden/*.png from the current build
-# Env: BUILD_DIR (default ../../shell-build-asan), NO_BUILD=1 (skip the build step), SRC_DIR (another tree),
+#   tests/run.sh windows          placement and size of windows, with tests/winclient (no sanitizers; pixman)
+# Env: TEST_RENDERER (gles2; pixman for `windows`), BUILD_DIR (default ../../shell-build-asan), NO_BUILD=1 (skip the build step), SRC_DIR (another tree),
 #      KEEP=1 (keep the work dir), LEAKS=1 (LeakSanitizer at exit), CYCLES=N (churn multiplier, default 1).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -92,13 +93,14 @@ start_shell() {
 		"$SHELLBIN" -t T -s "exec foot -c /usr/share/carbonian/foot/foot.ini sh -c 'tmux new-session -A -s T'" \
 		>"$log" 2>&1 &
 	shell_pid=$!
+	# the "panels started" line only exists with /tmp/carbonian-debug-startup (a probe of the real session): wait
+	# for the control socket to answer, then for the panels' warm-up (a few seconds in)
 	for _ in $(seq 1 150); do
 		kill -0 "$shell_pid" 2>/dev/null || die "the shell exited while starting"
-		grep -q 'panels started' "$log" && break
+		XDG_RUNTIME_DIR=$rt CARBONIAN_SHELL_SOCK=$rt/carbonian-shell.sock timeout 5 "$CTL" state 2>/dev/null | grep -q '^ok session' && break
 		sleep 0.1
 	done
-	grep -q 'panels started' "$log" || die "the shell did not start its panels in 15 s"
-	sleep 2   # let the panels map
+	sleep 8   # let the terminal map and the panels start
 	ctl state
 	case $reply in "ok session"*) ;; *) die "unexpected state: $reply";; esac
 	check_log "start"
@@ -143,5 +145,18 @@ golden|update-golden)
 	build; start_shell
 	case_golden "$mode"
 	stop_shell; report ;;
-*) echo "usage: run.sh quick | soak MINUTES | golden | update-golden"; exit 2 ;;
+windows)
+	# no sanitizers: the point is geometry; its own build (with winclient) and the software renderer
+	BUILD_DIR=${WIN_BUILD_DIR:-$src/../../shell-build-wintest}
+	SHELLBIN=$BUILD_DIR/carbonian-shell; CTL=$BUILD_DIR/carbonian-ctl; WINCLIENT=$BUILD_DIR/tests/winclient
+	export TEST_RENDERER=${TEST_RENDERER:-pixman}
+	if [ -z "${NO_BUILD:-}" ]; then
+		[ -f "$BUILD_DIR/build.ninja" ] || meson setup "$BUILD_DIR" "$src" -Dtests=true >/dev/null || die "meson setup failed"
+		ninja -C "$BUILD_DIR" carbonian-shell carbonian-ctl tests/winclient >"$work/build.log" 2>&1 || { cat "$work/build.log"; die "the build failed"; }
+	fi
+	. "$here/windows.sh"
+	start_shell
+	run_windows "${2:-}"
+	stop_shell; report ;;
+*) echo "usage: run.sh quick | soak MINUTES | golden | update-golden | windows [CASE-PREFIX]"; exit 2 ;;
 esac

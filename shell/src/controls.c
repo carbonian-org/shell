@@ -111,6 +111,10 @@ void controls_draw(pixman_image_t *img, int H, const struct controls *c) {
 			outline(img, col, x, y + o, w, w, t);
 			break;
 		}
+		case CONTROL_MIN: {            // a bar low in the cell: the window goes down out of the way
+			fill(img, col, x + s / 8, y + s - s / 4 - t, s - s / 4, t + 1);
+			break;
+		}
 		case CONTROL_CLOSE: {          // an x; dim where it does nothing
 			if (c->close_off) col = EDGE;
 			int m = s * 3 / 4, xx = x + (s - m) / 2, yy = y + (s - m) / 2;

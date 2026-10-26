@@ -109,7 +109,8 @@ static int controls_of(const struct frame *f, struct controls *c) {
 	}
 	// the pill always has maximize and close, also when the app draws its own bar: the theme empties the
 	// button layout of GTK and Chromium (carbonian-theme's gschema override), so the app often has neither
-	if (!f->dialog) c->kind[c->n++] = CONTROL_MAX;
+	if (f->dialog) c->kind[c->n++] = CONTROL_MIN;
+	else c->kind[c->n++] = CONTROL_MAX;
 	c->kind[c->n++] = CONTROL_CLOSE;
 	return c->n;
 }
@@ -455,6 +456,7 @@ static enum frame_part part_of(enum control k) {
 	case CONTROL_SPACE: return FRAME_SPACE;
 	case CONTROL_MAX: return FRAME_MAXIMIZE;
 	case CONTROL_CLOSE: return FRAME_CLOSE;
+	case CONTROL_MIN: return FRAME_MINIMIZE;
 	}
 	return FRAME_NONE;
 }

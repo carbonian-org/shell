@@ -21,7 +21,7 @@
 struct frame;
 
 enum frame_part {
-	FRAME_NONE, FRAME_TITLE, FRAME_CONSOLE, FRAME_FLOAT, FRAME_SPACE, FRAME_MAXIMIZE, FRAME_CLOSE,
+	FRAME_NONE, FRAME_TITLE, FRAME_CONSOLE, FRAME_FLOAT, FRAME_SPACE, FRAME_MAXIMIZE, FRAME_CLOSE, FRAME_MINIMIZE,
 };
 
 // The frame's nodes go into tree, under the window, which sits below the title bar.
@@ -45,7 +45,7 @@ void frame_set_space(struct frame *f, bool in_space);
 // The client draws its own bar: the slim strip. The title height changes; lay out again.
 void frame_set_minimal(struct frame *f, bool minimal);
 bool frame_minimal(const struct frame *f);
-// A dialog: its size is its own, so close is its only button.
+// A dialog: its size is its own, so it has no maximize: minimize and close are its buttons.
 void frame_set_dialog(struct frame *f, bool dialog);
 // The palette changed: draw it all again.
 void frame_repaint(struct frame *f);

@@ -9,4 +9,5 @@ struct toplevel;
 
 void rules_load(struct shell *shell);                 // rules.conf again (~/.config/carbonian first, then /etc/carbonian)
 bool rules_keep_prefix(struct toplevel *toplevel);    // `rule PATTERN keys`: the app keeps tmux's prefix for itself
+void rules_title_changed(struct toplevel *toplevel);   // the title changed after the map: a `console` rule on the title may now match
 void rules_apply(struct toplevel *toplevel);          // the first matching rule: space, fullscreen or console
