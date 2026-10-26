@@ -398,7 +398,7 @@ void sheet_set(struct sheet *sheet, bool open) {
 			}
 		}
 		struct toplevel *back = sheet->back;
-		if (back == NULL || !toplevel_alive(shell, back) || back->console) back = terminal_toplevel(shell);
+		if (back == NULL || !toplevel_alive(shell, back) || back->console || back->minimized) back = terminal_toplevel(shell);
 		focus_toplevel(back);
 		if (shell->dock) dock_refresh(shell->dock);   // the keyboard follows tmux again
 	}

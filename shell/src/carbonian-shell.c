@@ -298,7 +298,7 @@ static void pointer_crossed(struct shell *shell) {
 	struct output *o = shell->pointer_screen;
 	struct toplevel *top, *pick = NULL;
 	wl_list_for_each(top, &shell->toplevels, link) {   // the list is in focus order: the first is on top
-		if (top->sheet || top->console) continue;
+		if (top->sheet || top->console || top->minimized) continue;   // put away: hidden, never the keyboard
 		if (o == NULL ? (!top->screen_term && top->out == NULL) : (top->screen == o || top->out == o)) {
 			pick = top;
 			break;
@@ -585,7 +585,7 @@ void sheet_set(struct sheet *sheet, bool open);
 static struct toplevel *focused_guest(struct shell *shell) {
 	if (wl_list_empty(&shell->toplevels)) return NULL;
 	struct toplevel *top = wl_container_of(shell->toplevels.next, top, link);
-	return top->floating && !top->console ? top : NULL;
+	return top->floating && !top->console && !top->minimized ? top : NULL;
 }
 
 // the docked guest behind the active pane's console, if one is there
@@ -3252,7 +3252,8 @@ static void toplevel_map(struct wl_listener *listener, void *data) {
 	if (toplevel->floating) {
 		place_toplevel(toplevel);
 	}
-	wl_list_insert(&toplevel->shell->toplevels, &toplevel->link);
+	// the list is in focus order: one already minimized (a `console` rule) goes last, the focused one stays first
+	wl_list_insert(toplevel->minimized ? toplevel->shell->toplevels.prev : &toplevel->shell->toplevels, &toplevel->link);
 	if (toplevel->sheet) {
 		startup_mark(toplevel->sheet == &toplevel->shell->drawer ? "panel mapped: drawer" :
 			toplevel->sheet == &toplevel->shell->widgets ? "panel mapped: widgets" :
@@ -3262,7 +3263,7 @@ static void toplevel_map(struct wl_listener *listener, void *data) {
 	}
 	if (toplevel->screen_term) return;   // it shows; the keyboard stays where it is (a click gives it)
 	ftl_create(toplevel);
-	focus_toplevel(toplevel);
+	if (!toplevel->minimized) focus_toplevel(toplevel);   // a `console` rule may have put it away already
 	if (toplevel->docked) dock_refresh(toplevel->shell->dock);
 }
 
@@ -3304,10 +3305,10 @@ static void toplevel_unmap(struct wl_listener *listener, void *data) {
 	wl_list_init(&toplevel->link);   // a later wl_list_remove (a second unmap, a focus) is then harmless
 	if (toplevel->sheet) sheet_gone(toplevel);
 	pane_handoff(toplevel);
-	// give the keyboard to the next one down that shows (not an app behind its console)
+	// give the keyboard to the next one down that shows (not an app behind its console, not one minimized)
 	struct toplevel *next;
 	wl_list_for_each(next, &toplevel->shell->toplevels, link) {
-		if (!next->console) {
+		if (!next->console && !next->minimized) {
 			focus_toplevel(next);
 			break;
 		}
@@ -3499,7 +3500,8 @@ static void toplevel_request_state(struct wl_listener *listener, void *data) {
 // full screen already.
 void set_fullscreen(struct toplevel *toplevel, bool on) {
 	struct shell *shell = toplevel->shell;
-	if (!toplevel->floating || toplevel->sheet || toplevel->fullscreen == on) {
+	// minimized: it stays put away (full screen would give it the keyboard while hidden)
+	if (!toplevel->floating || toplevel->sheet || toplevel->fullscreen == on || (on && toplevel->minimized)) {
 		if (toplevel->xdg_toplevel->base->initialized) wlr_xdg_surface_schedule_configure(toplevel->xdg_toplevel->base);
 		return;
 	}
