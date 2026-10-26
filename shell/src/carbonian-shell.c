@@ -506,6 +506,7 @@ void focus_toplevel(struct toplevel *toplevel) {
 long now_ms(void);
 pid_t spawn(const char *cmd);
 static int title_height(struct toplevel *toplevel);
+static void window_geometry(struct toplevel *toplevel, struct wlr_box *geo);
 
 struct toplevel *terminal_toplevel(struct shell *shell) {
 	struct toplevel *top;
@@ -1434,7 +1435,29 @@ static bool grip_hit(struct shell *shell, double x, double y) {
 	return fabs(x - cx) <= GRIP_REACH_X && y >= bottom - GRIP_REACH_Y && y <= bottom;
 }
 
+// a guest dragged by its title follows the pointer, kept inside its screen; nobody else sees the motion
+static void drag_follow(struct shell *shell) {
+	struct toplevel *top = shell->drag_top;
+	struct wlr_box box = toplevel_box(top);
+	int fw = 0, fh = 0;
+	if (top->frame != NULL) {
+		struct wlr_box geo;
+		window_geometry(top, &geo);
+		int B = frame_border(top->frame);
+		fw = geo.width + 2 * B;
+		fh = geo.height + 2 * B + title_height(top);
+	}
+	top->move_x = fmax(box.x, fmin(ptr_x(shell) - shell->drag_dx, box.x + box.width - fw));
+	top->move_y = fmax(box.y, fmin(ptr_y(shell) - shell->drag_dy, box.y + box.height - fh));
+	top->moved = true;
+	wlr_scene_node_set_position(&top->frame_tree->node, top->move_x, top->move_y);
+}
+
 void process_cursor_motion(struct shell *shell, uint32_t time) {
+	if (shell->drag_top != NULL && !shell->locked && !overview_up(shell)) {
+		drag_follow(shell);
+		return;
+	}
 	if (shell->grip_press && shell->grip_y0 - ptr_y(shell) > 40) {   // pulled up: put the widgets away
 		shell->grip_press = false;
 		sheet_set(&shell->widgets, false);
@@ -1557,6 +1580,11 @@ static void cursor_button(struct wl_listener *listener, void *data) {
 	struct shell *shell = wl_container_of(listener, shell, cursor_button);
 	struct wlr_pointer_button_event *event = data;
 	idle_activity(shell);
+	if (shell->drag_top != NULL && event->button == 0x110 /* BTN_LEFT */ &&
+			event->state == WL_POINTER_BUTTON_STATE_RELEASED) {   // dropped
+		shell->drag_top = NULL;
+		return;
+	}
 	if (shell->shot_selecting) {
 		if (event->button == 0x111 /* BTN_RIGHT */) {
 			if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) shot_end(shell, NULL);
@@ -1667,7 +1695,18 @@ static void cursor_button(struct wl_listener *listener, void *data) {
 				case FRAME_CONSOLE:
 					set_console(toplevel, true);
 					return;
+				case FRAME_MINIMIZE:
+					set_minimized(toplevel, true);
+					return;
 				case FRAME_TITLE:
+					// a guest of its own (a dialog, a popup) is dragged by its title and stays where it is dropped
+					if (event->button == 0x110 /* BTN_LEFT */ && !toplevel->docked && toplevel->floating &&
+							!toplevel->sheet && !toplevel->maximized && !toplevel->fullscreen && !toplevel->minimized) {
+						shell->drag_top = toplevel;
+						shell->drag_dx = ptr_x(shell) - fx;
+						shell->drag_dy = ptr_y(shell) - fy;
+					}
+					return;
 				case FRAME_NONE:
 					return;   // the frame is ours: nothing for the client
 				}
@@ -2661,6 +2700,10 @@ static void center_toplevel(struct toplevel *toplevel) {
 	int W = geo.width + 2 * B, H = geo.height + 2 * B + T;
 	int x = toplevel->maximized ? box.x : box.x + (box.width - W) / 2;
 	int y = toplevel->maximized ? box.y : box.y + (box.height - H) / 2;
+	if (toplevel->moved && !toplevel->maximized) {   // dragged: where it was dropped (a new size may need a nudge)
+		x = fmax(box.x, fmin(toplevel->move_x, box.x + box.width - W));
+		y = fmax(box.y, fmin(toplevel->move_y, box.y + box.height - H));
+	}
 	wlr_scene_node_set_position(&toplevel->frame_tree->node, x, y);
 	place_surface(toplevel, B, B + T, &geo);
 }
@@ -2743,6 +2786,34 @@ void set_console(struct toplevel *toplevel, bool console) {
 		focus_toplevel(toplevel);
 	}
 	dock_command(shell->dock, "select-pane", "-t", toplevel->pane, NULL);
+}
+
+// A guest of its own (a dialog, a popup such as a browser's screen-share bar) put away: hidden, the
+// keyboard back to the terminal. Back with the foreign-toplevel handle (wlrctl toplevel activate),
+// the app asking for the keyboard, or its own minimize request; it returns where it was.
+// A docked guest goes to its pane's console instead.
+void set_minimized(struct toplevel *toplevel, bool minimized) {
+	if (toplevel->docked) {
+		set_console(toplevel, minimized);
+		return;
+	}
+	if (!toplevel->floating || toplevel->sheet || toplevel->fullscreen || toplevel->minimized == minimized) return;
+	struct shell *shell = toplevel->shell;
+	toplevel->minimized = minimized;
+	if (shell->drag_top == toplevel) shell->drag_top = NULL;
+	if (shell->hover_top == toplevel) shell->hover_top = NULL;
+	wlr_scene_node_set_enabled(&toplevel->frame_tree->node, !minimized);
+	if (toplevel->ftl != NULL) wlr_foreign_toplevel_handle_v1_set_minimized(toplevel->ftl, minimized);
+	if (minimized) {
+		if (shell->seat->keyboard_state.focused_surface == toplevel->xdg_toplevel->base->surface) {
+			struct toplevel *term = session_terminal(shell);
+			if (term != NULL) focus_toplevel(term);
+		}
+		if (toplevel->frame) frame_set_focused(toplevel->frame, false);
+	} else {
+		wlr_scene_node_raise_to_top(&toplevel->frame_tree->node);
+		focus_toplevel(toplevel);
+	}
 }
 
 // its pane is gone (or tmux is): an ordinary guest again, centred
@@ -3076,7 +3147,7 @@ void startup_mark(const char *what) {
 
 static void ftl_request_activate(struct wl_listener *listener, void *data) {
 	struct toplevel *toplevel = wl_container_of(listener, toplevel, ftl_activate);
-	if (toplevel->console) set_console(toplevel, false);
+	if (toplevel->console || toplevel->minimized) set_minimized(toplevel, false);
 	focus_toplevel(toplevel);
 }
 
@@ -3088,7 +3159,7 @@ static void ftl_request_close(struct wl_listener *listener, void *data) {
 static void ftl_request_minimize(struct wl_listener *listener, void *data) {
 	struct toplevel *toplevel = wl_container_of(listener, toplevel, ftl_minimize);
 	struct wlr_foreign_toplevel_handle_v1_minimized_event *event = data;
-	set_console(toplevel, event->minimized);
+	set_minimized(toplevel, event->minimized);
 }
 
 static void toplevel_set_app_id(struct wl_listener *listener, void *data) {
@@ -3104,7 +3175,7 @@ static void ftl_create(struct toplevel *toplevel) {
 	if (toplevel->ftl == NULL) return;
 	if (toplevel->xdg_toplevel->title != NULL) wlr_foreign_toplevel_handle_v1_set_title(toplevel->ftl, toplevel->xdg_toplevel->title);
 	if (toplevel->xdg_toplevel->app_id != NULL) wlr_foreign_toplevel_handle_v1_set_app_id(toplevel->ftl, toplevel->xdg_toplevel->app_id);
-	wlr_foreign_toplevel_handle_v1_set_minimized(toplevel->ftl, toplevel->console);
+	wlr_foreign_toplevel_handle_v1_set_minimized(toplevel->ftl, toplevel->console || toplevel->minimized);
 	toplevel->ftl_activate.notify = ftl_request_activate;
 	wl_signal_add(&toplevel->ftl->events.request_activate, &toplevel->ftl_activate);
 	toplevel->ftl_close.notify = ftl_request_close;
@@ -3230,7 +3301,7 @@ static bool client_draws_bar(struct toplevel *toplevel) {
 // the app's own minimize: back to its pane's console
 static void toplevel_request_minimize(struct wl_listener *listener, void *data) {
 	struct toplevel *toplevel = wl_container_of(listener, toplevel, request_minimize);
-	set_console(toplevel, true);
+	set_minimized(toplevel, true);
 }
 
 static void toplevel_commit(struct wl_listener *listener, void *data) {
@@ -3464,6 +3535,7 @@ static void toplevel_destroy(struct wl_listener *listener, void *data) {
 		if (sheets[i]->back == toplevel) sheets[i]->back = NULL;
 	}
 	if (toplevel->shell->hover_top == toplevel) toplevel->shell->hover_top = NULL;
+	if (toplevel->shell->drag_top == toplevel) toplevel->shell->drag_top = NULL;
 	frame_destroy(toplevel->frame);
 	wlr_scene_node_destroy(&toplevel->frame_tree->node);
 	wl_list_remove(&toplevel->map.link);
@@ -3547,7 +3619,7 @@ static void request_activate(struct wl_listener *listener, void *data) {
 	if (xt == NULL || xt->base->data == NULL || !xt->base->surface->mapped) return;
 	struct toplevel *top = ((struct wlr_scene_tree *)xt->base->data)->node.data;
 	if (top == NULL) return;
-	if (top->console) set_console(top, false);
+	if (top->console || top->minimized) set_minimized(top, false);
 	focus_toplevel(top);
 	if (top->docked && shell->dock != NULL) {
 		dock_command(shell->dock, "select-window", "-t", top->pane, ";", "select-pane", "-t", top->pane, NULL);
