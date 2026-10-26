@@ -1,3 +1,18 @@
+carbonian-shell (0.24.61) unstable; urgency=medium
+
+  * carbonian-shell.c is split into modules (7,924 to about 4,000 lines): toasts, style, rules, keyhints, pens, bell, capture,
+    gestures, sheets, ctl, lock, animations, hotcorner, overview_glue, thumbs and slide, behind a shared shell.h. The code was
+    moved, not rewritten; the only changes of behaviour are toasts_fini (the toasts' timer and cards go at teardown) and two
+    small calls for the control socket's toast verbs. A headless test net (tests/run.sh, ASan and UBSan) came with it.
+  * Eight hot zones (corners.conf): the four corners and the middle of the four edges, each with an action (hotspot, widgets,
+    drawer, quick, launcher, monitor, overview) and a glow as the pointer nears it. Resting there again closes it; a zone with
+    another action closes what is open and opens its own. The lower left corner still opens the hot spot, and hotspot.conf's
+    `corner` still names the hot spot's zone.
+  * panel-padding (layout.conf, 16px): the widgets and the drawer keep their dividers off the sides of the panel.
+  * The grip at the bottom of the open widgets panel (0.24.58) now sits with the panel-padding strip; nothing else changes there.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 25 Oct 2026 21:30:00 -0300
+
 carbonian-shell (0.24.60) unstable; urgency=medium
 
   * A fixed title strip (the title on the left, close and maximize on the right) on the apps that draw no bar of
