@@ -640,6 +640,10 @@ static bool handle_keybinding(struct shell *shell, xkb_keysym_t sym, uint32_t mo
 			if (guest && guest->docked) dock_toggle_space(guest);
 			return true;
 		}
+		if (sym == XKB_KEY_comma && !shell->greeter_mode && shell->greeter == NULL) {   // rename the tab (tmux's prompt)
+			spawn("exec carbonian-rename");
+			return true;
+		}
 		if (sym == XKB_KEY_n || sym == XKB_KEY_N) {   // the drawer: notifications, calendar
 			sheet_set(&shell->drawer, !shell->drawer.open);
 			return true;

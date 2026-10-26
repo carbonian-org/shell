@@ -1,0 +1,17 @@
+#!/bin/sh
+# carbonian-rename: opens the rename prompt of the current tab (a tmux window) in the status line of the
+# terminal in use, with the name in it. Enter renames, Esc leaves. The Super+comma key and
+# `carbonian-ctl rename` run it. A name given (`carbonian-rename NAME`) renames at once.
+# the terminal in use: the attached client that was last typed in, not a control client (the compositor's)
+# and not the session of a panel
+client=$(tmux list-clients -F '#{client_activity} #{client_control_mode} #{session_name} #{client_name}' 2>/dev/null |
+  awk '$2 == 0 && $3 !~ /^(drawer|hotspot|launcher|monitor|quick|widgets|scratch)$/ { print $1, $4 }' |
+  sort -rn | head -n 1)
+client=${client#* }
+[ -n "$client" ] || { echo "carbonian-rename: no terminal is attached" >&2; exit 1; }
+if [ $# -gt 0 ]; then
+  sess=$(tmux display-message -p -t "$client" '#{session_name}')
+  tmux rename-window -t "$sess:" -- "$*"
+else
+  exec tmux command-prompt -t "$client" -p " name" -I "#W" 'rename-window -- "%%"'
+fi
