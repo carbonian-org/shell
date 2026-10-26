@@ -14,7 +14,8 @@ carbonian-shell (0.24.62) unstable; urgency=medium
     on the screen.
   * Rename the current tab: Super+comma, `carbonian-ctl rename [NAME]` and carbonian-rename open tmux's rename prompt (or
     rename at once); `carbonian-ctl tabs reload` applies tabs.conf (carbonian-theme) at once.
-  * `carbonian-ctl windows`: a read-only list of the mapped windows (geometry, frame, flags, app_id, title).
+  * `carbonian-ctl windows`: a read-only list of the mapped windows (geometry, frame, flags, app_id, title); the
+    flags include minimized.
   * tests: window placement tests with a bare Wayland client (tests/winclient, `tests/run.sh windows`); run.sh waits for
     the control socket instead of a log line.
 

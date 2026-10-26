@@ -378,10 +378,10 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 			wlr_scene_node_coords(&t->scene_tree->node, &x, &y);
 			wlr_scene_node_coords(&t->frame_tree->node, &fx, &fy);
 			int w = xt->base->geometry.width, h = xt->base->geometry.height;
-			char flags[120] = "";
+			char flags[140] = "";
 			const struct { bool on; const char *name; } fl[] = {
-				{t->floating, "floating"}, {t->docked, "docked"}, {t->console, "console"}, {t->maximized, "maximized"},
-				{t->fullscreen, "fullscreen"}, {t->screen_term, "screen_term"}, {xt->parent != NULL, "parent"},
+				{t->floating, "floating"}, {t->docked, "docked"}, {t->console, "console"}, {t->minimized, "minimized"},
+				{t->maximized, "maximized"}, {t->fullscreen, "fullscreen"}, {t->screen_term, "screen_term"}, {xt->parent != NULL, "parent"},
 				{wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(xt) != NULL, "dialog"}, {t->frame != NULL, "frame"}};
 			for (size_t i = 0; i < sizeof fl / sizeof fl[0]; i++)
 				if (fl[i].on) snprintf(flags + strlen(flags), sizeof flags - strlen(flags), "%s%s", flags[0] ? "," : "", fl[i].name);

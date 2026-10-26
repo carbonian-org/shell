@@ -46,8 +46,13 @@ One line per mapped window, read only (the window tests use it):
 and then
 .BR "win pid=P id=N x=X y=Y w=W h=H fx=X fy=Y fw=W fh=H flags=F app_id=A title=T" .
 The first four are the window's geometry on screen, the next four the window with its frame, F a comma
-separated list (floating, docked, console, maximized, fullscreen, parent, dialog, frame) or
+separated list (floating, docked, console, minimized, maximized, fullscreen, screen_term, parent, dialog,
+frame) or
 .BR \- .
+.B minimized
+is a guest of its own put away (hidden, without the keyboard);
+.B console
+is a docked guest behind its pane's console.
 .TP
 .B state
 What is open:
