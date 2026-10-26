@@ -26,12 +26,32 @@ follow open/close; the log contains `ERROR: AddressSanitizer`, `runtime error:`,
 | `tests/run.sh quick` | build, smoke, churn of every panel, overview 110 times + 60 toggles, overview with panels in between (the e44c7b6 sequence), style/filter/animations/hints/dnd/toasts cycling, rules reload, junk on the socket | about 95 s (+ the build the first time) |
 | `tests/run.sh soak N` | the churn loop for N minutes (rounds are about 90 s; the last round finishes) | N min |
 | `tests/run.sh golden` | grim screenshots of 6 states against `golden/*.png` | about 17 s |
+| `tests/run.sh windows [PREFIX]` | placement and size of windows with `tests/winclient` (below), no sanitizers, software renderer (`TEST_RENDERER`, default pixman here) | about 50 s |
 | `tests/run.sh update-golden` | rewrite `golden/*.png` from the current build (check them by eye before committing) | about 17 s |
 | `meson setup B -Dtests=true && meson test -C B --suite unit` / `--suite net` | the C unit tests / the `quick` level through meson (off by default: the Debian build does not run it) | |
 
 Environment: `NO_BUILD=1` (reuse the build), `BUILD_DIR`, `SRC_DIR` (test another source tree, e.g. a worktree),
 `CYCLES=N` (multiply the loops), `KEEP=1` (keep the work dir), `LEAKS=1` (LeakSanitizer at exit; off by
 default, `lsan.supp` is empty and ready for suppressions), `GOLDEN_THRESHOLD` (percent of pixels, default 1.0).
+
+## Window tests (`tests/run.sh windows`)
+
+`winclient/winclient.c` is a toolkit-free Wayland client (wayland-client, xdg-shell, xdg-dialog, wl_shm; built by meson
+with `-Dtests=true`, never installed). It makes windows of the kinds real apps make from its command line (`--size`,
+`--min`, `--max`, `--fixed`, `--parent N` with `--next` for a second window, `--dialog`, `--title-late MS T`,
+`--resize-after MS WxH`, `--shadow N`, `--popup WxH` with a positioner, `--fullscreen`, `--maximize`; the head of the
+file lists them), draws its size on a solid colour and prints every configure, map, commit and popup position.
+`windows.sh` starts an isolated headless shell (own build dir `../../shell-build-wintest`, `WIN_BUILD_DIR`), runs the
+client for each case and asserts on `carbonian-ctl windows` (one line per mapped window: geometry, frame, flags, app_id,
+title; read only) and on the client's own log. Cases hold the pane with a first window so the one under test floats; the
+`dialog_alone`, `rule_*` and `popup_docked` cases use the free pane. `tests/run.sh windows float_` runs the cases
+whose name starts with `float_`; `VERBOSE=1` prints the passes. A failing id listed in `windows-known.txt` is a bug already
+written in `windows-known-failures.md`: it prints KNOWN and does not fail; one that passes prints FIXED. `yad` (GTK) is
+used for one case when installed. A new case: a `case_win_NAME` function in `windows.sh` (`begin`, `hold`, `cl_start`,
+`cl_wait`, `settle`, `chk*`, `finish`).
+
+`run.sh` waits for the control socket and 8 s of warm-up instead of the `panels started` line (that line is only printed
+with the `/tmp/carbonian-debug-startup` probe file, which the tests must not create).
 
 ## Sanitizer notes
 
