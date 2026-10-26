@@ -30,7 +30,7 @@
 //
 // carbonian-notify sends each new notification ("toast\tid\turgency\tapp\tsummary\tbody" on the
 // control socket). It comes in from the right edge, at the top or the bottom right corner, and
-// goes after 5 s (a critical one: 12 s); a click opens the drawer. Two styles
+// goes after 5 s (a critical one: 12 s); a click opens the drawer, a click on its × only puts the card away. Two styles
 // (~/.config/carbonian/toasts, carbonian-ctl toasts, the quick settings): pile, several on screen at
 // once, the newest by the edge pushing the others along; queue, one at a time, the next when it
 // goes. Not while the drawer is open (it shows them all) nor on the login screen.
@@ -139,6 +139,9 @@ static void toast_draw(struct shell *shell, struct toast *t) {
 	snprintf(line, sizeof line, "%s%.*s%s", t->urgency == 2 ? "! " : "", cols - 2 * pad - 2 - (int)strlen(times),
 		t->app[0] ? t->app : "notification", times);
 	text_grid_puts(g, line);
+	text_grid_move(g, 0, cols - pad - 1);   // the close mark: a click on it puts this card away (toast_click)
+	text_grid_style(g, 7, 0, true);
+	text_grid_puts(g, "×");
 	text_grid_move(g, 1, pad);
 	text_grid_style(g, 15, 0, true);
 	snprintf(line, sizeof line, "%.*s", cols - 2 * pad, t->summary);
@@ -374,12 +377,19 @@ void toast_add(struct shell *shell, uint32_t id, int urgency, const char *app, c
 	wl_event_source_timer_update(shell->toast_timer, 1);
 }
 
-// a click on a toast: the drawer, where the notification is; the toasts go
+// a click on a toast: on its × (the right end of its first line) that card goes and the drawer stays shut
+// (the notification is still in the drawer); anywhere else the drawer opens, where the notification is, and the toasts go
 bool toast_click(struct shell *shell, double x, double y) {
 	for (struct toast *t = shell->toasts; t; t = t->next) {
 		if (t->c == NULL || !t->shown || t->leaving) continue;
 		int tx = t->c->node->node.x, ty = t->c->node->node.y;
 		if (x >= tx && x < tx + t->w && y >= ty && y < ty + t->h) {
+			int cw = text_font_cell_width(shell->frame_font), ch = text_font_cell_height(shell->frame_font);
+			if (x >= tx + t->w - 4 * cw && y < ty + 2 * ch) {
+				t->leaving = t->shown ? now_ms() : 1;
+				wl_event_source_timer_update(shell->toast_timer, 1);
+				return true;
+			}
 			for (struct toast *u = shell->toasts; u; u = u->next) if (!u->leaving) u->leaving = u->shown ? now_ms() : 1;
 			sheet_set(&shell->drawer, true);
 			wl_event_source_timer_update(shell->toast_timer, 1);
