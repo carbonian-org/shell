@@ -86,7 +86,7 @@ start_shell() {
 	[ -x "$SHELLBIN" ] || die "no $SHELLBIN (run tests/build-asan.sh)"
 	local asan="detect_leaks=${LEAKS:-0}:abort_on_error=0:halt_on_error=0:strict_string_checks=1:handle_segv=1"
 	setsid env -i HOME="$work/home" PATH=/usr/bin:/bin XDG_RUNTIME_DIR="$rt" TMUX_TMPDIR="$work/tmux" \
-		XDG_CONFIG_HOME="$work/cfg" LANG=C.UTF-8 WLR_BACKENDS=headless WLR_RENDERER=gles2 WLR_RENDERER_ALLOW_SOFTWARE=1 \
+		XDG_CONFIG_HOME="$work/cfg" LANG=C.UTF-8 WLR_BACKENDS=headless WLR_RENDERER=${TEST_RENDERER:-gles2} WLR_RENDERER_ALLOW_SOFTWARE=1 \
 		ASAN_OPTIONS="$asan" LSAN_OPTIONS="suppressions=$here/lsan.supp:print_suppressions=0" \
 		UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=0 \
 		"$SHELLBIN" -t T -s "exec foot -c /usr/share/carbonian/foot/foot.ini sh -c 'tmux new-session -A -s T'" \

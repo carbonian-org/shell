@@ -1,3 +1,11 @@
+carbonian-shell (0.24.62) unstable; urgency=medium
+
+  * Notification toasts have a close mark: a x at the right end of the card's first line. Clicking it puts that card away and
+    leaves the drawer shut (the notification stays in the drawer); a click elsewhere on the card still opens the drawer.
+  * tests/run.sh: TEST_RENDERER picks the headless renderer (default gles2), for machines where the headless gles2 start fails.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 26 Oct 2026 10:10:00 -0300
+
 carbonian-shell (0.24.61) unstable; urgency=medium
 
   * carbonian-shell.c is split into modules (7,924 to about 4,000 lines): toasts, style, rules, keyhints, pens, bell, capture,
