@@ -46,7 +46,7 @@
 enum edge { EDGE_NONE = -1, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, EDGE_BOTTOM };
 static const char *const edge_names[] = { "left", "right", "top", "bottom" };
 
-#define MAGIC "CTY1"
+#define MAGIC "CTY2"   // v2: every message after the hello carries a sequence number (after its type byte)
 #define MOTION_MS 5          // motion is batched for this long before it is sent
 #define RETRY_MS 2000
 
@@ -68,6 +68,10 @@ static struct {
 	struct wl_event_source *ping;    // while the pointer is away: a ping every second, the round trip in `status`
 	double rtt_last, rtt_avg, rtt_max;
 	int rtt_n;
+	uint32_t tx_seq, rx_seq;         // next to send, next expected (they go on across reconnects of one run)
+	unsigned gaps, dups;             // messages missing, messages seen twice
+	uint32_t held[64];               // keys this machine injected as pressed and not yet released
+	int nheld;
 	bool flush_armed;                // a batch window is open (the first motion goes out at once, the rest waits for the window's end)
 	double px, py;                   // motion waiting to be sent
 	uint32_t pressed[64];            // keys sent as pressed (keycode), to release them when we come back
@@ -120,8 +124,9 @@ static void conf_load(void) {
 // ---- the stream ----
 
 static size_t msg_size(unsigned char t) {
-	switch (t) {
-	case 'H': case 'P': case 'Q': return 5;
+	switch (t) {   // the body without the sequence (see seq_size)
+	case 'H': return 9;
+	case 'P': case 'Q': return 5;
 	case 'X': return 130;
 	case 'E': case 'L': return 3;
 	case 'M': return 9;
@@ -129,6 +134,11 @@ static size_t msg_size(unsigned char t) {
 	case 'A': return 16;
 	}
 	return 0;
+}
+
+static size_t frame_size(unsigned char t) {   // on the wire: the type, a 4-byte sequence, the rest
+	size_t n = msg_size(t);
+	return n == 0 || t == 'H' ? n : n + 4;
 }
 
 static void drop(void);
@@ -142,6 +152,16 @@ static bool send_all(const void *p, size_t n) {
 	return false;
 }
 
+static bool send_msg(const unsigned char *m, size_t n) {   // m[0] the type, then the body; the sequence goes in after the type
+	unsigned char f[300];
+	if (n + 4 > sizeof f) return false;
+	f[0] = m[0];
+	uint32_t q = C.tx_seq++;
+	memcpy(f + 1, &q, 4);
+	memcpy(f + 5, m + 1, n - 1);
+	return send_all(f, n + 4);
+}
+
 static void put_u16(unsigned char *p, uint16_t v) { memcpy(p, &v, 2); }
 static void put_u32(unsigned char *p, uint32_t v) { memcpy(p, &v, 4); }
 
@@ -153,7 +173,7 @@ static void send_flush(void) {
 	if (debugging()) fprintf(stderr, "continuity tx motion %+.2f %+.2f\n", C.px, C.py);
 	C.px = C.py = 0;
 	C.sent_moves++;
-	send_all(m, sizeof m);
+	send_msg(m, sizeof m);
 }
 
 static uint32_t usec_now(void) {
@@ -166,7 +186,7 @@ static int ping_tick(void *data) {
 	if (!C.remote || C.fd < 0) return 0;
 	unsigned char m[5] = { 'P' };
 	put_u32(m + 1, usec_now());
-	send_all(m, sizeof m);
+	send_msg(m, sizeof m);
 	wl_event_source_timer_update(C.ping, 1000);
 	return 0;
 }
@@ -243,7 +263,7 @@ static void remote_begin(struct shell *shell, uint16_t frac) {
 	wlr_cursor_unset_image(shell->cursor);
 	unsigned char m[3] = { 'E' };
 	put_u16(m + 1, frac);
-	send_all(m, sizeof m);
+	send_msg(m, sizeof m);
 }
 
 static void remote_end(struct shell *shell, bool tell, uint16_t frac) {
@@ -253,14 +273,14 @@ static void remote_end(struct shell *shell, bool tell, uint16_t frac) {
 		unsigned char m[6] = { 'K' };
 		put_u32(m + 1, C.pressed[i]);
 		m[5] = WL_KEYBOARD_KEY_STATE_RELEASED;
-		send_all(m, sizeof m);
+		send_msg(m, sizeof m);
 	}
 	C.npressed = 0;
 	C.remote = false;
 	if (tell && C.fd >= 0) {
 		unsigned char m[3] = { 'L' };
 		put_u16(m + 1, 0);
-		send_all(m, sizeof m);
+		send_msg(m, sizeof m);
 	}
 	place_at(shell, C.edge, frac);
 	if (!shell->locked && !wl_list_empty(&shell->toplevels)) {
@@ -269,8 +289,23 @@ static void remote_end(struct shell *shell, bool tell, uint16_t frac) {
 	}
 }
 
+static struct keyboard *first_keyboard(struct shell *shell);
+
+// what the other machine had pressed lets go here (the connection dropped or the pointer left): a stuck key is the bad failure
+static void release_held(struct shell *shell) {
+	if (C.vkb_up) {
+		struct keyboard *kb = first_keyboard(shell);
+		for (int i = 0; kb != NULL && i < C.nheld; i++) {
+			struct wlr_keyboard_key_event ev = { .time_msec = (uint32_t)now_ms(), .keycode = C.held[i], .update_state = true, .state = WL_KEYBOARD_KEY_STATE_RELEASED };
+			wlr_keyboard_notify_key(kb->wlr_keyboard, &ev);
+		}
+	}
+	C.nheld = 0;
+}
+
 static void rx_end(struct shell *shell) {
 	C.rx = false;
+	release_held(shell);
 }
 
 static void drop(void) {
@@ -278,7 +313,7 @@ static void drop(void) {
 	if (C.fd >= 0) { close(C.fd); C.fd = -1; }
 	C.have = 0;
 	if (C.remote) remote_end(the_shell, false, 32768);
-	if (C.rx) rx_end(the_shell);
+	if (C.rx || C.nheld > 0) rx_end(the_shell);
 }
 
 // ---- injecting what arrives ----
@@ -323,7 +358,7 @@ static void handle_message(struct shell *shell, const unsigned char *m) {
 	switch (m[0]) {
 	case 'P': {   // a ping: answered at once
 		unsigned char r[5]; memcpy(r, m, 5); r[0] = 'Q';
-		send_all(r, sizeof r);
+		send_msg(r, sizeof r);
 		break;
 	}
 	case 'Q': {
@@ -355,7 +390,7 @@ static void handle_message(struct shell *shell, const unsigned char *m) {
 	case 'L': {   // from the machine our pointer went to: it comes back (here, at that height); from the one we were driving, it is gone
 		uint16_t f; memcpy(&f, m + 1, 2);
 		if (C.remote) remote_end(shell, false, f);
-		else C.rx = false;
+		else rx_end(shell);
 		break;
 	}
 	case 'M': {
@@ -392,6 +427,11 @@ static void handle_message(struct shell *shell, const unsigned char *m) {
 		struct wlr_keyboard_key_event ev = { .time_msec = (uint32_t)now_ms(), .update_state = true, .state = m[5] };
 		memcpy(&ev.keycode, m + 1, 4);
 		C.got_keys++;
+		{
+			uint32_t kc; memcpy(&kc, m + 1, 4);
+			if (m[5] == WL_KEYBOARD_KEY_STATE_PRESSED) { if (C.nheld < 64) C.held[C.nheld++] = kc; }
+			else for (int i = 0; i < C.nheld; i++) if (C.held[i] == kc) { C.held[i] = C.held[--C.nheld]; break; }
+		}
 		if (debugging()) fprintf(stderr, "continuity rx key %u %s\n", *(uint32_t *)(m + 1), m[5] ? "down" : "up");
 		wlr_keyboard_notify_key(kb->wlr_keyboard, &ev);
 		break;
@@ -413,12 +453,24 @@ static int conn_event(int fd, uint32_t mask, void *data) {
 	C.have += r;
 	size_t at = 0;
 	while (at < C.have) {
-		size_t n = msg_size(C.buf[at]);
+		size_t n = frame_size(C.buf[at]);
 		if (n == 0) { wlr_log(WLR_ERROR, "continuity: garbage on the stream, dropped"); drop(); return 0; }
 		if (C.have - at < n) break;
 		if (C.buf[at] == 'H') {
-			if (memcmp(C.buf + at + 1, MAGIC, 4) != 0) { wlr_log(WLR_ERROR, "continuity: not our protocol, dropped"); drop(); return 0; }
-		} else handle_message(shell, C.buf + at);
+			if (memcmp(C.buf + at + 1, MAGIC, 4) != 0) { wlr_log(WLR_ERROR, "continuity: not our protocol (version), dropped"); drop(); return 0; }
+			memcpy(&C.rx_seq, C.buf + at + 5, 4);   // the sender says where it is: no gap counted for what came before
+		} else {
+			uint32_t q;
+			memcpy(&q, C.buf + at + 1, 4);
+			int32_t d = (int32_t)(q - C.rx_seq);
+			if (d > 0) C.gaps += d;          // messages lost on the way
+			else if (d < 0) C.dups++;        // one seen again
+			if (d >= 0) C.rx_seq = q + 1;
+			unsigned char body[300];
+			body[0] = C.buf[at];
+			memcpy(body + 1, C.buf + at + 5, n - 5);
+			if (d >= 0) handle_message(shell, body);
+		}
 		if (C.fd < 0) return 0;
 		at += n;
 	}
@@ -433,7 +485,8 @@ static void adopt(int fd) {
 	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
 	C.fd = fd;
 	C.src = wl_event_loop_add_fd(wl_display_get_event_loop(the_shell->display), fd, WL_EVENT_READABLE, conn_event, NULL);
-	unsigned char h[5] = { 'H', 'C', 'T', 'Y', '1' };
+	unsigned char h[9] = { 'H', 'C', 'T', 'Y', '2' };
+	memcpy(h + 5, &C.tx_seq, 4);
 	send_all(h, sizeof h);
 	unsigned char x[130] = { 'X' };
 	const char *e[5] = { getenv("XKB_DEFAULT_RULES"), getenv("XKB_DEFAULT_MODEL"), getenv("XKB_DEFAULT_LAYOUT"), getenv("XKB_DEFAULT_VARIANT"), getenv("XKB_DEFAULT_OPTIONS") };
@@ -441,7 +494,7 @@ static void adopt(int fd) {
 	snprintf(lay, sizeof lay, "%s\t%s\t%s\t%s\t%s", e[0] ? e[0] : "", e[1] ? e[1] : "", e[2] ? e[2] : "", e[3] ? e[3] : "", e[4] ? e[4] : "");
 	x[1] = (unsigned char)strlen(lay);
 	memcpy(x + 2, lay, strlen(lay));
-	send_all(x, sizeof x);
+	send_msg(x, sizeof x);
 	wlr_log(WLR_INFO, "continuity: connected to %s", C.peer_host);
 }
 
@@ -530,7 +583,7 @@ static const char *start(struct shell *shell, char *out, size_t n) {
 const char *continuity_ctl(struct shell *shell, const char *arg, char *out, size_t n) {
 	the_shell = shell;
 	if (arg == NULL || strcmp(arg, "status") == 0) {
-		snprintf(out, n, "ok %s%s%s%s (sent %u moves %u keys, got %u moves %u keys; cursor %.0f,%.0f; round trip %.1f ms, avg %.1f, max %.1f over %d; local mouse here: %u moves %u buttons)", C.on ? "on" : "off", C.fd >= 0 ? ", connected" : C.on ? ", waiting" : "", C.remote ? ", pointer on the other machine" : "", C.rx ? ", the other machine's pointer is here" : "", C.sent_moves, C.sent_keys, C.got_moves, C.got_keys, shell->cursor->x, shell->cursor->y, C.rtt_last, C.rtt_avg, C.rtt_max, C.rtt_n, C.local_moves, C.local_buttons);
+		snprintf(out, n, "ok %s%s%s%s (sent %u moves %u keys, got %u moves %u keys; cursor %.0f,%.0f; round trip %.1f ms, avg %.1f, max %.1f over %d; local mouse here: %u moves %u buttons; sequence: %u gaps %u dups; keys held here for the other: %d)", C.on ? "on" : "off", C.fd >= 0 ? ", connected" : C.on ? ", waiting" : "", C.remote ? ", pointer on the other machine" : "", C.rx ? ", the other machine's pointer is here" : "", C.sent_moves, C.sent_keys, C.got_moves, C.got_keys, shell->cursor->x, shell->cursor->y, C.rtt_last, C.rtt_avg, C.rtt_max, C.rtt_n, C.local_moves, C.local_buttons, C.gaps, C.dups, C.nheld);
 		return out;
 	}
 	if (strcmp(arg, "off") == 0) { stop(shell); return "ok off"; }
@@ -563,10 +616,10 @@ bool continuity_motion(struct shell *shell, double dx, double dy) {
 	if (C.injecting) {   // the other machine's pointer here: pushing against the edge toward it sends it back
 		if (C.rx && crosses(shell, C.edge, dx, dy)) {
 			uint16_t f = along(shell, C.edge);
-			C.rx = false;
+			rx_end(shell);
 			unsigned char m[3] = { 'L' };
 			put_u16(m + 1, f);
-			send_all(m, sizeof m);
+			send_msg(m, sizeof m);
 			return true;
 		}
 		return false;
@@ -588,7 +641,7 @@ bool continuity_button(struct shell *shell, const struct wlr_pointer_button_even
 	unsigned char m[6] = { 'B' };
 	put_u32(m + 1, ev->button);
 	m[5] = ev->state;
-	send_all(m, sizeof m);
+	send_msg(m, sizeof m);
 	return true;
 }
 
@@ -601,7 +654,7 @@ bool continuity_axis(struct shell *shell, const struct wlr_pointer_axis_event *e
 	memcpy(m + 10, &ev->delta_discrete, 4);
 	m[14] = ev->source;
 	m[15] = ev->relative_direction;
-	send_all(m, sizeof m);
+	send_msg(m, sizeof m);
 	return true;
 }
 
@@ -617,7 +670,7 @@ bool continuity_key(struct shell *shell, struct keyboard *kb, const struct wlr_k
 	unsigned char m[6] = { 'K' };
 	put_u32(m + 1, ev->keycode);
 	m[5] = ev->state;
-	if (!send_all(m, sizeof m)) return true;
+	if (!send_msg(m, sizeof m)) return true;
 	C.sent_keys++;
 	if (ev->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		if (C.npressed < 64) C.pressed[C.npressed++] = ev->keycode;
