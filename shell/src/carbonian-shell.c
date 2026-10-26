@@ -108,6 +108,7 @@
 #include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#include "continuity.h"
 #include <wlr/util/log.h>
 #include <xkbcommon/xkbcommon.h>
 
@@ -721,6 +722,7 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
 	struct wlr_keyboard_key_event *event = data;
 
 	idle_activity(shell);
+	if (continuity_key(shell, keyboard, event)) return;
 	uint32_t keycode = event->keycode + 8;  // libinput -> xkb
 	const xkb_keysym_t *syms;
 	int nsyms = xkb_state_key_get_syms(keyboard->wlr_keyboard->xkb_state, keycode, &syms);
@@ -852,7 +854,7 @@ static void keyboard_handle_destroy(struct wl_listener *listener, void *data) {
 
 static bool input_setting(const char *name);
 
-static void new_keyboard(struct shell *shell, struct wlr_input_device *device, bool virtual) {
+void new_keyboard(struct shell *shell, struct wlr_input_device *device, bool virtual) {
 	struct wlr_keyboard *wlr_keyboard = wlr_keyboard_from_input_device(device);
 	struct keyboard *keyboard = calloc(1, sizeof(*keyboard));
 	keyboard->shell = shell;
@@ -1528,6 +1530,7 @@ static void cursor_motion(struct wl_listener *listener, void *data) {
 		(uint64_t)event->time_msec * 1000, event->delta_x, event->delta_y,
 		event->unaccel_dx, event->unaccel_dy);
 	double dx = event->delta_x, dy = event->delta_y;
+	if (continuity_motion(shell, dx, dy)) return;
 	struct wlr_pointer_constraint_v1 *c = shell->constraint;
 	if (c != NULL && shell->seat->pointer_state.focused_surface == c->surface) {
 		if (c->type == WLR_POINTER_CONSTRAINT_V1_LOCKED) return;   // only the relative motion goes out
@@ -1557,6 +1560,7 @@ static void cursor_button(struct wl_listener *listener, void *data) {
 	struct shell *shell = wl_container_of(listener, shell, cursor_button);
 	struct wlr_pointer_button_event *event = data;
 	idle_activity(shell);
+	if (continuity_button(shell, event)) return;
 	if (shell->shot_selecting) {
 		if (event->button == 0x111 /* BTN_RIGHT */) {
 			if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) shot_end(shell, NULL);
@@ -1685,6 +1689,7 @@ static void cursor_axis(struct wl_listener *listener, void *data) {
 	struct shell *shell = wl_container_of(listener, shell, cursor_axis);
 	struct wlr_pointer_axis_event *event = data;
 	idle_activity(shell);
+	if (continuity_axis(shell, event)) return;
 	wlr_seat_pointer_notify_axis(shell->seat, event->time_msec, event->orientation,
 		event->delta, event->delta_discrete, event->source, event->relative_direction);
 }
@@ -4072,6 +4077,7 @@ int main(int argc, char *argv[]) {
 	unlisten(&shell.new_output);
 	unlisten(&shell.new_toplevel);
 	unlisten(&shell.new_popup);
+	continuity_finish(&shell);
 	unlisten(&shell.new_decoration);
 	unlisten(&shell.output_apply);
 	unlisten(&shell.output_test);

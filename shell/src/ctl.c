@@ -114,6 +114,7 @@
 #include "palette.h"
 #include "controls.h"
 #include "shell.h"
+#include "continuity.h"
 #include "keyhints.h"
 #include "pens.h"
 #include "rules.h"
@@ -242,6 +243,9 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 	if (strcmp(verb, "night") == 0) {   // night [on|off|auto|toggle|next] [KELVIN]
 		char *arg2 = strtok_r(NULL, " \t\r", &save);
 		return style_ctl_night(shell, arg, arg2, out, n);
+	}
+	if (strcmp(verb, "continuity") == 0) {   // continuity [on|off|status|reload]: the keyboard and mouse across the network (continuity.c)
+		return continuity_ctl(shell, arg, out, n);
 	}
 	if (strcmp(verb, "rules") == 0) {   // rules [reload]: the window rules again; how many there are
 		if (arg != NULL && strcmp(arg, "reload") == 0) rules_load(shell);

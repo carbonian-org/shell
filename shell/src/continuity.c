@@ -1,0 +1,541 @@
+// Continuity: the pointer crosses the edge of the screen and drives the machine beside this one, with its keyboard.
+//
+// PROOF OF CONCEPT (decided with the user, 26/10): the transport is a plain TCP stream with NO encryption and NO pairing. The
+// only protection is that it is off until `carbonian-ctl continuity on`, that it listens only when continuity.conf says
+// `listen`, and that a connection is accepted only from the address of the configured peer. Everything typed on the far
+// side travels in the clear and anybody who can forge that address on the network can drive the machine: use it on a home
+// network, for a test. The security layer (keys, a PIN, the user comparing a fingerprint) comes after the concept works.
+//
+// continuity.conf (/etc/carbonian/, then ~/.config/carbonian/, which wins), one line each:
+//   listen PORT              accept the peer's connection on this TCP port
+//   peer ADDRESS[:PORT] EDGE the other machine and the edge of this screen it sits beside (left right top bottom); with a
+//                            PORT this machine connects to it (and retries), without one it only accepts it
+// One line `peer`, both machines symmetric: A has `peer B:7777 left` and B has `listen 7777` and `peer A right`.
+// The pointer leaves through that edge, the far machine shows it on the opposite edge at the same height, and it comes back
+// when it pushes against that edge (or at once with Ctrl+Shift+Alt+Logo, the way out if the far machine stops answering).
+//
+// Owners (architecture.md S1 to S3): the module owns the listening socket, the connection and the three event sources and the
+// timer for them (created by `continuity on`, destroyed by `off` and by continuity_finish, which main() calls before the
+// teardown). It adds no wl_listener. The injection goes through the cursor's and the keyboard's own signals, so every rule of
+// the input path (panels, hot zones, focus) applies to the far pointer as to a local one.
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <wayland-server-core.h>
+#include <wlr/interfaces/wlr_keyboard.h>
+#include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_pointer.h>
+#include <wlr/types/wlr_seat.h>
+#include <wlr/util/log.h>
+#include <xkbcommon/xkbcommon.h>
+#include "continuity.h"
+#include "shell.h"
+
+enum edge { EDGE_NONE = -1, EDGE_LEFT, EDGE_RIGHT, EDGE_TOP, EDGE_BOTTOM };
+static const char *const edge_names[] = { "left", "right", "top", "bottom" };
+
+#define MAGIC "CTY1"
+#define MOTION_MS 5          // motion is batched for this long before it is sent
+#define RETRY_MS 2000
+
+static struct {
+	bool on;
+	int listen_port;                 // 0: none
+	char peer_host[64];
+	int peer_port;                   // 0: only accept
+	enum edge edge;
+	struct in_addr peer_addr;
+	int lfd, fd;                     // the listening socket, the connection (-1)
+	struct wl_event_source *lsrc, *src, *csrc, *timer, *flush;   // csrc: a connect in progress
+	int cfd;                         // the socket being connected
+	bool remote;                     // the pointer and keyboard are on the other machine (this one sends)
+	bool rx;                         // the other machine's pointer is on this one (this one injects)
+	bool injecting;
+	unsigned sent_keys, got_keys, sent_moves, got_moves;   // for `status`
+	double px, py;                   // motion waiting to be sent
+	uint32_t pressed[64];            // keys sent as pressed (keycode), to release them when we come back
+	int npressed;
+	unsigned char buf[256];
+	size_t have;
+	struct wlr_pointer dummy;        // the device of injected pointer events (no libinput: not a touchpad)
+	struct wlr_keyboard vkb;         // the keyboard of injected keys: its own key state, apart from the real keyboard's
+	bool vkb_up;
+} C = { .lfd = -1, .fd = -1, .cfd = -1, .edge = EDGE_NONE };
+
+static struct shell *the_shell;
+
+// ---- configuration ----
+
+static void conf_read(const char *path) {
+	FILE *f = fopen(path, "r");
+	if (f == NULL) return;
+	char line[256], a[64], b[32];
+	while (fgets(line, sizeof line, f)) {
+		if (line[0] == '#') continue;
+		if (sscanf(line, " listen %31s", b) == 1) C.listen_port = atoi(b);
+		else if (sscanf(line, " peer %63s %31s", a, b) == 2) {
+			char *colon = strchr(a, ':');
+			C.peer_port = 0;
+			if (colon) { *colon = 0; C.peer_port = atoi(colon + 1); }
+			snprintf(C.peer_host, sizeof C.peer_host, "%s", a);
+			C.edge = EDGE_NONE;
+			for (int i = 0; i < 4; i++) if (strcmp(b, edge_names[i]) == 0) C.edge = i;
+			inet_pton(AF_INET, a, &C.peer_addr);
+		}
+	}
+	fclose(f);
+}
+
+static void conf_load(void) {
+	C.listen_port = 0; C.peer_port = 0; C.edge = EDGE_NONE; C.peer_host[0] = 0;
+	memset(&C.peer_addr, 0, sizeof C.peer_addr);
+	conf_read("/etc/carbonian/continuity.conf");
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	char user[300] = "";
+	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/continuity.conf", xdg);
+	else if (home) snprintf(user, sizeof user, "%s/.config/carbonian/continuity.conf", home);
+	if (user[0]) conf_read(user);
+}
+
+// ---- the stream ----
+
+static size_t msg_size(unsigned char t) {
+	switch (t) {
+	case 'H': return 5;
+	case 'E': case 'L': return 3;
+	case 'M': return 9;
+	case 'B': case 'K': return 6;
+	case 'A': return 16;
+	}
+	return 0;
+}
+
+static void drop(void);
+
+static bool send_all(const void *p, size_t n) {
+	if (C.fd < 0) return false;
+	ssize_t w = send(C.fd, p, n, MSG_NOSIGNAL | MSG_DONTWAIT);
+	if (w == (ssize_t)n) return true;
+	wlr_log(WLR_INFO, "continuity: send failed (%s): connection dropped", w < 0 ? strerror(errno) : "short write");
+	drop();
+	return false;
+}
+
+static void put_u16(unsigned char *p, uint16_t v) { memcpy(p, &v, 2); }
+static void put_u32(unsigned char *p, uint32_t v) { memcpy(p, &v, 4); }
+
+static void send_flush(void) {
+	if (C.px == 0 && C.py == 0) return;
+	unsigned char m[9] = { 'M' };
+	float x = (float)C.px, y = (float)C.py;
+	memcpy(m + 1, &x, 4); memcpy(m + 5, &y, 4);
+	C.px = C.py = 0;
+	C.sent_moves++;
+	send_all(m, sizeof m);
+}
+
+static int flush_tick(void *data) {
+	send_flush();
+	return 0;
+}
+
+static void send_motion(double dx, double dy) {
+	C.px += dx; C.py += dy;
+	wl_event_source_timer_update(C.flush, MOTION_MS);
+}
+
+// ---- where the pointer is ----
+
+static struct wlr_box layout_box(struct shell *shell) {
+	struct wlr_box b;
+	wlr_output_layout_get_box(shell->output_layout, NULL, &b);
+	return b;
+}
+
+// the position along the edge, 0..65535
+static uint16_t along(struct shell *shell, enum edge e) {
+	struct wlr_box b = layout_box(shell);
+	double f = (e == EDGE_LEFT || e == EDGE_RIGHT) ? (shell->cursor->y - b.y) / (double)b.height : (shell->cursor->x - b.x) / (double)b.width;
+	return (uint16_t)(fmin(1, fmax(0, f)) * 65535);
+}
+
+static void place_at(struct shell *shell, enum edge e, uint16_t frac) {
+	struct wlr_box b = layout_box(shell);
+	double f = frac / 65535.0, x, y;
+	switch (e) {
+	case EDGE_LEFT: x = b.x + 1; y = b.y + f * (b.height - 1); break;
+	case EDGE_RIGHT: x = b.x + b.width - 2; y = b.y + f * (b.height - 1); break;
+	case EDGE_TOP: x = b.x + f * (b.width - 1); y = b.y + 1; break;
+	default: x = b.x + f * (b.width - 1); y = b.y + b.height - 2; break;
+	}
+	wlr_cursor_warp(shell->cursor, NULL, x, y);
+	shell->cursor_ours = false;   // the image is chosen again
+	process_cursor_motion(shell, (uint32_t)now_ms());
+}
+
+// would moving by (dx, dy) go through the edge?
+static bool crosses(struct shell *shell, enum edge e, double dx, double dy) {
+	struct wlr_box b = layout_box(shell);
+	double nx = shell->cursor->x + dx, ny = shell->cursor->y + dy;
+	switch (e) {
+	case EDGE_LEFT: return nx < b.x;
+	case EDGE_RIGHT: return nx > b.x + b.width - 1;
+	case EDGE_TOP: return ny < b.y;
+	case EDGE_BOTTOM: return ny > b.y + b.height - 1;
+	default: return false;
+	}
+}
+
+// ---- going to the other machine and coming back ----
+
+static void remote_begin(struct shell *shell, uint16_t frac) {
+	C.remote = true;
+	C.npressed = 0;
+	wlr_seat_pointer_clear_focus(shell->seat);   // nothing here sees the pointer or the keys meanwhile
+	wlr_seat_keyboard_clear_focus(shell->seat);
+	wlr_cursor_unset_image(shell->cursor);
+	unsigned char m[3] = { 'E' };
+	put_u16(m + 1, frac);
+	send_all(m, sizeof m);
+}
+
+static void remote_end(struct shell *shell, bool tell, uint16_t frac) {
+	if (!C.remote) return;
+	send_flush();
+	for (int i = 0; i < C.npressed && C.fd >= 0; i++) {   // what is held over there lets go
+		unsigned char m[6] = { 'K' };
+		put_u32(m + 1, C.pressed[i]);
+		m[5] = WL_KEYBOARD_KEY_STATE_RELEASED;
+		send_all(m, sizeof m);
+	}
+	C.npressed = 0;
+	C.remote = false;
+	if (tell && C.fd >= 0) {
+		unsigned char m[3] = { 'L' };
+		put_u16(m + 1, 0);
+		send_all(m, sizeof m);
+	}
+	place_at(shell, C.edge, frac);
+	if (!shell->locked && !wl_list_empty(&shell->toplevels)) {
+		struct toplevel *top = wl_container_of(shell->toplevels.next, top, link);
+		focus_toplevel(top);
+	}
+}
+
+static void rx_end(struct shell *shell) {
+	C.rx = false;
+}
+
+static void drop(void) {
+	if (C.src) { wl_event_source_remove(C.src); C.src = NULL; }
+	if (C.fd >= 0) { close(C.fd); C.fd = -1; }
+	C.have = 0;
+	if (C.remote) remote_end(the_shell, false, 32768);
+	if (C.rx) rx_end(the_shell);
+}
+
+// ---- injecting what arrives ----
+
+static void inject_pointer_frame(struct shell *shell) {
+	wl_signal_emit_mutable(&shell->cursor->events.frame, shell->cursor);
+}
+
+static struct keyboard *first_keyboard(struct shell *shell) {
+	struct keyboard *kb;
+	wl_list_for_each(kb, &shell->keyboards, link) if (kb->wlr_keyboard == &C.vkb) return kb;
+	return NULL;
+}
+
+static const struct wlr_keyboard_impl vkb_impl = { .name = "continuity-keyboard" };
+
+static void vkb_make(struct shell *shell) {
+	if (C.vkb_up) return;
+	wlr_keyboard_init(&C.vkb, &vkb_impl, "continuity");
+	struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	struct xkb_keymap *map = xkb_keymap_new_from_names(ctx, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);   // XKB_DEFAULT_* from the session
+	wlr_keyboard_set_keymap(&C.vkb, map);
+	xkb_keymap_unref(map);
+	xkb_context_unref(ctx);
+	new_keyboard(shell, &C.vkb.base, true);
+	C.vkb_up = true;
+}
+
+static void vkb_drop(void) {
+	if (!C.vkb_up) return;
+	wlr_keyboard_finish(&C.vkb);   // its destroy signal removes the shell's listeners and its entry
+	C.vkb_up = false;
+}
+
+static void handle_message(struct shell *shell, const unsigned char *m) {
+	C.injecting = true;
+	switch (m[0]) {
+	case 'E': {   // the pointer arrives from the other machine
+		uint16_t f; memcpy(&f, m + 1, 2);
+		C.rx = true;
+		place_at(shell, C.edge, f);
+		break;
+	}
+	case 'L': {   // from the machine our pointer went to: it comes back (here, at that height); from the one we were driving, it is gone
+		uint16_t f; memcpy(&f, m + 1, 2);
+		if (C.remote) remote_end(shell, false, f);
+		else C.rx = false;
+		break;
+	}
+	case 'M': {
+		if (!C.rx) break;
+		float dx, dy; memcpy(&dx, m + 1, 4); memcpy(&dy, m + 5, 4);
+		struct wlr_pointer_motion_event ev = { .pointer = &C.dummy, .time_msec = (uint32_t)now_ms(), .delta_x = dx, .delta_y = dy, .unaccel_dx = dx, .unaccel_dy = dy };
+		C.got_moves++;
+		wl_signal_emit_mutable(&shell->cursor->events.motion, &ev);
+		inject_pointer_frame(shell);
+		break;
+	}
+	case 'B': {
+		if (!C.rx) break;
+		struct wlr_pointer_button_event ev = { .pointer = &C.dummy, .time_msec = (uint32_t)now_ms(), .state = m[5] };
+		memcpy(&ev.button, m + 1, 4);
+		wl_signal_emit_mutable(&shell->cursor->events.button, &ev);
+		inject_pointer_frame(shell);
+		break;
+	}
+	case 'A': {
+		if (!C.rx) break;
+		struct wlr_pointer_axis_event ev = { .pointer = &C.dummy, .time_msec = (uint32_t)now_ms(), .orientation = m[1], .source = m[14], .relative_direction = m[15] };
+		memcpy(&ev.delta, m + 2, 8); memcpy(&ev.delta_discrete, m + 10, 4);
+		wl_signal_emit_mutable(&shell->cursor->events.axis, &ev);
+		inject_pointer_frame(shell);
+		break;
+	}
+	case 'K': {
+		struct keyboard *kb = first_keyboard(shell);
+		if (!C.rx || kb == NULL) break;
+		struct wlr_keyboard_key_event ev = { .time_msec = (uint32_t)now_ms(), .update_state = true, .state = m[5] };
+		memcpy(&ev.keycode, m + 1, 4);
+		C.got_keys++;
+		wlr_keyboard_notify_key(kb->wlr_keyboard, &ev);
+		break;
+	}
+	}
+	C.injecting = false;
+}
+
+static int conn_event(int fd, uint32_t mask, void *data) {
+	struct shell *shell = the_shell;
+	if (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) { drop(); return 0; }
+	ssize_t r = recv(fd, C.buf + C.have, sizeof C.buf - C.have, MSG_DONTWAIT);
+	if (r <= 0) {
+		if (r < 0 && (errno == EAGAIN || errno == EINTR)) return 0;
+		wlr_log(WLR_INFO, "continuity: the other machine closed the connection");
+		drop();
+		return 0;
+	}
+	C.have += r;
+	size_t at = 0;
+	while (at < C.have) {
+		size_t n = msg_size(C.buf[at]);
+		if (n == 0) { wlr_log(WLR_ERROR, "continuity: garbage on the stream, dropped"); drop(); return 0; }
+		if (C.have - at < n) break;
+		if (C.buf[at] == 'H') {
+			if (memcmp(C.buf + at + 1, MAGIC, 4) != 0) { wlr_log(WLR_ERROR, "continuity: not our protocol, dropped"); drop(); return 0; }
+		} else handle_message(shell, C.buf + at);
+		if (C.fd < 0) return 0;
+		at += n;
+	}
+	memmove(C.buf, C.buf + at, C.have - at);
+	C.have -= at;
+	return 0;
+}
+
+static void adopt(int fd) {
+	if (C.fd >= 0) drop();
+	int one = 1;
+	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+	C.fd = fd;
+	C.src = wl_event_loop_add_fd(wl_display_get_event_loop(the_shell->display), fd, WL_EVENT_READABLE, conn_event, NULL);
+	unsigned char h[5] = { 'H', 'C', 'T', 'Y', '1' };
+	send_all(h, sizeof h);
+	wlr_log(WLR_INFO, "continuity: connected to %s", C.peer_host);
+}
+
+static int accept_event(int fd, uint32_t mask, void *data) {
+	struct sockaddr_in sa;
+	socklen_t len = sizeof sa;
+	int c = accept4(fd, (struct sockaddr *)&sa, &len, SOCK_NONBLOCK | SOCK_CLOEXEC);
+	if (c < 0) return 0;
+	if (sa.sin_addr.s_addr != C.peer_addr.s_addr) {   // only the configured peer
+		wlr_log(WLR_INFO, "continuity: refused a connection from %s", inet_ntoa(sa.sin_addr));
+		close(c);
+		return 0;
+	}
+	adopt(c);
+	return 0;
+}
+
+static void connect_stop(void) {
+	if (C.csrc) { wl_event_source_remove(C.csrc); C.csrc = NULL; }
+	if (C.cfd >= 0) { close(C.cfd); C.cfd = -1; }
+}
+
+static int connect_event(int fd, uint32_t mask, void *data) {
+	int err = 0;
+	socklen_t l = sizeof err;
+	getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &l);
+	wl_event_source_remove(C.csrc);
+	C.csrc = NULL;
+	C.cfd = -1;
+	if (err != 0) { close(fd); return 0; }
+	adopt(fd);
+	return 0;
+}
+
+static int retry_tick(void *data) {
+	if (!C.on) return 0;
+	wl_event_source_timer_update(C.timer, RETRY_MS);
+	if (C.fd >= 0 || C.csrc != NULL || C.peer_port == 0) return 0;
+	int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+	if (fd < 0) return 0;
+	struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(C.peer_port), .sin_addr = C.peer_addr };
+	int r = connect(fd, (struct sockaddr *)&sa, sizeof sa);
+	if (r < 0 && errno != EINPROGRESS) { close(fd); return 0; }
+	C.cfd = fd;
+	C.csrc = wl_event_loop_add_fd(wl_display_get_event_loop(the_shell->display), fd, WL_EVENT_WRITABLE, connect_event, NULL);
+	return 0;
+}
+
+static void stop(struct shell *shell) {
+	C.on = false;
+	if (C.timer) wl_event_source_timer_update(C.timer, 0);
+	connect_stop();
+	drop();
+	if (C.lsrc) { wl_event_source_remove(C.lsrc); C.lsrc = NULL; }
+	if (C.lfd >= 0) { close(C.lfd); C.lfd = -1; }
+	vkb_drop();
+}
+
+static const char *start(struct shell *shell, char *out, size_t n) {
+	conf_load();
+	if (C.edge == EDGE_NONE || C.peer_addr.s_addr == 0) { snprintf(out, n, "error: continuity.conf needs a `peer ADDRESS[:PORT] left|right|top|bottom` line"); return out; }
+	struct wl_event_loop *loop = wl_display_get_event_loop(shell->display);
+	if (C.listen_port > 0) {
+		C.lfd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+		int one = 1;
+		setsockopt(C.lfd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+		struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = htons(C.listen_port), .sin_addr.s_addr = htonl(INADDR_ANY) };
+		if (C.lfd < 0 || bind(C.lfd, (struct sockaddr *)&sa, sizeof sa) < 0 || listen(C.lfd, 1) < 0) {
+			snprintf(out, n, "error: cannot listen on %d: %s", C.listen_port, strerror(errno));
+			if (C.lfd >= 0) close(C.lfd);
+			C.lfd = -1;
+			return out;
+		}
+		C.lsrc = wl_event_loop_add_fd(loop, C.lfd, WL_EVENT_READABLE, accept_event, NULL);
+	}
+	if (C.timer == NULL) C.timer = wl_event_loop_add_timer(loop, retry_tick, NULL);
+	if (C.flush == NULL) C.flush = wl_event_loop_add_timer(loop, flush_tick, NULL);
+	vkb_make(shell);
+	C.on = true;
+	wl_event_source_timer_update(C.timer, 100);
+	snprintf(out, n, "ok on (peer %s %s%s)", C.peer_host, edge_names[C.edge], C.listen_port > 0 ? ", listening" : "");
+	return out;
+}
+
+const char *continuity_ctl(struct shell *shell, const char *arg, char *out, size_t n) {
+	the_shell = shell;
+	if (arg == NULL || strcmp(arg, "status") == 0) {
+		snprintf(out, n, "ok %s%s%s%s (sent %u moves %u keys, got %u moves %u keys)", C.on ? "on" : "off", C.fd >= 0 ? ", connected" : C.on ? ", waiting" : "", C.remote ? ", pointer on the other machine" : "", C.rx ? ", the other machine's pointer is here" : "", C.sent_moves, C.sent_keys, C.got_moves, C.got_keys);
+		return out;
+	}
+	if (strcmp(arg, "off") == 0) { stop(shell); return "ok off"; }
+	if (strcmp(arg, "on") == 0 || strcmp(arg, "reload") == 0) {
+		if (C.on) stop(shell);
+		return start(shell, out, n);
+	}
+	return "error: continuity [on|off|status|reload]";
+}
+
+void continuity_finish(struct shell *shell) {
+	if (C.on || C.fd >= 0 || C.lfd >= 0) stop(shell);
+	if (C.timer) { wl_event_source_remove(C.timer); C.timer = NULL; }
+	if (C.flush) { wl_event_source_remove(C.flush); C.flush = NULL; }
+}
+
+// ---- the hooks ----
+
+bool continuity_motion(struct shell *shell, double dx, double dy) {
+	if (!C.on || C.fd < 0) return false;
+	if (C.remote) {
+		send_motion(dx, dy);
+		return true;
+	}
+	if (C.injecting) {   // the other machine's pointer here: pushing against the edge toward it sends it back
+		if (C.rx && crosses(shell, C.edge, dx, dy)) {
+			uint16_t f = along(shell, C.edge);
+			C.rx = false;
+			unsigned char m[3] = { 'L' };
+			put_u16(m + 1, f);
+			send_all(m, sizeof m);
+			return true;
+		}
+		return false;
+	}
+	if (!C.rx && !shell->locked && shell->greeter == NULL && crosses(shell, C.edge, dx, dy)) {
+		remote_begin(shell, along(shell, C.edge));
+		return true;
+	}
+	return false;
+}
+
+bool continuity_button(struct shell *shell, const struct wlr_pointer_button_event *ev) {
+	if (!C.on || C.fd < 0 || !C.remote || C.injecting) return false;
+	send_flush();
+	unsigned char m[6] = { 'B' };
+	put_u32(m + 1, ev->button);
+	m[5] = ev->state;
+	send_all(m, sizeof m);
+	return true;
+}
+
+bool continuity_axis(struct shell *shell, const struct wlr_pointer_axis_event *ev) {
+	if (!C.on || C.fd < 0 || !C.remote || C.injecting) return false;
+	send_flush();
+	unsigned char m[16] = { 'A' };
+	m[1] = ev->orientation;
+	memcpy(m + 2, &ev->delta, 8);
+	memcpy(m + 10, &ev->delta_discrete, 4);
+	m[14] = ev->source;
+	m[15] = ev->relative_direction;
+	send_all(m, sizeof m);
+	return true;
+}
+
+bool continuity_key(struct shell *shell, struct keyboard *kb, const struct wlr_keyboard_key_event *ev) {
+	if (!C.on || C.fd < 0 || !C.remote || C.injecting) return false;
+	uint32_t mods = wlr_keyboard_get_modifiers(kb->wlr_keyboard);
+	const uint32_t all = WLR_MODIFIER_CTRL | WLR_MODIFIER_SHIFT | WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO;
+	if ((mods & all) == all && ev->state == WL_KEYBOARD_KEY_STATE_PRESSED) {   // the way out
+		remote_end(shell, true, 32768);
+		return true;
+	}
+	send_flush();
+	unsigned char m[6] = { 'K' };
+	put_u32(m + 1, ev->keycode);
+	m[5] = ev->state;
+	if (!send_all(m, sizeof m)) return true;
+	C.sent_keys++;
+	if (ev->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+		if (C.npressed < 64) C.pressed[C.npressed++] = ev->keycode;
+	} else {
+		for (int i = 0; i < C.npressed; i++) if (C.pressed[i] == ev->keycode) { C.pressed[i] = C.pressed[--C.npressed]; break; }
+	}
+	return true;
+}

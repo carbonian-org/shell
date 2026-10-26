@@ -437,6 +437,7 @@ void dock_toggle_space(struct toplevel *toplevel);
 bool node_in_tree(struct wlr_scene_node *node, struct wlr_scene_tree *tree);
 void process_cursor_motion(struct shell *shell, uint32_t time);
 void idle_activity(struct shell *shell);
+void new_keyboard(struct shell *shell, struct wlr_input_device *device, bool virtual);
 struct toplevel *terminal_toplevel(struct shell *shell);
 struct wlr_box screen_box(struct shell *shell);
 int terminal_height(struct shell *shell);
