@@ -19,6 +19,8 @@ carbonian-shell (0.24.62) unstable; urgency=medium
   * A minimized window never gets the keyboard: closing a window, the pointer crossing to another screen, Super+Q and
     Super+F, closing a panel and a window that maps already minimized by a rule all skip it, and a minimized window
     asking for full screen stays put away.
+  * A `console` rule applies once per window: one that matched at the map no longer minimizes the window again on a
+    later title change (after the user restored it); a rule that first matches a late title still applies once.
   * tests: window placement tests with a bare Wayland client (tests/winclient, `tests/run.sh windows`); run.sh waits for
     the control socket instead of a log line.
 

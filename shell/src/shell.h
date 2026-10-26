@@ -366,7 +366,7 @@ struct toplevel {
 	bool leaving;           // sliding out with the picture of its space
 	bool console;           // docked, and its pane's console shows instead of it
 	bool minimized;         // a guest of its own (a dialog, a popup) put away: hidden, the keyboard back to the terminal
-	bool title_ruled;       // a `console` rule on the title has been applied (the title came after the map): once per window
+	bool title_ruled;       // a `console` rule has been applied (at the map, or on a title that came later): once per window
 	bool moved;             // dragged by its title: stays at (move_x, move_y), the frame's corner, in layout coordinates
 	int move_x, move_y;
 	bool fullscreen;        // the whole screen, no frame (docked: in a space of its own)

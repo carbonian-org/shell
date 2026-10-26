@@ -77,7 +77,10 @@ void rules_apply(struct toplevel *toplevel) {
 		switch (r->action) {
 		case RULE_SPACE: if (toplevel->docked && toplevel->home_window[0] == 0) dock_toggle_space(toplevel); break;
 		case RULE_FULLSCREEN: set_fullscreen(toplevel, true); break;
-		case RULE_CONSOLE: set_minimized(toplevel, true); break;   // a docked guest: its pane's console; a popup: hidden
+		case RULE_CONSOLE:   // a docked guest: its pane's console; a popup: hidden
+			toplevel->title_ruled = true;   // once per window: a later title that still matches leaves it where the user put it
+			set_minimized(toplevel, true);
+			break;
 		}
 		return;
 	}
