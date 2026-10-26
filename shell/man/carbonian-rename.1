@@ -1,0 +1,24 @@
+.TH CARBONIAN-RENAME 1 "October 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-rename \- rename the current tab
+.SH SYNOPSIS
+.B carbonian\-rename
+[\fINAME\fR]
+.SH DESCRIPTION
+The tabs of the status line are the windows of tmux.
+With no argument this opens tmux's prompt in the status line of the terminal in use, with the current name in it:
+Enter renames the tab, Esc leaves it as it is.
+With a name, it renames the tab at once.
+A tab named by hand stops following the program or the directory (see
+.BR tabs.conf (5))
+and shows a small dot after its name.
+.PP
+The compositor runs it for Super+comma and for
+.BR "carbonian\-ctl rename" .
+A double click on a tab does the same inside tmux, and so does Prefix+comma.
+.SH EXIT STATUS
+1 if no terminal is attached.
+.SH SEE ALSO
+.BR carbonian\-ctl (1),
+.BR tabs.conf (5),
+.BR tmux (1)

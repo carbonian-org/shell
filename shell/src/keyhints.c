@@ -41,6 +41,7 @@ static const char *const hint_keys[][2] = {
 	{"T", "float / tile"},
 #endif
 	{"M", "a space of its own"},
+	{",", "rename this tab"},
 	{"`", "app / its console"}, {"Shift ← →", "space to the other screen"},
 	{"Alt ← →", "the other screen"},
 	{"L", "lock"},

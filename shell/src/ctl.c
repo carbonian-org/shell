@@ -248,6 +248,28 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		snprintf(out, n, "ok %d rules", shell->nrules);
 		return out;
 	}
+	if (strcmp(verb, "rename") == 0) {   // rename [NAME]: the current tab (a tmux window); without a name, the prompt
+		if (shell->greeter != NULL || shell->dock == NULL) return "error: no session here";
+		char cmd[256] = "exec carbonian-rename";
+		if (arg != NULL && save != NULL && *save) arg[strlen(arg)] = ' ';   // strtok cut the name at its first space
+		if (arg != NULL) {   // the rest of the line is the name; single-quoted for sh
+			size_t k = strlen(cmd);
+			k += (size_t)snprintf(cmd + k, sizeof cmd - k, " '");
+			for (const char *p = arg; *p && k + 6 < sizeof cmd; p++) {
+				if ((unsigned char)*p < 0x20) continue;
+				if (*p == '\'') k += (size_t)snprintf(cmd + k, sizeof cmd - k, "'\\''");
+				else cmd[k++] = *p;
+			}
+			snprintf(cmd + k, sizeof cmd - k, "'");
+		}
+		spawn(cmd);
+		return "ok";
+	}
+	if (strcmp(verb, "tabs") == 0) {   // tabs reload: tabs.conf again (what names the tabs)
+		if (arg == NULL || strcmp(arg, "reload") != 0) return "error: reload";
+		spawn("exec /usr/lib/carbonian/tmux-tabs");
+		return "ok reloaded";
+	}
 	if (strcmp(verb, "filter") == 0) {   // filter [NAME|next|toggle|reload]: the names are filters.conf's and the built-in ones
 		return style_ctl_filter(shell, arg, out, n);
 	}

@@ -169,6 +169,18 @@ Read
 again (windows already open are left alone).
 Answers
 .BR "ok N rules" .
+.TP
+\fBrename\fR [\fINAME\fR]
+Rename the current tab (the tmux window of the terminal in use) to
+.IR NAME ,
+the rest of the line, which turns off its automatic naming.
+Without a name, open the rename prompt in the status line (see
+.BR carbonian\-rename (1)).
+.TP
+\fBtabs reload\fR
+Read
+.BR tabs.conf (5)
+again, at once (otherwise it is read at the next new window).
 .PP
 While the session is locked, the panel verbs, palette, dnd, toasts, animations, hints and display answer
 .BR "error: locked" .
@@ -215,4 +227,5 @@ The control socket.
 .BR carbonian (7),
 .BR filters.conf (5),
 .BR style.conf (5),
+.BR tabs.conf (5),
 .BR carbonian\-state (5)
