@@ -40,6 +40,15 @@ again.
 Answers
 .BR "ok reloaded" .
 .TP
+.B windows
+One line per mapped window, read only (the window tests use it):
+.B ok windows
+and then
+.BR "win pid=P id=N x=X y=Y w=W h=H fx=X fy=Y fw=W fh=H flags=F app_id=A title=T" .
+The first four are the window's geometry on screen, the next four the window with its frame, F a comma
+separated list (floating, docked, console, maximized, fullscreen, parent, dialog, frame) or
+.BR \- .
+.TP
 .B state
 What is open:
 .BR "ok session drawer=0 widgets=0 quick=0 launcher=0 overview=0 hotspot=0 monitor=0" .
