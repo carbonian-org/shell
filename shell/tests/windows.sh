@@ -297,6 +297,63 @@ case_win_maximize() {
 	finish
 }
 
+# the app_id of the window that has the keyboard: `carbonian-ctl windows` lists them in focus order, the first on top
+# (the headless shell has no keyboard, so the clients' activated state does not tell)
+win_focused() { echo "$wins" | grep -m1 '^win ' | sed -n 's/.* app_id=\([^ ]*\) .*/\1/p'; }
+
+case_win_minimized_flag() {
+	begin minimized_flag "carbonian-ctl windows: minimized after a minimize, gone after an activate"
+	hold
+	cl_start a --app-id a --size 400x300 --title mf --minimize-after 500 --activate-after 1500
+	cl_wait a 'w1 minimize' || fail "minimized_flag: no minimize"; settle
+	chk_flag a after_minimize minimized 1
+	cl_wait a 'w1 activate' || fail "minimized_flag: no activate"; settle
+	chk_flag a after_activate minimized 0
+	finish
+}
+case_win_minimize_focus() {   # closing a window gives the keyboard to the next one down, never to a minimized one
+	begin minimize_focus "minimize a window, close another: the keyboard does not go to the minimized one"
+	hold
+	cl_start a --app-id a --size 400x300 --title mina --minimize-after 1500; cl_wait a 'w1 map' || fail "minimize_focus: no map"
+	sleep 0.3
+	cl_start b --app-id b --size 400x300 --title minb; cl_wait b 'w1 map' || fail "minimize_focus: no map of b"
+	cl_wait a 'w1 minimize' || fail "minimize_focus: no minimize"; settle
+	chk_flag a minimized minimized 1
+	chk focus_b "b has the keyboard before it closes" "$(win_focused)" "$(win_focused)" = b
+	kill -TERM "$cl_pid_b"
+	for _ in $(seq 1 30); do win_read; echo "$wins" | grep -q ' app_id=b ' || break; sleep 0.1; done
+	settle
+	chk not_focused "the keyboard not on the minimized window after b closed" "$(win_focused)" "$(win_focused)" != a
+	chk_flag a still_minimized minimized 1
+	finish
+}
+case_win_rule_once() {   # a console rule applies once per window: a later title that still matches leaves it restored
+	mkdir -p "$work/cfg/carbonian"; printf 'rule title:Sharing* console\n' >"$work/cfg/carbonian/rules.conf"
+	ctl rules reload
+	begin rule_once "rule title:... console matched at the map (docked), restored, then a matching title change"
+	cl_start a --app-id a --size 500x300 --title "Sharing your screen" --activate-after 800 --title-late 1600 "Sharing a window"
+	cl_wait a 'w1 map' || fail "rule_once: no map"; settle 0.3
+	chk_flag a ruled console 1
+	cl_wait a 'w1 activate' || fail "rule_once: no activate"; settle
+	chk_flag a restored console 0
+	cl_wait a 'title' || fail "rule_once: title not sent"; settle 0.8
+	chk_flag a stays_restored console 0
+	finish
+	begin rule_once_float "the same for a guest of its own (floating: minimized)"
+	hold
+	cl_start a --app-id a --size 500x300 --title "Sharing your screen" --activate-after 800 --title-late 1600 "Sharing a window"
+	cl_wait a 'w1 map' || fail "rule_once_float: no map"; settle 0.3
+	chk_flag a ruled minimized 1
+	chk not_focused "the keyboard not on it while minimized" "$(win_focused)" "$(win_focused)" != a
+	cl_wait a 'w1 activate' || fail "rule_once_float: no activate"; settle
+	chk_flag a restored minimized 0
+	cl_wait a 'title' || fail "rule_once_float: title not sent"; settle 0.8
+	chk_flag a stays_restored minimized 0
+	chk focused "the keyboard on it after the restore" "$(win_focused)" "$(win_focused)" = a
+	finish
+	rm -f "$work/cfg/carbonian/rules.conf"; ctl rules reload
+}
+
 # popups: the client prints the position the compositor gave (relative to the window's geometry); the
 # absolute one is the window's x,y plus it. cl_popup_abs TAG APP -> "X Y W H"
 popup_abs() {

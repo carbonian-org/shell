@@ -17,6 +17,9 @@
 //                      default bottom_right / bottom_right) and --popup-adjust (slide_x,slide_y,flip_x,flip_y,
 //                      resize_x,resize_y, comma separated; default none)
 //   --fullscreen  --maximize   ask for it before the first commit
+//   --minimize-after MS   xdg_toplevel.set_minimized MS after the window mapped (prints wN minimize)
+//   --activate-after MS   MS after the map, an xdg-activation token for the window and activate with it (the app
+//                         asking for the keyboard; prints wN activate)
 #define _GNU_SOURCE
 #include <errno.h>
 #include <poll.h>
@@ -32,6 +35,7 @@
 #include <wayland-client.h>
 #include "xdg-shell-client-protocol.h"
 #include "xdg-dialog-v1-client-protocol.h"
+#include "xdg-activation-v1-client-protocol.h"
 
 #define MAXW 8
 
@@ -46,7 +50,7 @@ struct popup {
 };
 
 struct timer { long at; int kind; };   // at: ms since start
-enum { T_TITLE, T_RESIZE, T_QUIT };
+enum { T_TITLE, T_RESIZE, T_MINIMIZE, T_ACTIVATE, T_QUIT };
 
 struct win {
 	int n;
@@ -58,7 +62,7 @@ struct win {
 	const char *title, *app_id, *late_title;
 	int w, h, minw, minh, maxw, maxh, shadow, parent;
 	bool fixed, is_dialog, modal, fullscreen, maximize;
-	long late_ms, resize_ms;
+	long late_ms, resize_ms, minimize_ms, activate_ms;
 	int rw, rh;
 	uint32_t color;
 	int pw, ph, prx, pry, prw, prh;     // popup
@@ -75,9 +79,10 @@ static struct wl_compositor *compositor;
 static struct wl_shm *shm;
 static struct xdg_wm_base *wm;
 static struct xdg_wm_dialog_v1 *wm_dialog;
+static struct xdg_activation_v1 *activation;
 static struct win wins[MAXW];
 static int nwins;
-static struct { long at; int kind; struct win *w; bool done; } timers[3 * MAXW + 1];
+static struct { long at; int kind; struct win *w; bool done; } timers[5 * MAXW + 1];
 static int ntimers;
 static long t0;
 static bool quiet;
@@ -250,6 +255,8 @@ static void xs_configure(void *d, struct xdg_surface *xs, uint32_t serial) {
 		out("w%d map %dx%d", w->n, w->cur_w, w->cur_h);
 		if (w->late_title) add_timer(w, w->late_ms, T_TITLE);
 		if (w->rw) add_timer(w, w->resize_ms, T_RESIZE);
+		if (w->minimize_ms > 0) add_timer(w, w->minimize_ms, T_MINIMIZE);
+		if (w->activate_ms > 0) add_timer(w, w->activate_ms, T_ACTIVATE);
 		if (w->pw) open_popup(w);
 		for (int i = 0; i < nwins; i++)   // the children wait for their parent
 			if (wins[i].parent == w->n && !wins[i].created) create_window(&wins[i]);
@@ -278,6 +285,22 @@ static void create_window(struct win *w) {
 	wl_surface_commit(w->surface);   // the initial commit: no buffer, the compositor answers with a configure
 }
 
+// xdg-activation: the token comes back in done; activate the window with it
+static void token_done(void *d, struct xdg_activation_token_v1 *tok, const char *token) {
+	struct win *w = d;
+	xdg_activation_v1_activate(activation, token, w->surface);
+	xdg_activation_token_v1_destroy(tok);
+	out("w%d activate", w->n);
+}
+static const struct xdg_activation_token_v1_listener token_listener = {token_done};
+static void activate_window(struct win *w) {
+	if (activation == NULL) { out("w%d activate unavailable", w->n); return; }
+	struct xdg_activation_token_v1 *tok = xdg_activation_v1_get_activation_token(activation);
+	xdg_activation_token_v1_add_listener(tok, &token_listener, w);
+	xdg_activation_token_v1_set_surface(tok, w->surface);
+	xdg_activation_token_v1_commit(tok);
+}
+
 static void wm_ping(void *d, struct xdg_wm_base *b, uint32_t serial) { xdg_wm_base_pong(b, serial); }
 static const struct xdg_wm_base_listener wm_listener = {wm_ping};
 
@@ -288,6 +311,7 @@ static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char
 		wm = wl_registry_bind(r, name, &xdg_wm_base_interface, 3);
 		xdg_wm_base_add_listener(wm, &wm_listener, NULL);
 	} else if (!strcmp(iface, "xdg_wm_dialog_v1")) wm_dialog = wl_registry_bind(r, name, &xdg_wm_dialog_v1_interface, 1);
+	else if (!strcmp(iface, "xdg_activation_v1")) activation = wl_registry_bind(r, name, &xdg_activation_v1_interface, 1);
 }
 static void reg_remove(void *d, struct wl_registry *r, uint32_t name) {}
 static const struct wl_registry_listener reg_listener = {reg_global, reg_remove};
@@ -348,6 +372,8 @@ int main(int argc, char **argv) {
 		else if (!strcmp(a, "--fullscreen")) w->fullscreen = true;
 		else if (!strcmp(a, "--maximize")) w->maximize = true;
 		else if (!strcmp(a, "--title-late")) { w->late_ms = atol(NEXT); w->late_title = NEXT; }
+		else if (!strcmp(a, "--minimize-after")) w->minimize_ms = atol(NEXT);
+		else if (!strcmp(a, "--activate-after")) w->activate_ms = atol(NEXT);
 		else if (!strcmp(a, "--resize-after")) { w->resize_ms = atol(NEXT); if (!parse_wh(NEXT, &w->rw, &w->rh)) usage(); }
 		else if (!strcmp(a, "--popup")) { if (!parse_wh(NEXT, &w->pw, &w->ph)) usage(); }
 		else if (!strcmp(a, "--popup-rect")) { if (sscanf(NEXT, "%d,%d,%d,%d", &w->prx, &w->pry, &w->prw, &w->prh) != 4) usage(); }
@@ -391,6 +417,11 @@ int main(int argc, char **argv) {
 					x->fixed = true;   // from now on this is the size we want, whatever is configured
 					draw(x);
 					out("w%d resized %dx%d", x->n, x->rw, x->rh);
+				} else if (timers[i].kind == T_MINIMIZE) {
+					xdg_toplevel_set_minimized(x->xt);
+					out("w%d minimize", x->n);
+				} else if (timers[i].kind == T_ACTIVATE) {
+					activate_window(x);
 				}
 				continue;
 			}
