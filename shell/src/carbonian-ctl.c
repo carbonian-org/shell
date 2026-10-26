@@ -40,7 +40,7 @@ int main(int argc, char **argv) {
 	}
 	strcat(line, "\n");
 	if (write(fd, line, strlen(line)) < 0) return 3;
-	char reply[512];
+	char reply[4096];
 	size_t n = 0;
 	ssize_t r;
 	while (n < sizeof reply - 1 && (r = read(fd, reply + n, sizeof reply - 1 - n)) > 0) n += (size_t)r;
