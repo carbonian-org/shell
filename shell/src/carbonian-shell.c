@@ -911,11 +911,16 @@ static bool input_setting(const char *name) {
 
 // The touchpad switched off from the quick settings (carbonian-ctl touchpad off): libinput stops sending
 // its events (no pointer, no gestures); a mouse is not touched. Kept in ~/.config/carbonian/touchpad.
+// A touchpad can show up as more than one device: the touchpad itself and a "Mouse" of the same hardware (same
+// vendor and product, no fingers), which also moves the pointer. Both are switched; a pointer of another hardware
+// (a USB mouse) never is.
 bool touchpad_off;
-static struct wl_list touchpads;   // the touchpads present, to apply a change to
+static struct wl_list touchpads;   // every libinput pointer device present: the touchpads and their siblings are switched
 
 struct touchpad {
 	struct libinput_device *li;
+	bool pad;                       // the touchpad itself (it has fingers), not a sibling node of its hardware
+	unsigned vendor, product;
 	struct wl_listener destroy;
 	struct wl_list link;
 };
@@ -955,6 +960,23 @@ static void touchpad_apply(struct libinput_device *li) {
 		LIBINPUT_CONFIG_SEND_EVENTS_DISABLED : LIBINPUT_CONFIG_SEND_EVENTS_ENABLED);
 }
 
+// the device is a touchpad, or one of its hardware's other nodes
+static bool touchpad_hardware(const struct touchpad *tp) {
+	if (tp->pad) return true;
+	struct touchpad *o;
+	wl_list_for_each(o, &touchpads, link) {
+		if (o->pad && o->vendor == tp->vendor && o->product == tp->product) return true;
+	}
+	return false;
+}
+
+static void touchpad_apply_all(void) {
+	struct touchpad *tp;
+	wl_list_for_each(tp, &touchpads, link) {
+		if (touchpad_hardware(tp)) touchpad_apply(tp->li);
+	}
+}
+
 static void touchpad_gone(struct wl_listener *listener, void *data) {
 	struct touchpad *tp = wl_container_of(listener, tp, destroy);
 	wl_list_remove(&tp->destroy.link);
@@ -965,22 +987,25 @@ static void touchpad_gone(struct wl_listener *listener, void *data) {
 void touchpad_set(bool off) {
 	touchpad_off = off;
 	touchpad_save();
-	struct touchpad *tp;
-	wl_list_for_each(tp, &touchpads, link) touchpad_apply(tp->li);
+	touchpad_apply_all();
 }
 
 static void configure_pointer(struct wlr_input_device *device) {
 	if (!wlr_input_device_is_libinput(device)) return;
 	struct libinput_device *li = wlr_libinput_get_device_handle(device);
-	if (libinput_device_config_tap_get_finger_count(li) > 0) {   // a touchpad
-		struct touchpad *tp = calloc(1, sizeof *tp);
-		if (tp != NULL) {
-			tp->li = li;
-			tp->destroy.notify = touchpad_gone;
-			wl_signal_add(&device->events.destroy, &tp->destroy);
-			wl_list_insert(&touchpads, &tp->link);
-		}
-		touchpad_apply(li);
+	bool pad = libinput_device_config_tap_get_finger_count(li) > 0;   // a touchpad
+	struct touchpad *tp = calloc(1, sizeof *tp);
+	if (tp != NULL) {
+		tp->li = li;
+		tp->pad = pad;
+		tp->vendor = libinput_device_get_id_vendor(li);
+		tp->product = libinput_device_get_id_product(li);
+		tp->destroy.notify = touchpad_gone;
+		wl_signal_add(&device->events.destroy, &tp->destroy);
+		wl_list_insert(&touchpads, &tp->link);
+		touchpad_apply_all();   // the new device, and the siblings that came before the touchpad
+	}
+	if (pad) {
 		bool tap = input_setting("tap");
 		libinput_device_config_tap_set_enabled(li, tap ? LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED);
 		libinput_device_config_tap_set_drag_enabled(li, tap ? LIBINPUT_CONFIG_DRAG_ENABLED : LIBINPUT_CONFIG_DRAG_DISABLED);
