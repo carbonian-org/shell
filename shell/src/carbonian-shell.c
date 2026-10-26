@@ -2700,6 +2700,10 @@ static void center_toplevel(struct toplevel *toplevel) {
 	int W = geo.width + 2 * B, H = geo.height + 2 * B + T;
 	int x = toplevel->maximized ? box.x : box.x + (box.width - W) / 2;
 	int y = toplevel->maximized ? box.y : box.y + (box.height - H) / 2;
+	if (!toplevel->maximized) {   // bigger than the screen: the title bar and controls stay on it, the rest overflows right and below
+		if (x < box.x) x = box.x;
+		if (y < box.y) y = box.y;
+	}
 	if (toplevel->moved && !toplevel->maximized) {   // dragged: where it was dropped (a new size may need a nudge)
 		x = fmax(box.x, fmin(toplevel->move_x, box.x + box.width - W));
 		y = fmax(box.y, fmin(toplevel->move_y, box.y + box.height - H));
@@ -3391,6 +3395,14 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 					toplevel->dock_w = init_w;
 					toplevel->dock_h = init_h;
 				}
+			}
+			if (!dialog && !toplevel->docked) {   // the size the compositor picked stays within what the client declared
+				if (cur->max_width > 0 && init_w > cur->max_width) init_w = cur->max_width;
+				if (cur->max_height > 0 && init_h > cur->max_height) init_h = cur->max_height;
+				if (init_w < cur->min_width) init_w = cur->min_width;   // the minimum wins over the maximum
+				if (init_h < cur->min_height) init_h = cur->min_height;
+				toplevel->restore_width = init_w;
+				toplevel->restore_height = init_h;
 			}
 			wlr_log(WLR_DEBUG, "guest \"%s\" (pid %d): %s%s, %dx%d", toplevel->xdg_toplevel->title ? toplevel->xdg_toplevel->title : "",
 				(int)pid, dialog ? "dialog" : "window", toplevel->docked ? ", docked" : "", init_w, init_h);

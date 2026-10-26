@@ -1,34 +1,17 @@
 # Known failures of the window tests
 
-Found by `tests/run.sh windows` (tests/windows.sh, client tests/winclient) on origin/main, pixman renderer, headless
-1280x720. None is fixed here: the assertions are listed in `tests/windows-known.txt` so the run stays green and
-prints `FIXED` when one starts to pass. "Second window" means the pane was held by another window of the app (the
-test's `holder`), so the window under test floats.
+Found by `tests/run.sh windows` (tests/windows.sh, client tests/winclient), pixman renderer, headless 1280x720. The
+assertions that are still real compositor bugs are listed in `tests/windows-known.txt` (a known one prints KNOWN and
+does not fail the run; when it passes it prints FIXED). Today the list is empty. "Second window" means the pane was
+held by another window of the app (the test's `holder`), so the window under test floats.
 
-## 1. A floating window gets its first size without regard to min/max (float_min, float_max, float_minmax)
+## Fixed
 
-- `winclient --size 400x300 --max 300x200` (second window): every configure is 901x477 (expected <= 300x200).
-- `--min 900x600`: configure 901x477 (expected height >= 600). `--min 500x400 --max 700x500`: 901x477 (> max).
-- Cause (reading `toplevel_commit`, carbonian-shell.c): the first size is 0.7071 of the screen minus the frame; it is
-  only left to the client when the window counts as a dialog (parent, xdg_dialog, or min == max). A window with only
-  a min or only a max keeps the half-screen size. The final size is right here only because winclient clamps itself;
-  a client that trusts the configure (Chromium, DBeaver's popups) would not.
-
-## 2. A window bigger than the screen is centred, so its title bar leaves the screen (dialog_huge, float_bigmin, resize_big)
-
-- `--dialog --size 1500x900`: frame at -112,-106 (expected the top-left corner, with the title bar, on screen).
-- `--min 1500x900` (second window): same position. `--resize-after 600 1600x900`: frame at -162,-106.
-- `center_toplevel` centres without clamping to the screen's top-left, so the controls cannot be reached. Moving it
-  by dragging the bar is impossible. Expected: clamp x and y to >= the screen's corner (the window then overflows
-  right and bottom only).
-
-## 3. Late title: `rule title:GLOB console` does not apply (rule_late.flag_console)
-
-- Rule file `rule title:Sharing* console`, `ctl rules reload`; `winclient --title "" --title-late 500 "Sharing your screen"`
-  (the first window of the app, so docked): after 1 s the window is `floating,docked,frame`, expected `console` too.
-  The same title from the start works (case rule_early passes).
-- Cause: `rules_apply` runs only on the first commit; `toplevel_set_title` only updates the frame and the foreign
-  toplevel handle. This is the Chromium screen-share bar case: it names itself after it is mapped.
+- A floating window's first size ignored its min/max (float_min, float_max, float_minmax): `toplevel_commit` now
+  clamps the size the compositor picks into [min, max] (the minimum wins); dialogs and docked guests are untouched.
+- A window bigger than the screen was centred past the top-left corner (dialog_huge, float_bigmin, resize_big):
+  `center_toplevel` now keeps the frame's corner on the screen, so the title bar stays reachable.
+- `rule title:GLOB console` with a title set late (rule_late): fixed by `rules_title_changed` (060f7dd).
 
 ## Observations, not failures
 

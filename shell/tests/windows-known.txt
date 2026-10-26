@@ -1,9 +1,2 @@
 # Failing assertions of `tests/run.sh windows` that are real compositor bugs (see windows-known-failures.md).
 # One case.id per line. A known one prints KNOWN and does not fail the run; when it passes it prints FIXED.
-dialog_huge.reachable
-float_bigmin.reachable
-resize_big.reachable
-float_min.configures
-float_max.configures
-float_minmax.configures
-rule_late.flag_console
