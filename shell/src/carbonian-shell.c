@@ -3515,6 +3515,7 @@ static void toplevel_set_title(struct wl_listener *listener, void *data) {
 	struct toplevel *toplevel = wl_container_of(listener, toplevel, set_title);
 	if (toplevel->frame) frame_set_title(toplevel->frame, toplevel->xdg_toplevel->title);
 	if (toplevel->ftl != NULL && toplevel->xdg_toplevel->title != NULL) wlr_foreign_toplevel_handle_v1_set_title(toplevel->ftl, toplevel->xdg_toplevel->title);
+	rules_title_changed(toplevel);
 }
 
 static void toplevel_destroy(struct wl_listener *listener, void *data) {
