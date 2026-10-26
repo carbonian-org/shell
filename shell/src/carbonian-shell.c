@@ -108,6 +108,7 @@
 #include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#include "layer.h"
 #include <wlr/util/log.h>
 #include <xkbcommon/xkbcommon.h>
 
@@ -1104,7 +1105,7 @@ static bool global_filter(const struct wl_client *client, const struct wl_global
 		"ext_foreign_toplevel_image_capture_source_manager_v1", "zwlr_output_manager_v1", "zwlr_foreign_toplevel_manager_v1",
 		"zwlr_output_power_manager_v1", "zwp_virtual_keyboard_manager_v1", "zwlr_virtual_pointer_manager_v1",
 		"zwp_input_method_manager_v2", "zwlr_gamma_control_manager_v1", "ext_session_lock_manager_v1",
-		"wp_security_context_manager_v1", "zwlr_export_dmabuf_manager_v1",
+		"wp_security_context_manager_v1", "zwlr_export_dmabuf_manager_v1", "zwlr_layer_shell_v1",
 	};
 	const char *name = wl_global_get_interface(global)->name;
 	for (size_t i = 0; i < sizeof privileged / sizeof *privileged; i++) {
@@ -3846,6 +3847,7 @@ int main(int argc, char *argv[]) {
 	wl_signal_add(&shell.xdg_shell->events.new_toplevel, &shell.new_toplevel);
 	shell.new_popup.notify = handle_new_popup;
 	wl_signal_add(&shell.xdg_shell->events.new_popup, &shell.new_popup);
+	layer_init(&shell);
 
 	shell.decorations = wlr_xdg_decoration_manager_v1_create(shell.display);
 	shell.new_decoration.notify = handle_new_decoration;
@@ -4072,6 +4074,7 @@ int main(int argc, char *argv[]) {
 	unlisten(&shell.new_output);
 	unlisten(&shell.new_toplevel);
 	unlisten(&shell.new_popup);
+	layer_finish(&shell);
 	unlisten(&shell.new_decoration);
 	unlisten(&shell.output_apply);
 	unlisten(&shell.output_test);

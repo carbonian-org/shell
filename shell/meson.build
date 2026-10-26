@@ -29,6 +29,9 @@ foreach x : ['virtual-keyboard-unstable-v1', 'wlr-output-management-unstable-v1'
     input: 'protocols' / x + '.xml', output: x + '-protocol.h',
     command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
 endforeach
+protocol_headers += custom_target('wlr-layer-shell-unstable-v1-protocol.h',
+  input: 'protocols/wlr-layer-shell-unstable-v1.xml', output: 'wlr-layer-shell-unstable-v1-protocol.h',
+  command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
 protocol_headers += custom_target('wlr-screencopy-unstable-v1-protocol.h',
   input: 'protocols/wlr-screencopy-unstable-v1.xml', output: 'wlr-screencopy-unstable-v1-protocol.h',
   command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
@@ -69,7 +72,7 @@ foreach p : [
 endforeach
 
 executable('carbonian-shell',
-  ['src/carbonian-shell.c', 'src/text.c', 'src/canvas.c', 'src/greeter.c', 'src/frame.c', 'src/shutdown.c', 'src/handoff.c', 'src/dock.c', 'src/panes.c', 'src/controls.c', 'src/overview.c', 'src/wallpaper.c', 'src/palette.c', 'src/ime.c', 'src/toasts.c', 'src/style.c', 'src/rules.c', 'src/keyhints.c', 'src/pens.c', 'src/bell.c', 'src/capture.c', 'src/gestures.c', 'src/sheets.c', 'src/ctl.c', 'src/lock.c', 'src/animations.c', 'src/hotcorner.c', 'src/overview_glue.c', 'src/thumbs.c', 'src/slide.c', protocol_headers],
+  ['src/carbonian-shell.c', 'src/text.c', 'src/canvas.c', 'src/greeter.c', 'src/frame.c', 'src/shutdown.c', 'src/handoff.c', 'src/dock.c', 'src/panes.c', 'src/controls.c', 'src/overview.c', 'src/wallpaper.c', 'src/palette.c', 'src/ime.c', 'src/toasts.c', 'src/style.c', 'src/rules.c', 'src/keyhints.c', 'src/pens.c', 'src/bell.c', 'src/capture.c', 'src/gestures.c', 'src/sheets.c', 'src/ctl.c', 'src/lock.c', 'src/animations.c', 'src/hotcorner.c', 'src/overview_glue.c', 'src/thumbs.c', 'src/slide.c', 'src/layer.c', protocol_headers],
   dependencies: [wlroots, wayland_server, xkbcommon, fcft, pixman, libdrm, libm, libsystemd, libinput],
   install: true)
 
