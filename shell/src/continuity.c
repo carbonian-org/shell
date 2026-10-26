@@ -28,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <wayland-server-core.h>
@@ -63,6 +64,11 @@ static struct {
 	bool rx;                         // the other machine's pointer is on this one (this one injects)
 	bool injecting;
 	unsigned sent_keys, got_keys, sent_moves, got_moves;   // for `status`
+	unsigned local_moves, local_buttons;   // events of this machine's own mouse while the other machine's pointer is here
+	struct wl_event_source *ping;    // while the pointer is away: a ping every second, the round trip in `status`
+	double rtt_last, rtt_avg, rtt_max;
+	int rtt_n;
+	bool flush_armed;                // a batch window is open (the first motion goes out at once, the rest waits for the window's end)
 	double px, py;                   // motion waiting to be sent
 	uint32_t pressed[64];            // keys sent as pressed (keycode), to release them when we come back
 	int npressed;
@@ -74,6 +80,9 @@ static struct {
 } C = { .lfd = -1, .fd = -1, .cfd = -1, .edge = EDGE_NONE };
 
 static struct shell *the_shell;
+
+// /tmp/carbonian-debug-continuity present: every injected motion is logged with the cursor before and after
+static bool debugging(void) { return access("/tmp/carbonian-debug-continuity", F_OK) == 0; }
 
 // ---- configuration ----
 
@@ -112,7 +121,8 @@ static void conf_load(void) {
 
 static size_t msg_size(unsigned char t) {
 	switch (t) {
-	case 'H': return 5;
+	case 'H': case 'P': case 'Q': return 5;
+	case 'X': return 130;
 	case 'E': case 'L': return 3;
 	case 'M': return 9;
 	case 'B': case 'K': return 6;
@@ -140,19 +150,43 @@ static void send_flush(void) {
 	unsigned char m[9] = { 'M' };
 	float x = (float)C.px, y = (float)C.py;
 	memcpy(m + 1, &x, 4); memcpy(m + 5, &y, 4);
+	if (debugging()) fprintf(stderr, "continuity tx motion %+.2f %+.2f\n", C.px, C.py);
 	C.px = C.py = 0;
 	C.sent_moves++;
 	send_all(m, sizeof m);
 }
 
-static int flush_tick(void *data) {
-	send_flush();
+static uint32_t usec_now(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)(ts.tv_sec * 1000000u + ts.tv_nsec / 1000);
+}
+
+static int ping_tick(void *data) {
+	if (!C.remote || C.fd < 0) return 0;
+	unsigned char m[5] = { 'P' };
+	put_u32(m + 1, usec_now());
+	send_all(m, sizeof m);
+	wl_event_source_timer_update(C.ping, 1000);
 	return 0;
 }
 
+static int flush_tick(void *data) {
+	bool had = C.px != 0 || C.py != 0;
+	send_flush();
+	if (had) wl_event_source_timer_update(C.flush, MOTION_MS);   // sent something: the window stays open one more round
+	else C.flush_armed = false;
+	return 0;
+}
+
+// the first motion of a burst goes out at once; what comes within MOTION_MS is batched (at most 200 messages a second)
 static void send_motion(double dx, double dy) {
 	C.px += dx; C.py += dy;
-	wl_event_source_timer_update(C.flush, MOTION_MS);
+	if (!C.flush_armed) {
+		C.flush_armed = true;
+		send_flush();
+		wl_event_source_timer_update(C.flush, MOTION_MS);
+	}
 }
 
 // ---- where the pointer is ----
@@ -202,6 +236,8 @@ static bool crosses(struct shell *shell, enum edge e, double dx, double dy) {
 static void remote_begin(struct shell *shell, uint16_t frac) {
 	C.remote = true;
 	C.npressed = 0;
+	C.rtt_n = 0; C.rtt_max = 0;
+	wl_event_source_timer_update(C.ping, 1);
 	wlr_seat_pointer_clear_focus(shell->seat);   // nothing here sees the pointer or the keys meanwhile
 	wlr_seat_keyboard_clear_focus(shell->seat);
 	wlr_cursor_unset_image(shell->cursor);
@@ -259,14 +295,19 @@ static struct keyboard *first_keyboard(struct shell *shell) {
 
 static const struct wlr_keyboard_impl vkb_impl = { .name = "continuity-keyboard" };
 
+static void vkb_keymap(const char *rules, const char *model, const char *layout, const char *variant, const char *options) {
+	struct xkb_rule_names names = { rules, model, layout, variant, options };
+	struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	struct xkb_keymap *map = xkb_keymap_new_from_names(ctx, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);   // NULL fields: XKB_DEFAULT_*
+	if (map != NULL) wlr_keyboard_set_keymap(&C.vkb, map);
+	xkb_keymap_unref(map);
+	xkb_context_unref(ctx);
+}
+
 static void vkb_make(struct shell *shell) {
 	if (C.vkb_up) return;
 	wlr_keyboard_init(&C.vkb, &vkb_impl, "continuity");
-	struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-	struct xkb_keymap *map = xkb_keymap_new_from_names(ctx, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);   // XKB_DEFAULT_* from the session
-	wlr_keyboard_set_keymap(&C.vkb, map);
-	xkb_keymap_unref(map);
-	xkb_context_unref(ctx);
+	vkb_keymap(NULL, NULL, NULL, NULL, NULL);   // until the other machine says which layout its keys are
 	new_keyboard(shell, &C.vkb.base, true);
 	C.vkb_up = true;
 }
@@ -280,6 +321,31 @@ static void vkb_drop(void) {
 static void handle_message(struct shell *shell, const unsigned char *m) {
 	C.injecting = true;
 	switch (m[0]) {
+	case 'P': {   // a ping: answered at once
+		unsigned char r[5]; memcpy(r, m, 5); r[0] = 'Q';
+		send_all(r, sizeof r);
+		break;
+	}
+	case 'Q': {
+		uint32_t t; memcpy(&t, m + 1, 4);
+		double ms = (uint32_t)(usec_now() - t) / 1000.0;
+		C.rtt_last = ms; C.rtt_avg = C.rtt_n ? C.rtt_avg * 0.8 + ms * 0.2 : ms; if (ms > C.rtt_max) C.rtt_max = ms; C.rtt_n++;
+		break;
+	}
+	case 'X': {   // the other machine's keyboard layout: its keys are read as it reads them (rules, model, layout, variant, options)
+		char f[5][129] = {{0}};
+		char tmp[129]; memcpy(tmp, m + 2, 128); tmp[128] = 0; tmp[m[1] < 128 ? m[1] : 128] = 0;
+		char *t = tmp;   // empty fields count (rules and model are often empty)
+		for (int k = 0; k < 5 && t != NULL; k++) {
+			char *tab = strchr(t, '\t');
+			if (tab) *tab = 0;
+			snprintf(f[k], sizeof f[k], "%s", t);
+			t = tab ? tab + 1 : NULL;
+		}
+		if (C.vkb_up) vkb_keymap(f[0][0] ? f[0] : NULL, f[1][0] ? f[1] : NULL, f[2][0] ? f[2] : NULL, f[3][0] ? f[3] : NULL, f[4][0] ? f[4] : NULL);
+		if (debugging()) fprintf(stderr, "continuity: the other keyboard is %s%s%s\n", f[2], f[3][0] ? "/" : "", f[3]);
+		break;
+	}
 	case 'E': {   // the pointer arrives from the other machine
 		uint16_t f; memcpy(&f, m + 1, 2);
 		C.rx = true;
@@ -297,7 +363,9 @@ static void handle_message(struct shell *shell, const unsigned char *m) {
 		float dx, dy; memcpy(&dx, m + 1, 4); memcpy(&dy, m + 5, 4);
 		struct wlr_pointer_motion_event ev = { .pointer = &C.dummy, .time_msec = (uint32_t)now_ms(), .delta_x = dx, .delta_y = dy, .unaccel_dx = dx, .unaccel_dy = dy };
 		C.got_moves++;
+		double bx = shell->cursor->x, by = shell->cursor->y;
 		wl_signal_emit_mutable(&shell->cursor->events.motion, &ev);
+		if (debugging()) fprintf(stderr, "continuity rx motion %+.2f %+.2f: cursor %.1f,%.1f -> %.1f,%.1f (expected %.1f,%.1f)\n", dx, dy, bx, by, shell->cursor->x, shell->cursor->y, bx + dx, by + dy);
 		inject_pointer_frame(shell);
 		break;
 	}
@@ -305,6 +373,7 @@ static void handle_message(struct shell *shell, const unsigned char *m) {
 		if (!C.rx) break;
 		struct wlr_pointer_button_event ev = { .pointer = &C.dummy, .time_msec = (uint32_t)now_ms(), .state = m[5] };
 		memcpy(&ev.button, m + 1, 4);
+		if (debugging()) fprintf(stderr, "continuity rx button %u %s at %.0f,%.0f\n", ev.button, ev.state ? "down" : "up", shell->cursor->x, shell->cursor->y);
 		wl_signal_emit_mutable(&shell->cursor->events.button, &ev);
 		inject_pointer_frame(shell);
 		break;
@@ -323,6 +392,7 @@ static void handle_message(struct shell *shell, const unsigned char *m) {
 		struct wlr_keyboard_key_event ev = { .time_msec = (uint32_t)now_ms(), .update_state = true, .state = m[5] };
 		memcpy(&ev.keycode, m + 1, 4);
 		C.got_keys++;
+		if (debugging()) fprintf(stderr, "continuity rx key %u %s\n", *(uint32_t *)(m + 1), m[5] ? "down" : "up");
 		wlr_keyboard_notify_key(kb->wlr_keyboard, &ev);
 		break;
 	}
@@ -365,6 +435,13 @@ static void adopt(int fd) {
 	C.src = wl_event_loop_add_fd(wl_display_get_event_loop(the_shell->display), fd, WL_EVENT_READABLE, conn_event, NULL);
 	unsigned char h[5] = { 'H', 'C', 'T', 'Y', '1' };
 	send_all(h, sizeof h);
+	unsigned char x[130] = { 'X' };
+	const char *e[5] = { getenv("XKB_DEFAULT_RULES"), getenv("XKB_DEFAULT_MODEL"), getenv("XKB_DEFAULT_LAYOUT"), getenv("XKB_DEFAULT_VARIANT"), getenv("XKB_DEFAULT_OPTIONS") };
+	char lay[129];
+	snprintf(lay, sizeof lay, "%s\t%s\t%s\t%s\t%s", e[0] ? e[0] : "", e[1] ? e[1] : "", e[2] ? e[2] : "", e[3] ? e[3] : "", e[4] ? e[4] : "");
+	x[1] = (unsigned char)strlen(lay);
+	memcpy(x + 2, lay, strlen(lay));
+	send_all(x, sizeof x);
 	wlr_log(WLR_INFO, "continuity: connected to %s", C.peer_host);
 }
 
@@ -442,6 +519,7 @@ static const char *start(struct shell *shell, char *out, size_t n) {
 	}
 	if (C.timer == NULL) C.timer = wl_event_loop_add_timer(loop, retry_tick, NULL);
 	if (C.flush == NULL) C.flush = wl_event_loop_add_timer(loop, flush_tick, NULL);
+	if (C.ping == NULL) C.ping = wl_event_loop_add_timer(loop, ping_tick, NULL);
 	vkb_make(shell);
 	C.on = true;
 	wl_event_source_timer_update(C.timer, 100);
@@ -452,7 +530,7 @@ static const char *start(struct shell *shell, char *out, size_t n) {
 const char *continuity_ctl(struct shell *shell, const char *arg, char *out, size_t n) {
 	the_shell = shell;
 	if (arg == NULL || strcmp(arg, "status") == 0) {
-		snprintf(out, n, "ok %s%s%s%s (sent %u moves %u keys, got %u moves %u keys)", C.on ? "on" : "off", C.fd >= 0 ? ", connected" : C.on ? ", waiting" : "", C.remote ? ", pointer on the other machine" : "", C.rx ? ", the other machine's pointer is here" : "", C.sent_moves, C.sent_keys, C.got_moves, C.got_keys);
+		snprintf(out, n, "ok %s%s%s%s (sent %u moves %u keys, got %u moves %u keys; cursor %.0f,%.0f; round trip %.1f ms, avg %.1f, max %.1f over %d; local mouse here: %u moves %u buttons)", C.on ? "on" : "off", C.fd >= 0 ? ", connected" : C.on ? ", waiting" : "", C.remote ? ", pointer on the other machine" : "", C.rx ? ", the other machine's pointer is here" : "", C.sent_moves, C.sent_keys, C.got_moves, C.got_keys, shell->cursor->x, shell->cursor->y, C.rtt_last, C.rtt_avg, C.rtt_max, C.rtt_n, C.local_moves, C.local_buttons);
 		return out;
 	}
 	if (strcmp(arg, "off") == 0) { stop(shell); return "ok off"; }
@@ -467,6 +545,7 @@ void continuity_finish(struct shell *shell) {
 	if (C.on || C.fd >= 0 || C.lfd >= 0) stop(shell);
 	if (C.timer) { wl_event_source_remove(C.timer); C.timer = NULL; }
 	if (C.flush) { wl_event_source_remove(C.flush); C.flush = NULL; }
+	if (C.ping) { wl_event_source_remove(C.ping); C.ping = NULL; }
 }
 
 // ---- the hooks ----
@@ -476,6 +555,10 @@ bool continuity_motion(struct shell *shell, double dx, double dy) {
 	if (C.remote) {
 		send_motion(dx, dy);
 		return true;
+	}
+	if (!C.injecting && C.rx) {   // this machine's own mouse moving while the other one drives: counted, logged
+		C.local_moves++;
+		if (debugging()) fprintf(stderr, "continuity LOCAL motion %+.2f %+.2f while the other pointer is here\n", dx, dy);
 	}
 	if (C.injecting) {   // the other machine's pointer here: pushing against the edge toward it sends it back
 		if (C.rx && crosses(shell, C.edge, dx, dy)) {
@@ -496,6 +579,10 @@ bool continuity_motion(struct shell *shell, double dx, double dy) {
 }
 
 bool continuity_button(struct shell *shell, const struct wlr_pointer_button_event *ev) {
+	if (C.on && C.rx && !C.injecting) {
+		C.local_buttons++;
+		if (debugging()) fprintf(stderr, "continuity LOCAL button %u %s while the other pointer is here\n", ev->button, ev->state ? "down" : "up");
+	}
 	if (!C.on || C.fd < 0 || !C.remote || C.injecting) return false;
 	send_flush();
 	unsigned char m[6] = { 'B' };
