@@ -54,6 +54,7 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <libinput.h>
+#include <linux/input.h>
 #include <wlr/backend/libinput.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_switch.h>
@@ -925,7 +926,7 @@ static struct wl_list touchpads;   // every libinput pointer device present: the
 struct touchpad {
 	struct libinput_device *li;
 	bool pad;                       // the touchpad itself (it has fingers), not a sibling node of its hardware
-	unsigned vendor, product;
+	unsigned vendor, product, bustype;
 	struct wl_listener destroy;
 	struct wl_list link;
 };
@@ -965,12 +966,14 @@ static void touchpad_apply(struct libinput_device *li) {
 		LIBINPUT_CONFIG_SEND_EVENTS_DISABLED : LIBINPUT_CONFIG_SEND_EVENTS_ENABLED);
 }
 
-// the device is a touchpad, or one of its hardware's other nodes
+// the device is a touchpad, or one of its hardware's other nodes. Only a laptop's own pad (not on USB or Bluetooth) has siblings: a receiver of a
+// wireless mouse and keyboard can carry a touchpad-class node next to its "Mouse" one (Logitech's), and the mouse must not go with it.
 static bool touchpad_hardware(const struct touchpad *tp) {
 	if (tp->pad) return true;
+	if (tp->bustype == BUS_USB || tp->bustype == BUS_BLUETOOTH) return false;
 	struct touchpad *o;
 	wl_list_for_each(o, &touchpads, link) {
-		if (o->pad && o->vendor == tp->vendor && o->product == tp->product) return true;
+		if (o->pad && o->vendor == tp->vendor && o->product == tp->product && o->bustype == tp->bustype) return true;
 	}
 	return false;
 }
@@ -1005,6 +1008,7 @@ static void configure_pointer(struct wlr_input_device *device) {
 		tp->pad = pad;
 		tp->vendor = libinput_device_get_id_vendor(li);
 		tp->product = libinput_device_get_id_product(li);
+		tp->bustype = libinput_device_get_id_bustype(li);
 		tp->destroy.notify = touchpad_gone;
 		wl_signal_add(&device->events.destroy, &tp->destroy);
 		wl_list_insert(&touchpads, &tp->link);
