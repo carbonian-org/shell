@@ -1,3 +1,12 @@
+carbonian-shell (0.24.63) unstable; urgency=medium
+
+  * The touchpad switch (carbonian-ctl touchpad, the quick settings tile) no longer turns off a USB or Bluetooth mouse:
+    only a laptop's own pad (not on USB or Bluetooth) has sibling nodes, and a sibling must be on the pad's bus too. A
+    Logitech receiver (usb:046d:c548) shows a touchpad-class node next to its "Mouse" node with the same vendor and
+    product, and `touchpad off` took the mouse with it in 0.24.62.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 27 Oct 2026 07:00:00 -0300
+
 carbonian-shell (0.24.62) unstable; urgency=medium
 
   * Notification toasts have a close mark: a x at the right end of the card's first line. Clicking it puts that card away and
