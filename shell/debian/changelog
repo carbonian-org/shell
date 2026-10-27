@@ -1,3 +1,35 @@
+carbonian-shell (0.24.62) unstable; urgency=medium
+
+  * Notification toasts have a close mark: a x at the right end of the card's first line. Clicking it puts that card away and
+    leaves the drawer shut (the notification stays in the drawer); a click elsewhere on the card still opens the drawer.
+  * tests/run.sh: TEST_RENDERER picks the headless renderer (default gles2), for machines where the headless gles2 start fails.
+  * The touchpad switch (carbonian-ctl touchpad, the quick settings tile) also switches the other libinput nodes of the
+    touchpad's hardware (the pointer-only "Mouse" node of the same vendor and product); a mouse of other hardware is untouched.
+  * Dialogs and popups (a guest of its own, e.g. a browser's screen-share bar) are dragged by their title strip, stay where
+    they are dropped (inside their screen) and have a minimize button beside close; a minimized one returns with
+    `wlrctl toplevel activate`, the app asking for the keyboard, or an unminimize request.
+  * `rule PATTERN console` also works on popups (they are minimized) and a title rule is looked at again, once, when the
+    title comes after the map (Chromium's screen-share bar).
+  * A floating window's size stays within the min/max it declares, and a window bigger than the screen keeps its title bar
+    on the screen.
+  * Rename the current tab: Super+comma, `carbonian-ctl rename [NAME]` and carbonian-rename open tmux's rename prompt (or
+    rename at once); `carbonian-ctl tabs reload` applies tabs.conf (carbonian-theme) at once.
+  * `carbonian-ctl windows`: a read-only list of the mapped windows (geometry, frame, flags, app_id, title); the
+    flags include minimized.
+  * A minimized window never gets the keyboard: closing a window, the pointer crossing to another screen, Super+Q and
+    Super+F, closing a panel and a window that maps already minimized by a rule all skip it, and a minimized window
+    asking for full screen stays put away.
+  * A `console` rule applies once per window: one that matched at the map no longer minimizes the window again on a
+    later title change (after the user restored it); a rule that first matches a late title still applies once.
+  * tests: window placement tests with a bare Wayland client (tests/winclient, `tests/run.sh windows`); run.sh waits for
+    the control socket instead of a log line.
+  * The launcher lists only programs: executable files of the PATH (no directories such as /usr/bin/X11), nothing
+    from an sbin (daemons such as NetworkManager and ModemManager), and not the names that `hide NAME...` lines of
+    /etc/carbonian/launcher.conf and ~/.config/carbonian/launcher.conf list (carbonian-theme ships GET HEAD POST,
+    libwww-perl's aliases). Without the file nothing is hidden.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 26 Oct 2026 22:00:00 -0300
+
 carbonian-shell (0.24.61) unstable; urgency=medium
 
   * carbonian-shell.c is split into modules (7,924 to about 4,000 lines): toasts, style, rules, keyhints, pens, bell, capture,

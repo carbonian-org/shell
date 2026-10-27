@@ -77,8 +77,25 @@ void rules_apply(struct toplevel *toplevel) {
 		switch (r->action) {
 		case RULE_SPACE: if (toplevel->docked && toplevel->home_window[0] == 0) dock_toggle_space(toplevel); break;
 		case RULE_FULLSCREEN: set_fullscreen(toplevel, true); break;
-		case RULE_CONSOLE: set_console(toplevel, true); break;
+		case RULE_CONSOLE:   // a docked guest: its pane's console; a popup: hidden
+			toplevel->title_ruled = true;   // once per window: a later title that still matches leaves it where the user put it
+			set_minimized(toplevel, true);
+			break;
 		}
+		return;
+	}
+}
+
+// A title often comes after the window is mapped (Chromium's screen-share bar names itself late): a `console` rule on the
+// title is looked at again when it changes, once per window, so such a popup starts out of the way too.
+void rules_title_changed(struct toplevel *toplevel) {
+	struct shell *shell = toplevel->shell;
+	if (toplevel->title_ruled || !toplevel->xdg_toplevel->base->surface->mapped) return;
+	for (int i = 0; i < shell->nrules; i++) {
+		const struct window_rule *r = &shell->rules[i];
+		if (!r->title || r->action != RULE_CONSOLE || !rule_matches(r, toplevel)) continue;
+		toplevel->title_ruled = true;
+		set_minimized(toplevel, true);
 		return;
 	}
 }

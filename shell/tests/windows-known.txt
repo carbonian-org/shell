@@ -1,0 +1,2 @@
+# Failing assertions of `tests/run.sh windows` that are real compositor bugs (see windows-known-failures.md).
+# One case.id per line. A known one prints KNOWN and does not fail the run; when it passes it prints FIXED.

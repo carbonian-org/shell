@@ -244,6 +244,8 @@ struct shell {
 	struct wlr_scene_tree *handles_tree;   // over the terminal
 	const char *handles_cursor;        // the cursor the handles show, or NULL (the client's)
 	struct toplevel *hover_top;        // the guest whose frame the pointer is over or near
+	struct toplevel *drag_top;         // the guest being dragged by its title (a dialog, a popup)
+	double drag_dx, drag_dy;           // the pointer's place inside its frame when the drag began
 	const char *our_cursor;            // the image we set last (with cursor_ours)
 	long dock_hold_until;              // keys on their way to tmux: foot keeps the keyboard
 
@@ -363,6 +365,10 @@ struct toplevel {
 	char home_window[16];   // in a space of its own: the tmux window it came from ("" = home)
 	bool leaving;           // sliding out with the picture of its space
 	bool console;           // docked, and its pane's console shows instead of it
+	bool minimized;         // a guest of its own (a dialog, a popup) put away: hidden, the keyboard back to the terminal
+	bool title_ruled;       // a `console` rule has been applied (at the map, or on a title that came later): once per window
+	bool moved;             // dragged by its title: stays at (move_x, move_y), the frame's corner, in layout coordinates
+	int move_x, move_y;
 	bool fullscreen;        // the whole screen, no frame (docked: in a space of its own)
 	bool fs_spaced;         // full screen moved its pane to a space of its own: back home after
 	struct wlr_scene_tree *fs_from;   // a guest of its own: where it was before (above)
@@ -433,6 +439,7 @@ void sheet_set(struct sheet *sheet, bool open);
 float ease_out(float t);   // the animation curve (animations.conf) at t in 0..1
 void set_fullscreen(struct toplevel *toplevel, bool on);
 void set_console(struct toplevel *toplevel, bool console);
+void set_minimized(struct toplevel *toplevel, bool minimized);
 void dock_toggle_space(struct toplevel *toplevel);
 bool node_in_tree(struct wlr_scene_node *node, struct wlr_scene_tree *tree);
 void process_cursor_motion(struct shell *shell, uint32_t time);

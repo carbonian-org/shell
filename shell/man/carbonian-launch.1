@@ -7,6 +7,9 @@ carbonian-launch \- the Carbonian launcher
 .SH DESCRIPTION
 .B carbonian\-launch
 manages the tmux session \fBlauncher\fR: fzf over the applications (from the .desktop files, each with a Nerd Font glyph) and over the commands on the PATH, in a card in the middle of the screen.
+The commands are the executable files of the PATH's directories, except those of an sbin directory (daemons such as NetworkManager) and the names that
+.BR launcher.conf (5)
+hides.
 Open it with Super+Space or Ctrl+Alt+Space.
 Type, then press Enter:
 .TP
@@ -49,7 +52,14 @@ Print the answer to a sum.
 .B CARBONIAN_SEARCH
 The search URL that the query is appended to. Default
 .IR https://duckduckgo.com/?q= .
+.SH FILES
+.I /etc/carbonian/launcher.conf
+.br
+.I ~/.config/carbonian/launcher.conf
+.PP
+Read each time the launcher opens; without them no command is hidden.
 .SH SEE ALSO
+.BR launcher.conf (5),
 .BR carbonian\-dgpu (1),
 .BR carbonian\-ctl (1),
 .BR carbonian (7)

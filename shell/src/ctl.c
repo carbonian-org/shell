@@ -248,6 +248,28 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		snprintf(out, n, "ok %d rules", shell->nrules);
 		return out;
 	}
+	if (strcmp(verb, "rename") == 0) {   // rename [NAME]: the current tab (a tmux window); without a name, the prompt
+		if (shell->greeter != NULL || shell->dock == NULL) return "error: no session here";
+		char cmd[256] = "exec carbonian-rename";
+		if (arg != NULL && save != NULL && *save) arg[strlen(arg)] = ' ';   // strtok cut the name at its first space
+		if (arg != NULL) {   // the rest of the line is the name; single-quoted for sh
+			size_t k = strlen(cmd);
+			k += (size_t)snprintf(cmd + k, sizeof cmd - k, " '");
+			for (const char *p = arg; *p && k + 6 < sizeof cmd; p++) {
+				if ((unsigned char)*p < 0x20) continue;
+				if (*p == '\'') k += (size_t)snprintf(cmd + k, sizeof cmd - k, "'\\''");
+				else cmd[k++] = *p;
+			}
+			snprintf(cmd + k, sizeof cmd - k, "'");
+		}
+		spawn(cmd);
+		return "ok";
+	}
+	if (strcmp(verb, "tabs") == 0) {   // tabs reload: tabs.conf again (what names the tabs)
+		if (arg == NULL || strcmp(arg, "reload") != 0) return "error: reload";
+		spawn("exec /usr/lib/carbonian/tmux-tabs");
+		return "ok reloaded";
+	}
 	if (strcmp(verb, "filter") == 0) {   // filter [NAME|next|toggle|reload]: the names are filters.conf's and the built-in ones
 		return style_ctl_filter(shell, arg, out, n);
 	}
@@ -345,13 +367,37 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		return touchpad_off ? "ok off" : "ok on";
 	}
 	if (strcmp(verb, "display") == 0) return screens_set(shell, arg, strtok_r(NULL, " \t\r", &save), out, n);
+	if (strcmp(verb, "windows") == 0) {   // windows: one line per mapped window (read-only; tests/windows.sh)
+		// pid=P id=N x= y= w= h= (the geometry, on screen) fx= fy= fw= fh= (with its frame) flags=a,b app_id=A title=T
+		size_t used = (size_t)snprintf(out, n, "ok windows");
+		struct toplevel *t;
+		wl_list_for_each(t, &shell->toplevels, link) {
+			if (t->sheet != NULL || used + 300 >= n) continue;
+			struct wlr_xdg_toplevel *xt = t->xdg_toplevel;
+			int x, y, fx, fy, B = frame_border(t->frame), T = t->frame ? frame_title_height(t->frame) : 0;
+			wlr_scene_node_coords(&t->scene_tree->node, &x, &y);
+			wlr_scene_node_coords(&t->frame_tree->node, &fx, &fy);
+			int w = xt->base->geometry.width, h = xt->base->geometry.height;
+			char flags[140] = "";
+			const struct { bool on; const char *name; } fl[] = {
+				{t->floating, "floating"}, {t->docked, "docked"}, {t->console, "console"}, {t->minimized, "minimized"},
+				{t->maximized, "maximized"}, {t->fullscreen, "fullscreen"}, {t->screen_term, "screen_term"}, {xt->parent != NULL, "parent"},
+				{wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(xt) != NULL, "dialog"}, {t->frame != NULL, "frame"}};
+			for (size_t i = 0; i < sizeof fl / sizeof fl[0]; i++)
+				if (fl[i].on) snprintf(flags + strlen(flags), sizeof flags - strlen(flags), "%s%s", flags[0] ? "," : "", fl[i].name);
+			used += (size_t)snprintf(out + used, n - used, "\nwin pid=%d id=%u x=%d y=%d w=%d h=%d fx=%d fy=%d fw=%d fh=%d flags=%s app_id=%s title=%s",
+				(int)t->pid, wl_resource_get_id(xt->resource), x, y, w, h, fx, fy, w + 2 * B, h + 2 * B + T,
+				flags[0] ? flags : "-", xt->app_id ? xt->app_id : "-", xt->title ? xt->title : "");
+		}
+		return out;
+	}
 	if (strcmp(verb, "state") == 0) {
 		snprintf(out, n, "ok %s drawer=%d widgets=%d quick=%d launcher=%d overview=%d hotspot=%d monitor=%d",
 			shell->greeter != NULL ? "login" : "session", shell->drawer.open, shell->widgets.open,
 			shell->quick.open, shell->launcher.open, overview_up(shell), shell->hotspot.open, shell->monitor.open);
 		return out;
 	}
-	return "error: unknown (widgets, drawer, quick, launcher, hotspot, monitor, overview, palette, display, hints, touchpad, animations, toasts, toast, dnd, state)";
+	return "error: unknown (widgets, drawer, quick, launcher, hotspot, monitor, overview, palette, display, hints, touchpad, animations, toasts, toast, dnd, windows, state)";
 }
 
 static int ctl_readable(int fd, uint32_t mask, void *data) {
@@ -366,9 +412,9 @@ static int ctl_readable(int fd, uint32_t mask, void *data) {
 	char *nl = strchr(c->buf, '\n');
 	if (nl == NULL && c->len < sizeof c->buf - 1) return 0;   // the rest of the line is coming
 	if (nl != NULL) *nl = 0;
-	char out[512];
+	char out[4096];
 	const char *reply = ctl_run(c->shell, c->buf, out, sizeof out);
-	char line[560];
+	char line[4160];
 	int len = snprintf(line, sizeof line, "%s\n", reply);
 	if (write(fd, line, (size_t)len) < 0) { /* it went away: nothing to tell */ }
 	ctl_close(c);

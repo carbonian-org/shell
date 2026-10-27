@@ -40,6 +40,20 @@ again.
 Answers
 .BR "ok reloaded" .
 .TP
+.B windows
+One line per mapped window, read only (the window tests use it):
+.B ok windows
+and then
+.BR "win pid=P id=N x=X y=Y w=W h=H fx=X fy=Y fw=W fh=H flags=F app_id=A title=T" .
+The first four are the window's geometry on screen, the next four the window with its frame, F a comma
+separated list (floating, docked, console, minimized, maximized, fullscreen, screen_term, parent, dialog,
+frame) or
+.BR \- .
+.B minimized
+is a guest of its own put away (hidden, without the keyboard);
+.B console
+is a docked guest behind its pane's console.
+.TP
 .B state
 What is open:
 .BR "ok session drawer=0 widgets=0 quick=0 launcher=0 overview=0 hotspot=0 monitor=0" .
@@ -169,6 +183,18 @@ Read
 again (windows already open are left alone).
 Answers
 .BR "ok N rules" .
+.TP
+\fBrename\fR [\fINAME\fR]
+Rename the current tab (the tmux window of the terminal in use) to
+.IR NAME ,
+the rest of the line, which turns off its automatic naming.
+Without a name, open the rename prompt in the status line (see
+.BR carbonian\-rename (1)).
+.TP
+\fBtabs reload\fR
+Read
+.BR tabs.conf (5)
+again, at once (otherwise it is read at the next new window).
 .PP
 While the session is locked, the panel verbs, palette, dnd, toasts, animations, hints and display answer
 .BR "error: locked" .
@@ -215,4 +241,5 @@ The control socket.
 .BR carbonian (7),
 .BR filters.conf (5),
 .BR style.conf (5),
+.BR tabs.conf (5),
 .BR carbonian\-state (5)
