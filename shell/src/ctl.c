@@ -311,6 +311,12 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		if (shell->monitor.top != NULL) sheet_resize(&shell->monitor);
 		return "ok reloaded";
 	}
+	if (sheet != NULL && arg != NULL && strcmp(arg, "reload") == 0) {   // a panel's programs start again (its tmux panes are respawned): after changing a widget
+		char cmd[256];
+		snprintf(cmd, sizeof cmd, "tmux list-panes -t '%s' -F '#{pane_id}' | while read p; do tmux respawn-pane -k -t \"$p\"; done", sheet->name);
+		spawn(cmd);
+		return "ok reloaded";
+	}
 	if (sheet != NULL || strcmp(verb, "overview") == 0) {
 		if (shell->greeter != NULL || shell->dock == NULL) return "error: no session here";
 		bool now = sheet != NULL ? sheet->open : overview_up(shell);
