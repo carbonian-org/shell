@@ -36,7 +36,7 @@ cleanup() {
 	fi
 	for p in "${pids[@]}"; do kill -KILL "$p" 2>/dev/null; done
 	# the tmux server of the test (its own TMUX_TMPDIR) is not a child of the shell's group
-	TMUX_TMPDIR="$work/tmux" tmux kill-server 2>/dev/null; sleep 0.5
+	env -u TMUX -u TMUX_PANE TMUX_TMPDIR="$work/tmux" tmux kill-server 2>/dev/null; sleep 0.5
 	if [ -n "${KEEP:-}" ]; then echo "kept: $work"; return; fi
 	if [ -n "$failed" ]; then   # keep the evidence in one fixed place, replaced by the next failure
 		art=${TMPDIR:-/tmp}/carbonian-shell-tests-last
