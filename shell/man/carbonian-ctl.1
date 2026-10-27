@@ -33,6 +33,13 @@ or
 .B "error: no session here"
 on the login screen.
 .TP
+\fBdrawer\fR, \fBwidgets\fR, \fBquick\fR, \fBlauncher\fR, \fBhotspot\fR, \fBmonitor\fR \fBreload\fR
+Start the programs of that panel again: every pane of its tmux session is respawned (\fBtmux respawn-pane -k\fR),
+the way to see a changed widget without restarting the session.
+What a pane had open and unsaved is lost.
+Answers
+.BR "ok reloaded" .
+.TP
 .B hotspot reload
 Read
 .BR hotspot.conf (5)
