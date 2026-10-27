@@ -56,8 +56,16 @@ items() {
 				}' "$f"
 		done
 	done | sort -t "$(printf '\t')" -k2,2 -u | awk -F '\t' '{ printf "%s\t%s  %s\t%s\n", $1, $4, $2, $3 }'
-	echo "$PATH" | tr ':' '\n' | while read -r d; do [ -d "$d" ] && ls "$d"; done 2>/dev/null |
-		sort -u | awk '/^[A-Za-z][A-Za-z0-9_+-]*$/ { printf "cmd\t  %s\t%s\n", $0, $0 }'
+	# the commands: executable files only (no directories such as /usr/bin/X11), nothing from an sbin
+	# (daemons), and not the names that launcher.conf hides (the user's file adds to the system's)
+	hidden=$(cat /etc/carbonian/launcher.conf "${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/launcher.conf" 2>/dev/null |
+		awk '$1 == "hide" { for (i = 2; i <= NF && $i !~ /^#/; i++) printf "%s ", $i }')
+	echo "$PATH" | tr ':' '\n' | while read -r d; do
+		case $d in */sbin) continue ;; esac
+		[ -d "$d" ] && find -L "$d" -maxdepth 1 -mindepth 1 -type f -perm -u+x -printf '%f\n'
+	done 2>/dev/null | sort -u | awk -v hidden="$hidden" '
+		BEGIN { n = split(hidden, h, " "); for (i = 1; i <= n; i++) skip[h[i]] = 1 }
+		/^[A-Za-z][A-Za-z0-9_+-]*$/ && !($0 in skip) { printf "cmd\t  %s\t%s\n", $0, $0 }'
 }
 
 # a new pane in the space on screen, running the line

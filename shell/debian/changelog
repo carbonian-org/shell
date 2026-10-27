@@ -23,6 +23,10 @@ carbonian-shell (0.24.62) unstable; urgency=medium
     later title change (after the user restored it); a rule that first matches a late title still applies once.
   * tests: window placement tests with a bare Wayland client (tests/winclient, `tests/run.sh windows`); run.sh waits for
     the control socket instead of a log line.
+  * The launcher lists only programs: executable files of the PATH (no directories such as /usr/bin/X11), nothing
+    from an sbin (daemons such as NetworkManager and ModemManager), and not the names that `hide NAME...` lines of
+    /etc/carbonian/launcher.conf and ~/.config/carbonian/launcher.conf list (carbonian-theme ships GET HEAD POST,
+    libwww-perl's aliases). Without the file nothing is hidden.
 
  -- Carbonian Build <carbonian@localhost>  Mon, 26 Oct 2026 22:00:00 -0300
 
