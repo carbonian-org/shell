@@ -1882,6 +1882,8 @@ static void output_frame(struct wl_listener *listener, void *data) {
 	struct output *output = wl_container_of(listener, output, frame);
 	static bool first_frame = true;
 	if (first_frame) { first_frame = false; startup_mark("first frame on a screen"); }
+	// a screencopy copy asked for this frame (it leaves the list once this commit has fed it): the share timer looks
+	if (output->shell->screencopy != NULL && !wl_list_empty(&output->shell->screencopy->frames)) share_kick(output->shell);
 	struct wlr_scene_output *scene_output =
 		wlr_scene_get_scene_output(output->shell->scene, output->wlr_output);
 	struct timespec c0, c1;
@@ -1937,6 +1939,7 @@ static void output_frame(struct wl_listener *listener, void *data) {
 		}
 		shell->frame_last = t;
 	}
+	ctl_notify(shell);   // a panel opened or closed: it moves on screen, so a frame follows (the watchers' safety net)
 	struct timespec now;
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	wlr_scene_output_send_frame_done(scene_output, &now);
@@ -4172,6 +4175,7 @@ int main(int argc, char *argv[]) {
 			spawn("command -v carbonian-idle >/dev/null 2>&1 && exec carbonian-idle");
 			shell.share_timer = wl_event_loop_add_timer(loop, share_poll, &shell);
 			wl_event_source_timer_update(shell.share_timer, 1000);
+			shell.share_armed = true;
 			spawn("tmux set-option -g @carbonian-sharing 0 2>/dev/null");
 			night_kick(&shell);
 			screens_terms(&shell);   // the other screens' terminals, now that their session can group with it
@@ -4187,6 +4191,7 @@ int main(int argc, char *argv[]) {
 	wl_display_run(shell.display);
 	shell.stopping = true;
 	if (ctl_path[0]) unlink(ctl_path);
+	ctl_watchers_close();
 	// wlroots 0.20 checks that nothing still listens when an object goes: what main() hooked up
 	// comes off first, or the login screen aborts on its way out (and the console shows)
 	unlisten(&shell.new_output);

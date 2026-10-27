@@ -156,6 +156,7 @@ struct shell {
 	struct wlr_scene_tree *bell;       // the visual bell, a moment
 	struct wl_event_source *bell_timer;
 	struct wl_event_source *share_timer;
+	bool share_armed;                  // the share timer will fire (it sleeps while nobody captures)
 	int share_streak;
 	long share_seen;
 	bool sharing;

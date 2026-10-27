@@ -1,3 +1,15 @@
+carbonian-shell (0.24.64) unstable; urgency=medium
+
+  * Fewer wakeups at idle (the Pi 2 woke the compositor 14.6 times a second with nothing on screen changing):
+    - the screen-sharing watch (the status line's sharing mark) looked every 200 ms whether anyone captured or not, 5
+      wakeups a second; it now sleeps until a screencopy copy asks for a frame or an ext capture session opens, and looks
+      every 200 ms only while someone captures or the mark is on. The mark comes and goes as before.
+    - carbonian-ctl watch (a new verb of the control socket): the state line at once, then again each time it changes,
+      on a connection that stays open. The panel programs (widgets, pause-hidden, quick settings) asked "state" once a
+      second each, about 9 wakeups a second on the Pi; with watch, a quiet session wakes nobody. See carbonian-ctl(1).
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 27 Oct 2026 12:00:00 -0300
+
 carbonian-shell (0.24.63) unstable; urgency=medium
 
   * The touchpad switch (carbonian-ctl touchpad, the quick settings tile) no longer turns off a USB or Bluetooth mouse:

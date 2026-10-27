@@ -205,9 +205,19 @@ void shot_screen_at(struct shell *shell, struct output *o) {
 
 // ---- the screen shared or recorded: a client asking wlr-screencopy for frame after frame (a
 // portal's screencast, a recorder), not a single picture (grim) ----
+// The timer looks every 200 ms only while someone asks or the screen counts as shared; otherwise it
+// sleeps (it woke the compositor 5 times a second at idle) and share_kick wakes it: a screencopy
+// copy always asks the screen for a frame (output_frame sees it waiting), an ext capture opens a session.
+
+void share_kick(struct shell *shell) {
+	if (shell->share_timer == NULL || shell->share_armed) return;
+	shell->share_armed = true;
+	wl_event_source_timer_update(shell->share_timer, 200);
+}
 
 int share_poll(void *data) {
 	struct shell *shell = data;
+	shell->share_armed = false;
 	long now = now_ms();
 	bool asking = shell->ext_captures > 0 || (shell->screencopy != NULL && !wl_list_empty(&shell->screencopy->frames));
 	if (asking) {
@@ -223,7 +233,7 @@ int share_poll(void *data) {
 		snprintf(cmd, sizeof cmd, "tmux set-option -g @carbonian-sharing %d 2>/dev/null; tmux refresh-client -S 2>/dev/null", sharing ? 1 : 0);
 		spawn(cmd);
 	}
-	wl_event_source_timer_update(shell->share_timer, 200);
+	if (asking || sharing) share_kick(shell);   // nobody: asleep until share_kick
 	return 0;
 }
 
@@ -250,4 +260,5 @@ void new_capture(struct wl_listener *listener, void *data) {
 	w->destroy.notify = capture_gone;
 	wl_signal_add(&session->events.destroy, &w->destroy);
 	shell->ext_captures++;
+	share_kick(shell);
 }

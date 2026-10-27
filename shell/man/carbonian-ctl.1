@@ -9,7 +9,9 @@ carbonian-ctl \- talk to the running carbonian-shell through its control socket
 .B carbonian-ctl
 joins its arguments into one line (at most 255 characters), writes it to the control socket of
 .BR carbonian-shell (1),
-and prints the one-line answer.
+and prints the one-line answer
+.RB ( watch
+is the exception: it prints a line at each change, until the shell goes).
 An answer that starts with
 .B ok
 goes to standard output and the exit status is 0.
@@ -69,6 +71,44 @@ The first word after
 is
 .B login
 on the login screen.
+Each call is a new connection, and so a wakeup of the compositor: a program that must know, all
+the time, whether its panel is shown uses
+.B watch
+instead of asking every second.
+.TP
+.B watch
+The same line as
+.BR state ,
+then again each time it changes, one line at a time, on a connection that stays open.
+The first line comes at once, so a client never has to ask
+.B state
+as well.
+After that a line comes only when at least one field differs from the last line sent on
+this connection (a panel or the overview opened or closed, the login screen gave way to the
+session); nothing comes while nothing changes, so the shell is not woken by a quiet watcher.
+The lines are in the
+.B state
+format, each ended by a newline, at most 159 characters, and always start with
+.BR ok .
+Every field is there in every line: read the whole line, not a difference.
+A panel counts as open from the moment it starts to slide in until it starts to slide out.
+.IP
+The client ends it by closing its end of the socket. Anything it writes after the
+.B watch
+line is read and dropped.
+The shell closes it when it exits, or when the client does not read and its socket buffer is
+full (the line could not be written whole); in both cases the client sees end of file and may
+connect again.
+A shell older than 0.24.64 answers
+.B watch
+with an
+.B error: unknown
+line and closes: a client falls back to asking
+.B state
+then.
+.IP
+.B carbonian\-ctl watch
+prints the lines as they come and runs until the shell closes the connection or it is killed.
 .SS Looks
 .TP
 \fBpalette\fR

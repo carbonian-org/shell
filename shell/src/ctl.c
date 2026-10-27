@@ -1,6 +1,6 @@
 // The control socket (ctl.c): $XDG_RUNTIME_DIR/carbonian-shell.sock, one request and one reply per connection, and every verb carbonian-ctl sends. Moved verbatim out of carbonian-shell.c.
 // 
-// Owners (architecture.md S1 to S3): each connection is a struct ctl_client allocated in ctl_accept and freed in ctl_close, with its own wl_event_source (removed in ctl_close). The listening socket's event source is added in ctl_listen and goes with the display; main() unlinks the socket path. The module adds no wl_listener.
+// Owners (architecture.md S1 to S3): each connection is a struct ctl_client allocated in ctl_accept and freed in ctl_close, with its own wl_event_source (removed in ctl_close); a "watch" connection stays on the watchers list until it closes, and main() closes those left (ctl_watchers_close). The listening socket's event source is added in ctl_listen and goes with the display; main() unlinks the socket path. The module adds no wl_listener.
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <math.h>
@@ -130,18 +130,60 @@
 // carbonian-ctl says. The panels (drawer, widgets, quick, launcher) and the overview open or close
 // (alone: the other way; or "open", "close"), "palette" reads the palette again, "state" tells
 // what is open. The login screen has one too (its palette).
+// "watch" is the one that stays: the state line now, then again each time it changes, until the
+// other end closes. A panel's program that only works while its panel is shown (panelstate) keeps
+// one open instead of asking "state" every second, which woke the compositor for each of them.
 struct ctl_client {
 	struct shell *shell;
 	int fd;
 	struct wl_event_source *source;
 	char buf[2048];
 	size_t len;
+	bool watch;
+	struct wl_list link;               // watchers
+	char told[160];                    // the last state line this watcher got
 };
 
+static struct wl_list watchers = {&watchers, &watchers};
+
 static void ctl_close(struct ctl_client *c) {
+	if (c->watch) wl_list_remove(&c->link);
 	wl_event_source_remove(c->source);
 	close(c->fd);
 	free(c);
+}
+
+static void state_line(struct shell *shell, char *out, size_t n) {
+	snprintf(out, n, "ok %s drawer=%d widgets=%d quick=%d launcher=%d overview=%d hotspot=%d monitor=%d",
+		shell->greeter != NULL ? "login" : "session", shell->drawer.open, shell->widgets.open,
+		shell->quick.open, shell->launcher.open, overview_up(shell), shell->hotspot.open, shell->monitor.open);
+}
+
+// one line to a watcher; false: it is gone or not reading (a full socket), and it is closed
+static bool watch_tell(struct ctl_client *c, const char *state) {
+	char line[sizeof c->told + 1];
+	int len = snprintf(line, sizeof line, "%s\n", state);
+	if (send(c->fd, line, (size_t)len, MSG_NOSIGNAL | MSG_DONTWAIT) != len) {
+		ctl_close(c);
+		return false;
+	}
+	snprintf(c->told, sizeof c->told, "%s", state);
+	return true;
+}
+
+void ctl_notify(struct shell *shell) {
+	if (wl_list_empty(&watchers)) return;
+	char now[160];
+	state_line(shell, now, sizeof now);
+	struct ctl_client *c, *tmp;
+	wl_list_for_each_safe(c, tmp, &watchers, link) {
+		if (strcmp(c->told, now) != 0) watch_tell(c, now);
+	}
+}
+
+void ctl_watchers_close(void) {
+	struct ctl_client *c, *tmp;
+	wl_list_for_each_safe(c, tmp, &watchers, link) ctl_close(c);
 }
 
 static bool ctl_want(const char *arg, bool now, bool *want) {   // "open", "close", or the other way
@@ -398,12 +440,10 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		return out;
 	}
 	if (strcmp(verb, "state") == 0) {
-		snprintf(out, n, "ok %s drawer=%d widgets=%d quick=%d launcher=%d overview=%d hotspot=%d monitor=%d",
-			shell->greeter != NULL ? "login" : "session", shell->drawer.open, shell->widgets.open,
-			shell->quick.open, shell->launcher.open, overview_up(shell), shell->hotspot.open, shell->monitor.open);
+		state_line(shell, out, n);
 		return out;
 	}
-	return "error: unknown (widgets, drawer, quick, launcher, hotspot, monitor, overview, palette, display, hints, touchpad, animations, toasts, toast, dnd, windows, state)";
+	return "error: unknown (widgets, drawer, quick, launcher, hotspot, monitor, overview, palette, display, hints, touchpad, animations, toasts, toast, dnd, windows, state, watch)";
 }
 
 static int ctl_readable(int fd, uint32_t mask, void *data) {
@@ -413,17 +453,32 @@ static int ctl_readable(int fd, uint32_t mask, void *data) {
 		ctl_close(c);
 		return 0;
 	}
+	if (c->watch) {   // a watcher has nothing more to ask: what it sends is dropped
+		c->len = 0;
+		return 0;
+	}
 	c->len += (size_t)r;
 	c->buf[c->len] = 0;
 	char *nl = strchr(c->buf, '\n');
 	if (nl == NULL && c->len < sizeof c->buf - 1) return 0;   // the rest of the line is coming
 	if (nl != NULL) *nl = 0;
+	if (strcmp(c->buf, "watch") == 0 || strcmp(c->buf, "watch\r") == 0) {
+		c->watch = true;
+		c->len = 0;
+		wl_list_insert(&watchers, &c->link);
+		char now[160];
+		state_line(c->shell, now, sizeof now);
+		watch_tell(c, now);   // false: already closed
+		return 0;
+	}
 	char out[4096];
 	const char *reply = ctl_run(c->shell, c->buf, out, sizeof out);
 	char line[4160];
 	int len = snprintf(line, sizeof line, "%s\n", reply);
 	if (write(fd, line, (size_t)len) < 0) { /* it went away: nothing to tell */ }
+	struct shell *shell = c->shell;
 	ctl_close(c);
+	ctl_notify(shell);   // a panel opened or closed by this command (the screens may be off: no frame)
 	return 0;
 }
 

@@ -5,7 +5,9 @@
 //   carbonian-ctl overview [open|close]
 //   carbonian-ctl palette        read the palette again (carbonian-palette does it)
 //   carbonian-ctl state          what is open
+//   carbonian-ctl watch          the state line now, then again at each change (until killed or the shell goes)
 // CARBONIAN_SHELL_SOCK names another socket (the login screen's, for one).
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +17,7 @@
 
 int main(int argc, char **argv) {
 	if (argc < 2) {
-		fprintf(stderr, "usage: carbonian-ctl widgets|drawer|quick|launcher|hotspot|monitor|overview [open|close] | widgets|drawer|quick|launcher|hotspot|monitor reload | palette | display [extend|mirror|internal|external|next|primary NAME] | hints [on|off] | touchpad [on|off|toggle] | filter [off|grayscale|eink|sepia|invert|next] | style [off|scanlines|soft|crt|aperture|phosphor|next] | rules [reload] | state\n");
+		fprintf(stderr, "usage: carbonian-ctl widgets|drawer|quick|launcher|hotspot|monitor|overview [open|close] | widgets|drawer|quick|launcher|hotspot|monitor reload | palette | display [extend|mirror|internal|external|next|primary NAME] | hints [on|off] | touchpad [on|off|toggle] | filter [off|grayscale|eink|sepia|invert|next] | style [off|scanlines|soft|crt|aperture|phosphor|next] | rules [reload] | state | watch\n");
 		return 2;
 	}
 	struct sockaddr_un addr = {.sun_family = AF_UNIX};
@@ -41,6 +43,18 @@ int main(int argc, char **argv) {
 	}
 	strcat(line, "\n");
 	if (write(fd, line, strlen(line)) < 0) return 3;
+	if (strcmp(line, "watch\n") == 0) {   // the state line now and at each change, line by line, until the shell goes
+		char chunk[512];
+		ssize_t got;
+		bool any = false;
+		while ((got = read(fd, chunk, sizeof chunk)) > 0) {
+			fwrite(chunk, 1, (size_t)got, stdout);
+			fflush(stdout);
+			any = true;
+		}
+		close(fd);
+		return any ? 0 : 3;
+	}
 	char reply[4096];
 	size_t n = 0;
 	ssize_t r;
