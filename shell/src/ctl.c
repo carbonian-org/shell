@@ -285,6 +285,12 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		char *arg2 = strtok_r(NULL, " \t\r", &save);
 		return style_ctl_night(shell, arg, arg2, out, n);
 	}
+	if (strcmp(verb, "space") == 0) {   // space: the docked app with the keyboard to a space of its own, or back (Super+M)
+		struct toplevel *top = wl_list_empty(&shell->toplevels) ? NULL : wl_container_of(shell->toplevels.next, top, link);
+		if (top == NULL || !top->floating || !top->docked) return "error: no docked app has the keyboard";
+		dock_toggle_space(top);
+		return "ok";
+	}
 	if (strcmp(verb, "rules") == 0) {   // rules [reload]: the window rules again; how many there are
 		if (arg != NULL && strcmp(arg, "reload") == 0) rules_load(shell);
 		snprintf(out, n, "ok %d rules", shell->nrules);

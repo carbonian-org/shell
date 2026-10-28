@@ -292,8 +292,7 @@ case_win_fullscreen() {
 # the test's tmux (the session T the shell's terminal runs)
 tmx() { env -u TMUX -u TMUX_PANE TMUX_TMPDIR="$work/tmux" tmux "$@"; }
 # every window of the session with its layout (pane ids, sizes, places): what full screen must give back
-tmux_layout() { tmx list-windows -t T -F '#{window_layout}' | tr '
-' ' '; }
+tmux_layout() { tmx list-windows -t T -F '#{window_layout}' | tr '\n' ' '; }
 # fs_round TAG "WINCLIENT TIMES" [mid]: a docked guest goes full screen and comes back; the session's windows and
 # panes after it are the ones before it, and the guest is where it was. mid: while full screen (the first second),
 # the guest covers the screen from a space of its own
@@ -337,6 +336,45 @@ case_win_fullscreen_docked() {
 	local p; p=$(tmx split-window -h -d -t T:0 -P -F '#{pane_id}'); sleep 0.5
 	fs_round fs_split "--fullscreen-after 1500 --unfullscreen-after 3500" mid
 	tmx kill-pane -t "$p" 2>/dev/null; sleep 0.5
+}
+# space_back TAG BEFORE G0 [APP]: the session's tmux windows become BEFORE again (and the guest, app_id APP or a, is
+# over its pane, at G0 unless empty)
+space_back() {
+	local after g1 n app=${4:-a}
+	for n in $(seq 1 30); do sleep 0.2; after=$(tmux_layout); [ "$after" = "$2" ] && break; done
+	settle 0.6; after=$(tmux_layout)
+	chk_flag "$app" still_docked docked 1
+	chk layout "the session's windows and panes as before ($2)" "$after" "$after" = "$2"
+	g1="$(win_get "$app" x),$(win_get "$app" y) $(win_get "$app" w)x$(win_get "$app" h)"
+	[ -n "$3" ] && chk place "the guest over its pane again ($3)" "$g1" "$g1" = "$3"
+}
+space_count() { tmx list-windows -t T | wc -l; }
+case_win_space() {
+	begin space_rule "a 'space' rule sends a docked guest to a space of its own; carbonian-ctl space brings it back"
+	local before g0 n
+	mkdir -p "$work/cfg/carbonian"; printf 'rule sp space\n' >"$work/cfg/carbonian/rules.conf"
+	ctl rules reload
+	before=$(tmux_layout)
+	cl_start a --app-id sp --size 500x300 --title sp; cl_wait a 'w1 map' || fail "no map"
+	for n in $(seq 1 30); do sleep 0.2; [ "$(space_count)" -ge 2 ] && break; done
+	n=$(space_count); chk spaced "a space of its own (2 windows)" "$n" "$n" -eq 2
+	settle 0.6
+	ctl space; chk ctl "carbonian-ctl space answers ok" "$reply" "$reply" = ok
+	space_back space_rule "$before" "" sp
+	finish
+	rm -f "$work/cfg/carbonian/rules.conf"; ctl rules reload
+	begin space_toggle "carbonian-ctl space (Super+M) there and back, then twice in a row"
+	before=$(tmux_layout)
+	cl_start a --app-id a --size 500x300 --title sp; cl_wait a 'w1 map' || fail "no map"; settle 0.8
+	g0="$(win_get a x),$(win_get a y) $(win_get a w)x$(win_get a h)"
+	ctl space
+	for n in $(seq 1 30); do sleep 0.2; [ "$(space_count)" -ge 2 ] && break; done
+	n=$(space_count); chk spaced "a space of its own (2 windows)" "$n" "$n" -eq 2
+	settle 0.6; ctl space
+	space_back space_toggle "$before" "$g0"
+	ctl space; ctl space   # there and back before tmux has answered the first
+	space_back space_twice "$before" "$g0"
+	finish
 }
 case_win_maximize() {
 	begin maximize "a floating window asks to be maximized"

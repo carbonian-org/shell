@@ -363,7 +363,6 @@ struct toplevel {
 	char blocked[16];       // the pane it would dock in, held by another window of its app
 	char pane[16];
 	int dock_w, dock_h;     // the content size last asked for
-	char home_window[16];   // in a space of its own: the tmux window it came from ("" = home)
 	bool leaving;           // sliding out with the picture of its space
 	bool console;           // docked, and its pane's console shows instead of it
 	bool minimized;         // a guest of its own (a dialog, a popup) put away: hidden, the keyboard back to the terminal
@@ -371,10 +370,12 @@ struct toplevel {
 	bool moved;             // dragged by its title: stays at (move_x, move_y), the frame's corner, in layout coordinates
 	int move_x, move_y;
 	bool fullscreen;        // the whole screen, no frame (docked: in a space of its own)
-	bool fs_spaced;         // full screen has its pane in a space of its own (or on its way there or back)
-	bool fs_moving;         // tmux was asked to move it (away: fs_away) and has not said it did yet
-	bool fs_away;
-	long fs_moved_at;
+	bool fs_spaced;         // full screen sent its pane to a space of its own: back home after
+	bool space_track;       // its pane is on its way to (space_want) or from a space of its own: follow
+	bool space_want;        //   that, not tmux's last answer, until tmux has done it
+	bool space_moving;      // tmux was asked to move it (away: space_away) and has not said it did yet
+	bool space_away;
+	long space_moved_at;
 	struct wlr_scene_tree *fs_from;   // a guest of its own: where it was before (above)
 	bool arriving;          // its pane went to the space coming in: waits there for its new size
 	uint32_t arrive_serial; // the configure with that size
@@ -445,6 +446,7 @@ void set_fullscreen(struct toplevel *toplevel, bool on);
 void set_console(struct toplevel *toplevel, bool console);
 void set_minimized(struct toplevel *toplevel, bool minimized);
 void dock_toggle_space(struct toplevel *toplevel);
+void dock_space_rule(struct toplevel *toplevel);
 bool node_in_tree(struct wlr_scene_node *node, struct wlr_scene_tree *tree);
 void process_cursor_motion(struct shell *shell, uint32_t time);
 void idle_activity(struct shell *shell);

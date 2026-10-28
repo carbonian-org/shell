@@ -2761,30 +2761,43 @@ uint32_t dock_resize(struct toplevel *toplevel, const struct dock_pane *pane) {
 	return wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, cw, ch);
 }
 
-// Full screen's space of its own, kept in step with tmux: the pane goes away while the guest is full
-// screen and comes back after, once tmux has done the move before (an app leaving full screen at
-// once, or toggling it twice in a row, finds the state of the last answer, not of the last ask).
-// Back, it takes its old place again, its holder's (dock_space_pane): no new pane next to it.
-static void fs_space_sync(struct toplevel *toplevel, const struct dock_pane *pane) {
+// A space of its own (Super+M, the frame's button, a `space` rule, full screen), kept in step with
+// tmux: the pane goes away or comes back once tmux has done the move before (a toggle twice in a
+// row, or an app leaving full screen at once, finds the state of the last answer, not of the last
+// ask). Back, it takes its old place again, its holder's (dock_space_pane): no new pane next to it.
+static void space_sync(struct toplevel *toplevel, const struct dock_pane *pane) {
 	struct shell *shell = toplevel->shell;
-	if (!toplevel->fs_spaced || pane == NULL || shell->dock == NULL) return;
+	if (!toplevel->space_track || pane == NULL || shell->dock == NULL) return;
 	bool away = pane->home[0] != 0;
-	if (toplevel->fs_moving) {
-		if (away != toplevel->fs_away) {
-			if (now_ms() - toplevel->fs_moved_at < 3000) return;   // not answered yet
-			toplevel->fs_moving = toplevel->fs_spaced = false;   // tmux refused it (no room to split): leave it be
+	if (toplevel->space_moving) {
+		if (away != toplevel->space_away) {
+			if (now_ms() - toplevel->space_moved_at < 3000) return;   // not answered yet
+			// tmux refused it (no room to split): leave it be
+			toplevel->space_moving = toplevel->space_track = toplevel->fs_spaced = false;
 			return;
 		}
-		toplevel->fs_moving = false;
+		toplevel->space_moving = false;
 	}
-	if (toplevel->fullscreen == away) {
-		if (!away) toplevel->fs_spaced = false;   // home again
+	if (toplevel->space_want == away) {   // there: tmux's state is the one to follow again
+		toplevel->space_track = false;
 		return;
 	}
-	toplevel->fs_away = toplevel->fullscreen;
-	toplevel->fs_moving = true;
-	toplevel->fs_moved_at = now_ms();
+	toplevel->space_away = toplevel->space_want;
+	toplevel->space_moving = true;
+	toplevel->space_moved_at = now_ms();
 	dock_space_pane(shell->dock, toplevel->pane, true);
+}
+
+// is it (or will it be, once tmux has done what it was asked) in a space of its own?
+static bool space_away(struct toplevel *toplevel, const struct dock_pane *pane) {
+	return toplevel->space_track ? toplevel->space_want : pane->home[0] != 0;
+}
+
+static void space_want(struct toplevel *toplevel, const struct dock_pane *pane, bool away) {
+	if (pane == NULL) return;
+	toplevel->space_track = true;
+	toplevel->space_want = away;
+	space_sync(toplevel, pane);
 }
 
 // a docked guest sits over its pane (and shows only when its pane does); any other guest is centred
@@ -2804,7 +2817,7 @@ void dock_place(struct toplevel *toplevel, const struct dock_pane *pane) {
 		for (int i = 0; i < ds->npanes; i++) alone += ds->panes[i].window_index == pane->window_index && !ds->panes[i].floating;
 		frame_set_borderless(toplevel->frame, !pane->floating && (pane->zoomed || alone <= 1));
 		frame_set_docked(toplevel->frame, true, pane->floating);
-		frame_set_space(toplevel->frame, toplevel->home_window[0] != 0);
+		frame_set_space(toplevel->frame, pane->home[0] != 0);
 	}
 	int B = frame_border(toplevel->frame), T = title_height(toplevel);
 	if (r.width - 2 * B < 1 || r.height - 2 * B - T < 1) return;
@@ -2885,7 +2898,7 @@ void set_minimized(struct toplevel *toplevel, bool minimized) {
 // its pane is gone (or tmux is): an ordinary guest again, centred
 static void undock(struct toplevel *toplevel) {
 	toplevel->docked = false;
-	toplevel->fs_spaced = toplevel->fs_moving = false;
+	toplevel->fs_spaced = toplevel->space_track = toplevel->space_moving = false;
 	toplevel->maximized = false;
 	toplevel->console = false;
 	wlr_scene_node_set_enabled(&toplevel->frame_tree->node, true);
@@ -2904,37 +2917,22 @@ static void dock_toggle_float(struct toplevel *toplevel) {
 	if (toplevel->shell->dock != NULL) dock_float_pane(toplevel->shell->dock, toplevel->pane);
 }
 
-// A space of its own: tmux break-pane moves the guest's pane to a window of its own (the window
-// keeps a new shell when the pane was its only one); back home, join-pane puts it next to the
-// window it came from. Each switch of window slides (see the spaces below).
+// A space of its own: the guest's pane goes to a window of its own, a holder keeping its place;
+// again, it goes back into that place (dock_space_pane). Each switch of window slides (see the
+// spaces below).
 void dock_toggle_space(struct toplevel *toplevel) {
 	struct shell *shell = toplevel->shell;
 	const struct dock_pane *pane = shell->dock ? dock_pane_by_id(shell->dock, toplevel->pane) : NULL;
 	if (pane == NULL) return;
-	const struct dock_state *st = dock_get(shell->dock);
-	if (toplevel->home_window[0]) {
-		bool home_exists = false;
-		for (int i = 0; i < st->npanes; i++) {
-			if (strcmp(st->panes[i].window, toplevel->home_window) == 0) home_exists = true;
-		}
-		if (home_exists) {
-			dock_command(shell->dock, "join-pane", "-h", "-s", toplevel->pane, "-t", toplevel->home_window,
-				";", "select-window", "-t", toplevel->home_window, NULL);
-		}
-		toplevel->home_window[0] = 0;    // its home is gone: this window is its home now
-	} else {
-		int in_window = 0;
-		for (int i = 0; i < st->npanes; i++) {
-			if (strcmp(st->panes[i].window, pane->window) == 0) in_window++;
-		}
-		snprintf(toplevel->home_window, sizeof toplevel->home_window, "%s", pane->window);
-		if (in_window > 1) {
-			dock_command(shell->dock, "break-pane", "-s", toplevel->pane, NULL);
-		} else {
-			dock_command(shell->dock, "split-window", "-d", "-t", toplevel->pane, ";", "break-pane", "-s", toplevel->pane, NULL);
-		}
-	}
-	dock_refresh(shell->dock);
+	toplevel->fs_spaced = false;   // the user's now: full screen ending leaves it where it is
+	space_want(toplevel, pane, !space_away(toplevel, pane));
+}
+
+// a `space` rule: to a space of its own, unless it is there already (or on its way)
+void dock_space_rule(struct toplevel *toplevel) {
+	struct shell *shell = toplevel->shell;
+	const struct dock_pane *pane = shell->dock ? dock_pane_by_id(shell->dock, toplevel->pane) : NULL;
+	if (pane != NULL && !space_away(toplevel, pane)) space_want(toplevel, pane, true);
 }
 
 // every docked guest goes where its pane is (the ones sliding out stay with the picture), and
@@ -2954,7 +2952,7 @@ void dock_apply(struct shell *shell, const struct dock_state *st) {
 			continue;
 		}
 		any = true;
-		fs_space_sync(top, pane);
+		space_sync(top, pane);
 		dock_place(top, pane);
 	}
 	dock_sync_focus(shell, st);
@@ -3547,10 +3545,10 @@ void set_fullscreen(struct toplevel *toplevel, bool on) {
 	if (on) {
 		struct wlr_box box = toplevel_box(toplevel);
 		if (pane != NULL) {
-			// not in a space of its own yet (or on its way back from one full screen made)
-			if (toplevel->fs_spaced || (pane->home[0] == 0 && toplevel->home_window[0] == 0)) {
+			// not in a space of its own yet (or on its way back from one)
+			if (!space_away(toplevel, pane)) {
 				toplevel->fs_spaced = true;
-				fs_space_sync(toplevel, pane);
+				space_want(toplevel, pane, true);
 			}
 		} else {
 			toplevel->fs_from = toplevel->frame_tree->node.parent;
@@ -3562,7 +3560,9 @@ void set_fullscreen(struct toplevel *toplevel, bool on) {
 		if (toplevel->fs_from) wlr_scene_node_reparent(&toplevel->frame_tree->node, toplevel->fs_from);
 		toplevel->fs_from = NULL;
 		if (toplevel->docked) {
-			fs_space_sync(toplevel, pane);   // home, now or when tmux has finished the way there
+			// home, now or when tmux has finished the way there
+			if (toplevel->fs_spaced) space_want(toplevel, pane, false);
+			toplevel->fs_spaced = false;
 			toplevel->dock_w = toplevel->dock_h = 0;   // its pane's size again (dock_place asks)
 		} else if (toplevel->maximized) {
 			struct wlr_box box = toplevel_box(toplevel);

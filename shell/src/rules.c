@@ -75,7 +75,7 @@ void rules_apply(struct toplevel *toplevel) {
 		const struct window_rule *r = &shell->rules[i];
 		if (r->action == RULE_KEYS || !rule_matches(r, toplevel)) continue;
 		switch (r->action) {
-		case RULE_SPACE: if (toplevel->docked && toplevel->home_window[0] == 0) dock_toggle_space(toplevel); break;
+		case RULE_SPACE: if (toplevel->docked) dock_space_rule(toplevel); break;
 		case RULE_FULLSCREEN: set_fullscreen(toplevel, true); break;
 		case RULE_CONSOLE:   // a docked guest: its pane's console; a popup: hidden
 			toplevel->title_ruled = true;   // once per window: a later title that still matches leaves it where the user put it

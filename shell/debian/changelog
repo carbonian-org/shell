@@ -1,3 +1,14 @@
+carbonian-shell (0.24.66) unstable; urgency=medium
+
+  * Super+M, the frame's space button and a `space` rule take the same way to a space of its own and back as full
+    screen: a shell keeps the pane's place while it is away, and back home the pane swaps into that place and an idle
+    holder closes. Before, the way back joined the pane beside the shell left in its window (or beside the active pane),
+    so the window came back with an extra pane. Two toggles in a row wait for tmux to have done the first.
+  * carbonian-ctl space: the docked app with the keyboard to a space of its own, or back (as Super+M).
+  * tests: windows cases space_rule, space_toggle and space_twice (the tmux layout after the way back is the one before).
+
+ -- Carbonian Build <carbonian@localhost>  Wed, 28 Oct 2026 21:00:00 -0300
+
 carbonian-shell (0.24.65) unstable; urgency=medium
 
   * A video leaving full screen no longer leaves a new pane next to its app. Full screen sends a docked guest's pane to a
