@@ -1,3 +1,21 @@
+carbonian-shell (0.24.65) unstable; urgency=medium
+
+  * A video leaving full screen no longer leaves a new pane next to its app. Full screen sends a docked guest's pane to a
+    space of its own; when it was its window's only pane, a new shell kept the window, and back home the pane was joined
+    beside that shell, so Chromium came back split in two with an unexplained shell. Now a shell keeps the pane's place
+    while it is away (@carbonian-holder, also when the window has other panes), and back home the pane swaps into that
+    place and the holder closes: the same panes, the same layout, the app where it was. A holder the user started
+    something in stays, as a window of its own. The space button of a pane's controls gets the same way back when the
+    pane was alone.
+  * Full screen and back in quick succession (an app toggling it twice within a few ms) waits for tmux to have moved the
+    pane before moving it again: it read tmux's last answer, not its last ask, and could leave the app in its space.
+  * A full screen guest whose pane goes to its space is no longer asked for the pane's size there (with other panes in
+    its window, the video came up at the space's pane size instead of the whole screen).
+  * tests: winclient --fullscreen-after / --unfullscreen-after MS; windows cases fs_alone, fs_toggle and fs_split (the
+    session's tmux layout after full screen and back is the one before it).
+
+ -- Carbonian Build <carbonian@localhost>  Wed, 28 Oct 2026 19:45:00 -0300
+
 carbonian-shell (0.24.64) unstable; urgency=medium
 
   * Fewer wakeups at idle (the Pi 2 woke the compositor 14.6 times a second with nothing on screen changing):

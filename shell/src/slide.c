@@ -330,7 +330,8 @@ void slide_follow(struct shell *shell, const struct dock_state *st) {
 		if (!top->leaving) continue;
 		const struct dock_pane *pane = dock_pane_by_id(shell->dock, top->pane);
 		if (pane == NULL || !pane->window_active) continue;
-		uint32_t serial = dock_resize(top, pane);
+		// full screen has its size already: the whole screen, not its pane's
+		uint32_t serial = top->fullscreen ? 0 : dock_resize(top, pane);
 		if (serial == 0) {
 			slide_arrive(top);
 		} else {

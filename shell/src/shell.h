@@ -371,7 +371,10 @@ struct toplevel {
 	bool moved;             // dragged by its title: stays at (move_x, move_y), the frame's corner, in layout coordinates
 	int move_x, move_y;
 	bool fullscreen;        // the whole screen, no frame (docked: in a space of its own)
-	bool fs_spaced;         // full screen moved its pane to a space of its own: back home after
+	bool fs_spaced;         // full screen has its pane in a space of its own (or on its way there or back)
+	bool fs_moving;         // tmux was asked to move it (away: fs_away) and has not said it did yet
+	bool fs_away;
+	long fs_moved_at;
 	struct wlr_scene_tree *fs_from;   // a guest of its own: where it was before (above)
 	bool arriving;          // its pane went to the space coming in: waits there for its new size
 	uint32_t arrive_serial; // the configure with that size

@@ -23,6 +23,7 @@ struct dock_pane {
 	int z;
 	int left, top, width, height;   // cells, in the window area
 	char home[16];          // sent to a space of its own from this window ("": it is home)
+	char holder[16];        // a shell keeping the place of that pane (its id) while it is away
 	char title[64];         // select-pane -T (Alt+r), or what the shell last set
 	char command[32];       // the program it runs now (zsh, btop, nvim)
 	char window_name[32];   // its window's (space's) name
@@ -78,10 +79,12 @@ void dock_grid_origin(const struct dock *d, int surface_w, int surface_h, int *x
 // tiled one to go back to gets a window of its own.
 void dock_float_pane(struct dock *d, const char *id);
 
-// A space of its own: the pane goes to a window of its own (the window it leaves keeps a new
-// shell when it was its only pane), and remembers where it came from (@carbonian-home); again, it
-// goes back next to the panes of that window, if it is still there.
-void dock_space_pane(struct dock *d, const char *id);
+// A space of its own: the pane goes to a window of its own and remembers where it came from
+// (@carbonian-home). A new shell keeps its place (@carbonian-holder) when it was its window's only
+// pane, or always with keep_place (full screen: it comes back to the very same place). Again, it
+// goes back: into its holder's place (the holder closes, unless the user started something in it,
+// which then keeps the space), or else next to the panes of the window it came from.
+void dock_space_pane(struct dock *d, const char *id, bool keep_place);
 
 // What a pane shows (capture-pane, with its colours): asked for now, delivered to fn when tmux
 // answers; for the overview's pictures of the spaces not on screen.

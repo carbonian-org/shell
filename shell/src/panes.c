@@ -762,7 +762,7 @@ bool pane_handles_press(struct pane_handles *h) {
 		if (h->ctl_button == CTL_FLOAT) {
 			dock_float_pane(h->dock, h->ctl_pane);
 		} else if (h->ctl_button == CTL_SPACE) {
-			dock_space_pane(h->dock, h->ctl_pane);
+			dock_space_pane(h->dock, h->ctl_pane, false);
 		} else if (h->ctl_button == CTL_MAX) {
 			dock_command(h->dock, "resize-pane", "-Z", "-t", h->ctl_pane, NULL);
 		} else if (!h->ctl_last) {     // closing the session's only pane would end the session

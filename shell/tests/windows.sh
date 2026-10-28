@@ -289,6 +289,55 @@ case_win_fullscreen() {
 	chk origin "at 0,0" "$x,$y" "$x" -eq 0 -a "$y" -eq 0
 	finish
 }
+# the test's tmux (the session T the shell's terminal runs)
+tmx() { env -u TMUX -u TMUX_PANE TMUX_TMPDIR="$work/tmux" tmux "$@"; }
+# every window of the session with its layout (pane ids, sizes, places): what full screen must give back
+tmux_layout() { tmx list-windows -t T -F '#{window_layout}' | tr '
+' ' '; }
+# fs_round TAG "WINCLIENT TIMES" [mid]: a docked guest goes full screen and comes back; the session's windows and
+# panes after it are the ones before it, and the guest is where it was. mid: while full screen (the first second),
+# the guest covers the screen from a space of its own
+fs_round() {
+	local tag=$1 times=$2 before after g0 g1 n
+	before=$(tmux_layout)
+	cl_start a --app-id a --size 500x300 --title fsd $times; cl_wait a 'w1 map' || fail "$tag: no map"; settle 0.8
+	chk_flag a docked docked 1
+	g0="$(win_get a x),$(win_get a y) $(win_get a w)x$(win_get a h)"
+	cl_wait a 'w1 fullscreen' 6 || fail "$tag: full screen not asked"
+	if [ -n "${3:-}" ]; then
+		for n in $(seq 1 20); do sleep 0.1; win_read; [ "$(tmx list-windows -t T | wc -l)" -ge 2 ] && [ "$(win_get a w)" = "$SCREEN_W" ] && break; done
+		settle 0.3
+		chk_flag a fullscreen fullscreen 1
+		n=$(tmx list-windows -t T | wc -l)
+		chk spaced "a space of its own (2 windows)" "$n" "$n" -eq 2
+		chk_size a size $SCREEN_W $SCREEN_H
+	fi
+	local want; want=$(echo "$times" | grep -o -- '--unfullscreen-after' | wc -l)
+	for n in $(seq 1 80); do [ "$(grep -c '^w1 unfullscreen' "$work/cl-a.out")" -ge "$want" ] && break; sleep 0.1; done
+	[ "$(grep -c '^w1 unfullscreen' "$work/cl-a.out")" -ge "$want" ] || fail "$tag: the way back not asked"
+	for n in $(seq 1 30); do   # tmux has moved the pane back and the guest has its pane's size again
+		sleep 0.2; win_read
+		after=$(tmux_layout)
+		[ "$after" = "$before" ] && ! win_has a fullscreen && [ "$(win_get a w)" != "$SCREEN_W" ] && break
+	done
+	settle 0.4; after=$(tmux_layout)
+	chk_flag a not_fullscreen fullscreen 0
+	chk_flag a still_docked docked 1
+	chk layout "the session's windows and panes as before ($before)" "$after" "$after" = "$before"
+	g1="$(win_get a x),$(win_get a y) $(win_get a w)x$(win_get a h)"
+	chk place "the guest over its pane again ($g0)" "$g1" "$g1" = "$g0"
+	finish
+}
+case_win_fullscreen_docked() {
+	begin fs_alone "a docked guest, alone in its window, goes full screen (a space of its own) and comes back (a video)"
+	fs_round fs_alone "--fullscreen-after 1500 --unfullscreen-after 3500" mid
+	begin fs_toggle "full screen and back within 30 ms, twice (a quick double toggle)"
+	fs_round fs_toggle "--fullscreen-after 1500 --unfullscreen-after 1530 --fullscreen-after 1560 --unfullscreen-after 1590"
+	begin fs_split "two panes side by side: the guest comes back to its own, left of the other"
+	local p; p=$(tmx split-window -h -d -t T:0 -P -F '#{pane_id}'); sleep 0.5
+	fs_round fs_split "--fullscreen-after 1500 --unfullscreen-after 3500" mid
+	tmx kill-pane -t "$p" 2>/dev/null; sleep 0.5
+}
 case_win_maximize() {
 	begin maximize "a floating window asks to be maximized"
 	hold

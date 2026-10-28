@@ -78,7 +78,7 @@ static long now_ms(void) {
 #define FMT_PANE "P|#{pane_id}|#{pane_pid}|#{window_id}|#{window_active}|#{pane_active}" \
 	"|#{window_zoomed_flag}|#{pane_floating_flag}|#{pane_z}|#{pane_left}|#{pane_top}" \
 	"|#{pane_width}|#{pane_height}|#{window_height}|#{session_name}|#{session_attached}|#{window_index}" \
-	"|#{@carbonian-home}|#{pane_current_command}|#{window_name}|#{pane_title}"
+	"|#{@carbonian-home}|#{@carbonian-holder}|#{pane_current_command}|#{window_name}|#{pane_title}"
 #define QUERY "list-clients -F '" FMT_CLIENT "' ; list-panes -a -F '" FMT_PANE "'\n"
 
 // ---- the answer ----
@@ -111,8 +111,8 @@ static void parse(struct dock_state *st, char *text, const char *want, double sc
 	bool have_client = false;
 
 	for (char *save, *line = strtok_r(text, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
-		char *f[21];
-		int n = split(line, f, 21);      // the last field, the title, keeps any '|' it has
+		char *f[22];
+		int n = split(line, f, 22);      // the last field, the title, keeps any '|' it has
 		if (f[0][0] == 'C' && n >= 10 && !have_client && atoi(f[9]) == 0 &&
 				(want == NULL || !want[0] || strcmp(f[8], want) == 0)) {
 			have_client = true;
@@ -142,9 +142,10 @@ static void parse(struct dock_state *st, char *text, const char *want, double sc
 			p->height = atoi(f[12]);
 			p->window_index = atoi(f[16]);
 			if (n >= 18) copy(p->home, sizeof p->home, f[17]);
-			if (n >= 19) copy(p->command, sizeof p->command, f[18]);
-			if (n >= 20) copy(p->window_name, sizeof p->window_name, f[19]);
-			if (n >= 21) copy(p->title, sizeof p->title, f[20]);
+			if (n >= 19) copy(p->holder, sizeof p->holder, f[18]);
+			if (n >= 20) copy(p->command, sizeof p->command, f[19]);
+			if (n >= 21) copy(p->window_name, sizeof p->window_name, f[20]);
+			if (n >= 22) copy(p->title, sizeof p->title, f[21]);
 			raw[nraw].win_rows = atoi(f[13]);
 			copy(raw[nraw].session, sizeof raw[nraw].session, f[14]);
 			nraw++;
@@ -690,7 +691,7 @@ void dock_float_pane(struct dock *d, const char *id) {
 	dock_refresh(d);
 }
 
-void dock_space_pane(struct dock *d, const char *id) {
+void dock_space_pane(struct dock *d, const char *id, bool keep_place) {
 	const struct dock_pane *pane = dock_pane_by_id(d, id);
 	if (pane == NULL) return;
 	const struct dock_state *st = &d->state;
@@ -700,10 +701,24 @@ void dock_space_pane(struct dock *d, const char *id) {
 	snprintf(home, sizeof home, "%s", pane->home);
 	if (home[0]) {
 		bool home_exists = false;
+		const struct dock_pane *holder = NULL;
 		for (int i = 0; i < st->npanes; i++) {
 			if (strcmp(st->panes[i].window, home) == 0) home_exists = true;
+			if (strcmp(st->panes[i].holder, pid) == 0) holder = &st->panes[i];
 		}
-		if (home_exists) {
+		if (holder != NULL) {
+			// into its holder's place: the window, its panes and their sizes as they were before it left
+			char hid[16];
+			snprintf(hid, sizeof hid, "%s", holder->id);
+			bool idle = is_shell(holder->command);   // at its prompt: nothing of the user's runs there
+			dock_command(d, "swap-pane", "-s", pid, "-t", hid, ";", "select-window", "-t", pid,
+				";", "set-option", "-p", "-u", "-t", pid, "@carbonian-home", NULL);
+			if (idle) {
+				dock_command(d, "kill-pane", "-t", hid, NULL);   // alone in the space: the space closes too
+			} else {   // something runs in it: it keeps the space as a window of its own
+				dock_command(d, "set-option", "-p", "-u", "-t", hid, "@carbonian-holder", NULL);
+			}
+		} else if (home_exists) {
 			dock_command(d, "join-pane", "-h", "-s", pid, "-t", home, ";", "select-window", "-t", home,
 				";", "set-option", "-p", "-u", "-t", pid, "@carbonian-home", NULL);
 		} else {   // its home is gone: this window is its home now
@@ -715,10 +730,13 @@ void dock_space_pane(struct dock *d, const char *id) {
 			if (strcmp(st->panes[i].window, win) == 0) in_window++;
 		}
 		dock_command(d, "set-option", "-p", "-t", pid, "@carbonian-home", win, NULL);
-		if (in_window > 1) {
+		if (in_window > 1 && (!keep_place || pane->floating)) {
 			dock_command(d, "break-pane", "-s", pid, NULL);
 		} else {
-			dock_command(d, "split-window", "-d", "-t", pid, ";", "break-pane", "-s", pid, NULL);
+			// a new shell splits the pane and is its window's active pane (the window, as a target, names
+			// it); without the pane, it has the pane's whole cell
+			dock_command(d, "split-window", "-t", pid, ";", "set-option", "-p", "-t", win, "@carbonian-holder", pid,
+				";", "break-pane", "-s", pid, NULL);
 		}
 	}
 	dock_refresh(d);

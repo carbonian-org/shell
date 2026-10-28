@@ -20,6 +20,9 @@
 //   --minimize-after MS   xdg_toplevel.set_minimized MS after the window mapped (prints wN minimize)
 //   --activate-after MS   MS after the map, an xdg-activation token for the window and activate with it (the app
 //                         asking for the keyboard; prints wN activate)
+//   --fullscreen-after MS  --unfullscreen-after MS   xdg_toplevel.set_fullscreen / unset_fullscreen MS after the
+//                         map (a video going full screen and back); each may be given several times (a quick
+//                         toggle); prints wN fullscreen / wN unfullscreen
 #define _GNU_SOURCE
 #include <errno.h>
 #include <poll.h>
@@ -50,7 +53,8 @@ struct popup {
 };
 
 struct timer { long at; int kind; };   // at: ms since start
-enum { T_TITLE, T_RESIZE, T_MINIMIZE, T_ACTIVATE, T_QUIT };
+enum { T_TITLE, T_RESIZE, T_MINIMIZE, T_ACTIVATE, T_FS, T_UNFS, T_QUIT };
+#define MAXFS 8
 
 struct win {
 	int n;
@@ -63,6 +67,7 @@ struct win {
 	int w, h, minw, minh, maxw, maxh, shadow, parent;
 	bool fixed, is_dialog, modal, fullscreen, maximize;
 	long late_ms, resize_ms, minimize_ms, activate_ms;
+	long fs_ms[MAXFS]; int fs_kind[MAXFS], nfs;   // --fullscreen-after / --unfullscreen-after, in order
 	int rw, rh;
 	uint32_t color;
 	int pw, ph, prx, pry, prw, prh;     // popup
@@ -82,7 +87,7 @@ static struct xdg_wm_dialog_v1 *wm_dialog;
 static struct xdg_activation_v1 *activation;
 static struct win wins[MAXW];
 static int nwins;
-static struct { long at; int kind; struct win *w; bool done; } timers[5 * MAXW + 1];
+static struct { long at; int kind; struct win *w; bool done; } timers[(5 + MAXFS) * MAXW + 1];
 static int ntimers;
 static long t0;
 static bool quiet;
@@ -257,6 +262,7 @@ static void xs_configure(void *d, struct xdg_surface *xs, uint32_t serial) {
 		if (w->rw) add_timer(w, w->resize_ms, T_RESIZE);
 		if (w->minimize_ms > 0) add_timer(w, w->minimize_ms, T_MINIMIZE);
 		if (w->activate_ms > 0) add_timer(w, w->activate_ms, T_ACTIVATE);
+		for (int i = 0; i < w->nfs; i++) add_timer(w, w->fs_ms[i], w->fs_kind[i]);
 		if (w->pw) open_popup(w);
 		for (int i = 0; i < nwins; i++)   // the children wait for their parent
 			if (wins[i].parent == w->n && !wins[i].created) create_window(&wins[i]);
@@ -374,6 +380,11 @@ int main(int argc, char **argv) {
 		else if (!strcmp(a, "--title-late")) { w->late_ms = atol(NEXT); w->late_title = NEXT; }
 		else if (!strcmp(a, "--minimize-after")) w->minimize_ms = atol(NEXT);
 		else if (!strcmp(a, "--activate-after")) w->activate_ms = atol(NEXT);
+		else if (!strcmp(a, "--fullscreen-after") || !strcmp(a, "--unfullscreen-after")) {
+			if (w->nfs >= MAXFS) usage();
+			w->fs_kind[w->nfs] = a[2] == 'f' ? T_FS : T_UNFS;
+			w->fs_ms[w->nfs++] = atol(NEXT);
+		}
 		else if (!strcmp(a, "--resize-after")) { w->resize_ms = atol(NEXT); if (!parse_wh(NEXT, &w->rw, &w->rh)) usage(); }
 		else if (!strcmp(a, "--popup")) { if (!parse_wh(NEXT, &w->pw, &w->ph)) usage(); }
 		else if (!strcmp(a, "--popup-rect")) { if (sscanf(NEXT, "%d,%d,%d,%d", &w->prx, &w->pry, &w->prw, &w->prh) != 4) usage(); }
@@ -422,6 +433,12 @@ int main(int argc, char **argv) {
 					out("w%d minimize", x->n);
 				} else if (timers[i].kind == T_ACTIVATE) {
 					activate_window(x);
+				} else if (timers[i].kind == T_FS) {
+					xdg_toplevel_set_fullscreen(x->xt, NULL);
+					out("w%d fullscreen", x->n);
+				} else if (timers[i].kind == T_UNFS) {
+					xdg_toplevel_unset_fullscreen(x->xt);
+					out("w%d unfullscreen", x->n);
 				}
 				continue;
 			}
