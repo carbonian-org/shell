@@ -25,6 +25,7 @@
 #define SHADE (pal.idle_bg)
 #define FADE_MS 160
 #define MAX_SPACES 16
+#define PANEL_TILES 3               // the widgets, the hot spot, the monitor: tiles after the spaces
 #define MAX_ITEMS 64
 #define MAX_SHOWN 8                 // results listed at once
 #define GLOW 8                      // room around a tile for its frame and its glow, px
@@ -50,7 +51,7 @@ struct overview {
 	int search_x, search_y;
 	struct { int index; struct wlr_buffer *pic; } kept[MAX_SPACES];
 	int nkept;
-	struct tile tiles[MAX_SPACES + 1];
+	struct tile tiles[MAX_SPACES + PANEL_TILES];
 	int ntiles;
 	int active, choice;
 	struct wlr_buffer *widgets;         // shown now (locked until hidden)

@@ -1,3 +1,13 @@
+carbonian-shell (0.24.67) unstable; urgency=medium
+
+  * The overview no longer writes past its tiles with 15 or 16 spaces: the array was sized for the spaces and one panel (the
+    widgets), and since 0.24.52 the hot spot and the monitor are tiles too. With many spaces the two extra tiles overwrote
+    the memory after it and the shell crashed soon after (SIGSEGV in wlr_client_buffer_get, from draw_tile). Found by
+    carbonian-stress --level hard on the G15 (the nested shell died in 16 s every run; UBSan: index 17 out of bounds for
+    'tile [17]'); with the fix a 5 min hard run under ASan and UBSan ends clean.
+
+ -- Carbonian Build <carbonian@localhost>  Fri, 30 Oct 2026 19:30:00 -0300
+
 carbonian-shell (0.24.66) unstable; urgency=medium
 
   * Super+M, the frame's space button and a `space` rule take the same way to a space of its own and back as full
