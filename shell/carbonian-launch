@@ -88,8 +88,12 @@ answer() {   # qalc's answer to a sum, or nothing when it is not one
 }
 
 pick() {
+	# fzf wakes about 50 times a second even when nothing changes: while the launcher is hidden it is stopped (SIGSTOP), and it
+	# goes on the moment the panel opens, its list already drawn (carbonian-theme's pause-hidden; the first 3 s run free)
+	pause=
+	[ -x /usr/lib/carbonian/pause-hidden ] && pause="/usr/lib/carbonian/pause-hidden launcher"
 	while :; do
-		out=$(items | fzf --delimiter='\t' --with-nth=2 --layout=reverse --info=hidden \
+		out=$(items | $pause fzf --delimiter='\t' --with-nth=2 --layout=reverse --info=hidden \
 			--no-scrollbar --border=none --prompt='  ' --pointer='▌' --print-query --expect=tab \
 			--header=' apps, commands · =sum · ?web · >run' --header-first \
 			--color='bg:-1,bg+:-1,fg:7,fg+:15:bold,hl:5,hl+:13:bold,prompt:5,pointer:13,header:8,info:8,gutter:-1' \
