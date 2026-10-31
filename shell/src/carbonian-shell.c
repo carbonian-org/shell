@@ -455,6 +455,15 @@ void screen_slide(struct shell *shell, struct output *o, const char *what, int d
 	screen_tmux(shell, o, what);
 }
 
+// xdg_toplevel's suspended state (xdg-shell 6): set while a window is wholly out of sight (a hidden panel, a guest
+// in a tmux window or space not on screen, a minimized one), so it may stop drawing (foot stops rendering, a browser
+// throttles); cleared before it shows again. One configure per change, none before the first commit.
+void toplevel_suspend(struct toplevel *toplevel, bool suspended) {
+	struct wlr_xdg_toplevel *xt = toplevel->xdg_toplevel;
+	if (xt == NULL || !xt->base->initialized || xt->scheduled.suspended == suspended) return;
+	wlr_xdg_toplevel_set_suspended(xt, suspended);
+}
+
 void focus_toplevel(struct toplevel *toplevel) {
 	if (toplevel == NULL || toplevel->shell->locked) {
 		return;
@@ -2720,6 +2729,7 @@ static bool fullscreen_place(struct toplevel *toplevel, const struct dock_pane *
 	struct wlr_box box = toplevel_box(toplevel), geo;
 	window_geometry(toplevel, &geo);
 	wlr_scene_node_set_enabled(&toplevel->frame_tree->node, pane == NULL || pane->window_active);
+	toplevel_suspend(toplevel, !(pane == NULL || pane->window_active));
 	wlr_scene_node_set_position(&toplevel->frame_tree->node, box.x, box.y);
 	place_surface(toplevel, 0, 0, &geo);
 	return true;
@@ -2809,6 +2819,7 @@ void dock_place(struct toplevel *toplevel, const struct dock_pane *pane) {
 	bool shown = pane->window_active && !(pane->zoomed && !pane->active) && r.width >= 160 && r.height >= 100;
 	wlr_scene_node_set_enabled(&toplevel->frame_tree->node, shown);
 	wlr_scene_node_set_enabled(&toplevel->scene_tree->node, !toplevel->console);
+	toplevel_suspend(toplevel, !shown || toplevel->console);   // a console guest shows only its frame
 	if (toplevel->frame) {
 		frame_set_console(toplevel->frame, toplevel->console);
 		frame_set_maximized(toplevel->frame, pane->zoomed);
@@ -2881,6 +2892,7 @@ void set_minimized(struct toplevel *toplevel, bool minimized) {
 	toplevel->minimized = minimized;
 	if (shell->drag_top == toplevel) shell->drag_top = NULL;
 	if (shell->hover_top == toplevel) shell->hover_top = NULL;
+	toplevel_suspend(toplevel, minimized);
 	wlr_scene_node_set_enabled(&toplevel->frame_tree->node, !minimized);
 	if (toplevel->ftl != NULL) wlr_foreign_toplevel_handle_v1_set_minimized(toplevel->ftl, minimized);
 	if (minimized) {
@@ -2901,6 +2913,7 @@ static void undock(struct toplevel *toplevel) {
 	toplevel->fs_spaced = toplevel->space_track = toplevel->space_moving = false;
 	toplevel->maximized = false;
 	toplevel->console = false;
+	toplevel_suspend(toplevel, false);
 	wlr_scene_node_set_enabled(&toplevel->frame_tree->node, true);
 	wlr_scene_node_set_enabled(&toplevel->scene_tree->node, true);
 	if (toplevel->frame) frame_set_console(toplevel->frame, false);
@@ -3992,7 +4005,7 @@ int main(int argc, char *argv[]) {
 	shell.slide_timer = wl_event_loop_add_timer(loop, slide_tick, &shell);
 
 	wl_list_init(&shell.toplevels);
-	shell.xdg_shell = wlr_xdg_shell_create(shell.display, 3);
+	shell.xdg_shell = wlr_xdg_shell_create(shell.display, 6);   // 6: the suspended state (toplevel_suspend)
 	shell.new_toplevel.notify = handle_new_toplevel;
 	wl_signal_add(&shell.xdg_shell->events.new_toplevel, &shell.new_toplevel);
 	shell.new_popup.notify = handle_new_popup;

@@ -229,7 +229,8 @@ static void xt_configure(void *d, struct xdg_toplevel *xt, int32_t cw, int32_t c
 		const char *n = *s == XDG_TOPLEVEL_STATE_MAXIMIZED ? "maximized" : *s == XDG_TOPLEVEL_STATE_FULLSCREEN ? "fullscreen" :
 			*s == XDG_TOPLEVEL_STATE_RESIZING ? "resizing" : *s == XDG_TOPLEVEL_STATE_ACTIVATED ? "activated" :
 			*s == XDG_TOPLEVEL_STATE_TILED_LEFT ? "tiled_left" : *s == XDG_TOPLEVEL_STATE_TILED_RIGHT ? "tiled_right" :
-			*s == XDG_TOPLEVEL_STATE_TILED_TOP ? "tiled_top" : *s == XDG_TOPLEVEL_STATE_TILED_BOTTOM ? "tiled_bottom" : "other";
+			*s == XDG_TOPLEVEL_STATE_TILED_TOP ? "tiled_top" : *s == XDG_TOPLEVEL_STATE_TILED_BOTTOM ? "tiled_bottom" :
+			*s == XDG_TOPLEVEL_STATE_SUSPENDED ? "suspended" : "other";
 		if (st[0]) strncat(st, ",", sizeof st - strlen(st) - 1);
 		strncat(st, n, sizeof st - strlen(st) - 1);
 	}
@@ -314,7 +315,7 @@ static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char
 	if (!strcmp(iface, "wl_compositor")) compositor = wl_registry_bind(r, name, &wl_compositor_interface, 4);
 	else if (!strcmp(iface, "wl_shm")) shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
 	else if (!strcmp(iface, "xdg_wm_base")) {
-		wm = wl_registry_bind(r, name, &xdg_wm_base_interface, 3);
+		wm = wl_registry_bind(r, name, &xdg_wm_base_interface, ver < 6 ? ver : 6);   // 6: the suspended state
 		xdg_wm_base_add_listener(wm, &wm_listener, NULL);
 	} else if (!strcmp(iface, "xdg_wm_dialog_v1")) wm_dialog = wl_registry_bind(r, name, &xdg_wm_dialog_v1_interface, 1);
 	else if (!strcmp(iface, "xdg_activation_v1")) activation = wl_registry_bind(r, name, &xdg_activation_v1_interface, 1);

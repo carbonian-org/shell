@@ -305,6 +305,7 @@ int sheet_tick(void *data) {
 		if (!sheet->open) {
 			wlr_scene_node_set_enabled(&sheet->top->frame_tree->node, false);
 			if (sheet->dim != NULL) wlr_scene_node_set_enabled(&sheet->dim->node, false);
+			toplevel_suspend(sheet->top, true);   // wholly off screen: its terminal stops drawing
 			process_cursor_motion(sheet->shell, (uint32_t)now_ms());   // over what it uncovered
 		}
 	}
@@ -371,6 +372,7 @@ void sheet_set(struct sheet *sheet, bool open) {
 			if (sheet->pid == 0) sheet->pid = spawn(sheet->command);
 			return;
 		}
+		toplevel_suspend(sheet->top, false);   // before it shows: it draws what changed while hidden
 		wlr_scene_node_set_enabled(&sheet->top->frame_tree->node, true);
 		if (sheet->dim != NULL) {   // the hot spot's dimmed screen, just under it
 			wlr_scene_node_set_enabled(&sheet->dim->node, true);
@@ -509,10 +511,12 @@ void sheet_mapped(struct toplevel *toplevel) {
 	if (!sheet->open) {   // started ahead, or closed again while it started: it waits, hidden
 		wlr_scene_node_set_enabled(&toplevel->frame_tree->node, false);
 		if (sheet->dim != NULL) wlr_scene_node_set_enabled(&sheet->dim->node, false);
+		toplevel_suspend(toplevel, true);   // after its first frame: nothing to draw until it opens
 		wl_list_remove(&toplevel->link);   // at the bottom of the list: the keyboard stays where it is
 		wl_list_insert(shell->toplevels.prev, &toplevel->link);
 		return;
 	}
+	toplevel_suspend(toplevel, false);
 	focus_toplevel(toplevel);
 	sheet_slide(sheet, 1);
 }

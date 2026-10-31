@@ -1,3 +1,19 @@
+carbonian-shell (0.24.68) unstable; urgency=medium
+
+  * Hidden panels cost almost nothing: the shell speaks xdg-shell 6 (was 3) and sends xdg_toplevel's suspended state
+    to a panel's terminal once it is wholly off screen (its slide over, or started ahead and hidden after its first
+    frame), and clears it before the panel shows again. foot 1.28.0+carbonian2 stops rendering while suspended and
+    draws what changed as soon as it is cleared. The visible session terminal is never suspended.
+  * The same for guests: a docked guest whose tmux window or space is not on screen (or too small to show, or in
+    its pane's console), a docked full-screen guest away from its space, and a minimized guest are suspended;
+    showing, undocking or restoring them clears it. Browsers and GTK 4 throttle themselves on it.
+  * carbonian-ctl windows also lists the panels: `sheet name=N pid=P open= shown= suspended=` (read only).
+  * tests: windows case panel_suspend (the monitor panel is a winclient there, through a fake carbonian-monitor
+    first in the test shell's PATH): suspended once closed, cleared as it is shown again, both as the compositor
+    keeps them and as the client is told. winclient binds xdg-shell up to 6 and prints the suspended state.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 31 Oct 2026 16:30:00 -0300
+
 carbonian-shell (0.24.67) unstable; urgency=medium
 
   * The overview no longer writes past its tiles with 15 or 16 spaces: the array was sized for the spaces and one panel (the

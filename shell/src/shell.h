@@ -463,6 +463,7 @@ bool band_copy(struct canvas *c, struct wlr_texture *tex, int y);
 void set_buffer_opacity(struct wlr_scene_buffer *buffer, int sx, int sy, void *data);
 float ease_in_out(float t);
 void focus_toplevel(struct toplevel *toplevel);
+void toplevel_suspend(struct toplevel *toplevel, bool suspended);
 struct wlr_buffer *gpu_small(struct shell *shell, int full_w, int full_h, const struct thumb_part *parts, int n, int w, int h);
 pixman_image_t *texture_image(struct wlr_texture *tex);
 pixman_image_t *scaled_image(pixman_image_t *src, int w);

@@ -491,6 +491,39 @@ case_win_yad() {   # a real toolkit: GTK's own dialog
 	finish
 }
 
+# a panel's line of `carbonian-ctl windows`: sheet_get NAME FIELD (open, shown, suspended, pid)
+sheet_get() { echo "$wins" | grep -E "^sheet name=$1 " | head -n 1 | sed -n "s/.* $2=\([-0-9]*\).*/\1/p"; }
+case_win_panel_suspend() {   # xdg_toplevel suspended: set on a hidden panel, cleared before it shows
+	begin panel_suspend "a hidden panel's toplevel is suspended, and unsuspended before it slides in (the monitor is a winclient)"
+	[ -x "$work/bin/carbonian-monitor" ] || { echo "case panel_suspend: skipped (no fake panel)"; return; }
+	expect monitor open
+	cl_wait panel 'w1 map' 10 || { fail "panel_suspend: the panel did not map"; return; }
+	settle 0.8
+	chk open_shown "open: shown, not suspended" "shown=$(sheet_get monitor shown) suspended=$(sheet_get monitor suspended)" \
+		"$(sheet_get monitor shown)" = 1 -a "$(sheet_get monitor suspended)" = 0
+	local pid; pid=$(sheet_get monitor pid)
+	expect monitor close
+	settle 0.8   # the slide (280 ms) is over: wholly off screen
+	chk closed_suspended "closed: hidden and suspended" "shown=$(sheet_get monitor shown) suspended=$(sheet_get monitor suspended)" \
+		"$(sheet_get monitor shown)" = 0 -a "$(sheet_get monitor suspended)" = 1
+	cl_wait panel '^w1 configure .*suspended' 3
+	chk client_suspended "the client was told suspended" "$(cl_last panel '^w1 configure')" -n "$(cl_last panel '^w1 configure' | grep suspended)"
+	local before; before=$(wc -l <"$work/cl-panel.out")
+	expect monitor open
+	win_read   # in the same turn as the opening: the state is already cleared when its tree is shown
+	chk reopen_unsuspended "reopened: unsuspended as it is shown" "shown=$(sheet_get monitor shown) suspended=$(sheet_get monitor suspended)" \
+		"$(sheet_get monitor shown)" = 1 -a "$(sheet_get monitor suspended)" = 0
+	local cfg="" i
+	for i in $(seq 1 30); do
+		cfg=$(tail -n +"$((before + 1))" "$work/cl-panel.out" | grep -E '^w1 configure' | tail -n 1)
+		[ -n "$cfg" ] && break; sleep 0.1
+	done
+	chk client_unsuspended "the client was told it is no longer suspended" "${cfg:-no configure}" -n "$cfg" -a -z "$(echo "$cfg" | grep suspended)"
+	expect monitor close; settle 0.8
+	[ -n "$pid" ] && [ "$pid" -gt 0 ] && kill -TERM "$pid" 2>/dev/null
+	finish
+}
+
 run_windows() {
 	local only=${1:-} c
 	ctl windows

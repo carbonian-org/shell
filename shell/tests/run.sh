@@ -86,7 +86,7 @@ check_log() { scan_log || die "sanitizer or assertion report in the shell log (a
 start_shell() {
 	[ -x "$SHELLBIN" ] || die "no $SHELLBIN (run tests/build-asan.sh)"
 	local asan="detect_leaks=${LEAKS:-0}:abort_on_error=0:halt_on_error=0:strict_string_checks=1:handle_segv=1"
-	setsid env -i HOME="$work/home" PATH=/usr/bin:/bin XDG_RUNTIME_DIR="$rt" TMUX_TMPDIR="$work/tmux" \
+	setsid env -i HOME="$work/home" PATH="${TEST_PATH_FIRST:+$TEST_PATH_FIRST:}/usr/bin:/bin" XDG_RUNTIME_DIR="$rt" TMUX_TMPDIR="$work/tmux" \
 		XDG_CONFIG_HOME="$work/cfg" LANG=C.UTF-8 WLR_BACKENDS=headless WLR_RENDERER=${TEST_RENDERER:-gles2} WLR_RENDERER_ALLOW_SOFTWARE=1 \
 		ASAN_OPTIONS="$asan" LSAN_OPTIONS="suppressions=$here/lsan.supp:print_suppressions=0" \
 		UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=0 \
@@ -155,6 +155,12 @@ windows)
 		ninja -C "$BUILD_DIR" carbonian-shell carbonian-ctl tests/winclient >"$work/build.log" 2>&1 || { cat "$work/build.log"; die "the build failed"; }
 	fi
 	. "$here/windows.sh"
+	# the monitor panel is a winclient here (case panel_suspend): its command, first in the test shell's PATH
+	mkdir -p "$work/bin"
+	printf '#!/bin/sh\nexec %s --app-id panel --title panel --color 203040 >%s/cl-panel.out 2>%s/cl-panel.err\n' \
+		"$WINCLIENT" "$work" "$work" >"$work/bin/carbonian-monitor"
+	chmod +x "$work/bin/carbonian-monitor"
+	TEST_PATH_FIRST=$work/bin
 	start_shell
 	run_windows "${2:-}"
 	stop_shell; report ;;

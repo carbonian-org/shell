@@ -443,6 +443,13 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 				(int)t->pid, wl_resource_get_id(xt->resource), x, y, w, h, fx, fy, w + 2 * B, h + 2 * B + T,
 				flags[0] ? flags : "-", xt->app_id ? xt->app_id : "-", xt->title ? xt->title : "");
 		}
+		// the panels: sheet name=N open=0|1 shown=0|1 (its tree enabled) suspended=0|1 (the state last sent)
+		struct sheet *sh[] = {&shell->drawer, &shell->widgets, &shell->quick, &shell->launcher, &shell->hotspot, &shell->monitor};
+		for (size_t i = 0; i < sizeof sh / sizeof sh[0]; i++) {
+			if (sh[i]->top == NULL || used + 100 >= n) continue;
+			used += (size_t)snprintf(out + used, n - used, "\nsheet name=%s pid=%d open=%d shown=%d suspended=%d", sh[i]->name,
+				(int)sh[i]->top->pid, sh[i]->open, sh[i]->top->frame_tree->node.enabled, sh[i]->top->xdg_toplevel->scheduled.suspended);
+		}
 		return out;
 	}
 	if (strcmp(verb, "state") == 0) {
