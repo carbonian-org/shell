@@ -6,7 +6,7 @@ carbonian-launch \- the Carbonian launcher
 [\fBtoggle\fR|\fBoverview\fR|\fBterminal\fR|\fBpick\fR|\fBanswer\fR \fISUM\fR]
 .SH DESCRIPTION
 .B carbonian\-launch
-manages the tmux session \fBlauncher\fR: fzf over the applications (from the .desktop files, each with a Nerd Font glyph) and over the commands on the PATH, in a card in the middle of the screen.
+manages the tmux session \fBlauncher\fR: \fBcarbonian\-launcher\fR(1), a picker in Rust on nucleo (the Helix editor's fuzzy matcher), over the applications (from the .desktop files, each with a Nerd Font glyph) and over the commands on the PATH, in a card in the middle of the screen.
 The commands are the executable files of the PATH's directories, except those of an sbin directory (daemons such as NetworkManager) and the names that
 .BR launcher.conf (5)
 hides.
@@ -15,20 +15,25 @@ Type, then press Enter:
 .TP
 an application or a command
 It gets a pane of its own in the current space (a graphical application docks into it).
-Tab runs the line as typed instead.
+Tab takes the query as typed instead: its answer when it is a sum, a web search otherwise.
 Applications are started through
 .BR "carbonian\-dgpu auto" ,
 so the GPU tile of the quick settings decides whether they use the dedicated GPU.
 .TP
 a sum, such as \fB2+2\fR or \fB20% of 80\fR
 .BR qalc (1)
-answers as you type; Enter copies the answer to the clipboard.
+answers as you type; Enter copies the answer to the clipboard when nothing in the list matches, and
+.BI = sum
+always does.
 .TP
 \fB?\fIwords\fR
 Searches the web for them in the browser.
 .TP
 \fB>\fIcommand\fR
 Runs the command as typed, in a new pane.
+.TP
+\fB/\fIpath\fR, \fB~/\fIpath\fR
+Runs an executable file, opens any other file or directory.
 .SH COMMANDS
 .TP
 .B toggle
@@ -43,7 +48,9 @@ Open or close the overview of all spaces, through
 Create the session if needed and run a foot window attached to it (what the compositor starts).
 .TP
 .B pick
-The launcher itself, the program that runs inside the session.
+The launcher itself, the program that runs inside the session: it runs
+.BR carbonian\-launcher (1),
+which stays for the whole session and sleeps while the panel is hidden.
 .TP
 .BI answer " SUM"
 Print the answer to a sum.
@@ -59,6 +66,7 @@ The search URL that the query is appended to. Default
 .PP
 Read each time the launcher opens; without them no command is hidden.
 .SH SEE ALSO
+.BR carbonian\-launcher (1),
 .BR launcher.conf (5),
 .BR carbonian\-dgpu (1),
 .BR carbonian\-ctl (1),

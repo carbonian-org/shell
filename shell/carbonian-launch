@@ -1,83 +1,20 @@
 #!/bin/sh
-# The Carbonian launcher: tmux session "launcher", fzf over the apps and commands, in a card in the
-# middle of the screen (Super+Space, Ctrl+Alt+Space). Type, then Enter:
+# The Carbonian launcher: tmux session "launcher", carbonian-launcher (the picker, in Rust, on nucleo) over
+# the apps and commands, in a card in the middle of the screen (Super+Space, Ctrl+Alt+Space). Type, then Enter:
 #   an app or a command      it gets a pane of its own in the space on screen (a graphical app
-#                            docks into it); Tab on it runs the line as typed instead
-#   a sum (2+2, 20% of 80)   qalc answers as you type; Enter copies the answer
+#                            docks into it); Tab takes the query as typed instead (a sum or a search)
+#   a sum (2+2, 20% of 80)   qalc answers as you type; Enter copies the answer (=sum always does)
 #   ?words                   searches the web for them (the browser in a new pane)
 #   >command                 runs it as typed, in a new pane
+#   /path, ~/path            runs it (an executable) or opens it
 #   carbonian-launch [toggle]   open or close it (asks carbonian-shell: carbonian-ctl launcher)
 #   carbonian-launch overview   open or close the overview (carbonian-ctl overview)
 #   carbonian-launch terminal   the terminal on the session (what carbonian-shell starts)
-#   carbonian-launch pick       the launcher itself (what the session runs)
+#   carbonian-launch pick       the launcher itself (what the session runs: carbonian-launcher)
+#   carbonian-launch answer SUM qalc's answer to a sum
+# The list, the keys, the looks and the panes are carbonian-launcher's (carbonian-launcher(1)). It stays for the
+# whole session and sleeps while the panel is hidden (the compositor's watch stream, no timer).
 set -u
-case ":$PATH:" in *:/usr/games:*) ;; *) PATH=$PATH:/usr/games ;; esac
-export PATH
-SEARCH=${CARBONIAN_SEARCH:-https://duckduckgo.com/?q=}
-
-# every app (.desktop: name, then how to start it) and every command on the PATH, each with a
-# Nerd Font glyph before its name (the apps': by icon or category; the commands': a shell prompt)
-items() {
-	for dir in "${XDG_DATA_HOME:-$HOME/.local/share}/applications" /usr/local/share/applications /usr/share/applications; do
-		[ -d "$dir" ] || continue
-		for f in "$dir"/*.desktop; do
-			[ -r "$f" ] || continue
-			awk -F= '
-				/^\[/ { main = ($0 == "[Desktop Entry]") }
-				main && $1 == "Name" && name == "" { name = substr($0, 6) }
-				main && $1 == "Exec" && exec == "" { exec = substr($0, 6) }
-				main && $1 == "Terminal" { term = $2 }
-				main && $1 == "Icon" && icon == "" { icon = tolower(substr($0, 6)) }
-				main && $1 == "Categories" && cats == "" { cats = ";" tolower(substr($0, 12)) }
-				main && ($1 == "NoDisplay" || $1 == "Hidden") && $2 == "true" { hide = 1 }
-				END {
-					if (name == "" || exec == "" || hide) exit
-					gsub(/ ?%[fFuUdDnNickvm]/, "", exec)
-					printf "app\t%s\t%s\t%s\n", name, exec, glyph(icon, cats)
-				}
-				# a Nerd Font glyph for the app: by its icon name first, then by its category
-				function glyph(i, c) {
-					if (i ~ /firefox/) return ""
-					if (i ~ /chrom/) return ""
-					if (i ~ /gimp|inkscape|krita/) return ""
-					if (c ~ /;webbrowser;/) return ""
-					if (c ~ /;filemanager;/) return ""
-					if (c ~ /;terminalemulator;/) return ""
-					if (c ~ /;texteditor;/) return ""
-					if (c ~ /;(development|ide);/) return ""
-					if (c ~ /;(graphics|photography);/) return ""
-					if (c ~ /;(video|player|tv);/) return ""
-					if (c ~ /;(audio|music);/) return ""
-					if (c ~ /;office;/) return ""
-					if (c ~ /;game;/) return ""
-					if (c ~ /;(settings|system);/) return ""
-					if (c ~ /;network;/) return ""
-					return ""
-				}' "$f"
-		done
-	done | sort -t "$(printf '\t')" -k2,2 -u | awk -F '\t' '{ printf "%s\t%s  %s\t%s\n", $1, $4, $2, $3 }'
-	# the commands: executable files only (no directories such as /usr/bin/X11), nothing from an sbin
-	# (daemons), and not the names that launcher.conf hides (the user's file adds to the system's)
-	hidden=$(cat /etc/carbonian/launcher.conf "${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/launcher.conf" 2>/dev/null |
-		awk '$1 == "hide" { for (i = 2; i <= NF && $i !~ /^#/; i++) printf "%s ", $i }')
-	echo "$PATH" | tr ':' '\n' | while read -r d; do
-		case $d in */sbin) continue ;; esac
-		[ -d "$d" ] && find -L "$d" -maxdepth 1 -mindepth 1 -type f -perm -u+x -printf '%f\n'
-	done 2>/dev/null | sort -u | awk -v hidden="$hidden" '
-		BEGIN { n = split(hidden, h, " "); for (i = 1; i <= n; i++) skip[h[i]] = 1 }
-		/^[A-Za-z][A-Za-z0-9_+-]*$/ && !($0 in skip) { printf "cmd\t  %s\t%s\n", $0, $0 }'
-}
-
-# a new pane in the space on screen, running the line
-launch() {
-	space=$(tmux display -p -t carbonian: '#{session_name}:#{window_index}' 2>/dev/null)
-	[ -n "$space" ] || space=carbonian:
-	# beside the active pane when it is wide (cells are about twice as tall as wide), else below
-	dir=-v
-	[ "$(tmux display -p -t "$space" '#{e|>:#{pane_width},#{e|*:#{pane_height},2}}')" = 1 ] && dir=-h
-	# in the performance power mode the app runs on the dedicated GPU, when there is one (carbonian-dgpu auto)
-	tmux split-window "$dir" -t "$space" -c "$HOME" "carbonian-dgpu auto '$(printf '%s' "$1" | sed "s/'/'\\\\''/g")'"
-}
 
 answer() {   # qalc's answer to a sum, or nothing when it is not one
 	case "$1" in ''|\?*|\>*) return ;; *[0-9]*) ;; *) return ;; esac   # a sum has a number in it
@@ -85,41 +22,6 @@ answer() {   # qalc's answer to a sum, or nothing when it is not one
 	out=$(qalc -t "$1" 2>/dev/null | tail -n1)
 	case "$out" in ''|*error*|*Error*|"$1") return ;; esac
 	printf '%s' "$out"
-}
-
-pick() {
-	# fzf wakes about 50 times a second even when nothing changes: while the launcher is hidden it is stopped (SIGSTOP), and it
-	# goes on the moment the panel opens, its list already drawn (carbonian-theme's pause-hidden; the first 3 s run free)
-	pause=
-	[ -x /usr/lib/carbonian/pause-hidden ] && pause="/usr/lib/carbonian/pause-hidden launcher"
-	while :; do
-		out=$(items | $pause fzf --delimiter='\t' --with-nth=2 --layout=reverse --info=hidden \
-			--no-scrollbar --border=none --prompt='  ' --pointer='▌' --print-query --expect=tab \
-			--header=' apps, commands · =sum · ?web · >run' --header-first \
-			--color='bg:-1,bg+:-1,fg:7,fg+:15:bold,hl:5,hl+:13:bold,prompt:5,pointer:13,header:8,info:8,gutter:-1' \
-			--bind "change:transform-header(q={q}; r=\$(carbonian-launch answer \"\$q\"); [ -n \"\$r\" ] && printf ' = %s' \"\$r\" || printf ' apps, commands · =sum · ?web · >run')")
-		status=$?
-		query=$(printf '%s\n' "$out" | sed -n 1p)
-		key=$(printf '%s\n' "$out" | sed -n 2p)
-		line=$(printf '%s\n' "$out" | sed -n 3p)
-		[ "$status" = 2 ] && { sleep 5; continue; }   # fzf failed: not in a tight loop
-		[ "$status" = 130 ] && { carbonian-launch toggle; continue; }   # Escape: close
-		case "$query" in
-			\?*) launch "xdg-open '$SEARCH$(printf '%s' "${query#?}" | sed 's/ /+/g')'" ;;
-			\>*) launch "${query#?}" ;;
-			=*) r=$(answer "${query#?}"); [ -n "$r" ] && printf '%s' "$r" | wl-copy 2>/dev/null ;;
-			*)
-				if [ "$key" = tab ] || [ -z "$line" ]; then
-					r=$(answer "$query")
-					if [ -n "$r" ]; then printf '%s' "$r" | wl-copy 2>/dev/null
-					elif [ -n "$query" ]; then launch "xdg-open '$SEARCH$(printf '%s' "$query" | sed 's/ /+/g')'"
-					fi
-				else
-					launch "$(printf '%s' "$line" | cut -f3)"
-				fi ;;
-		esac
-		carbonian-launch toggle
-	done
 }
 
 # ask carbonian-shell through its control socket (carbonian-ctl); the scripts come with the compositor, so the socket
@@ -131,7 +33,7 @@ case "${1:-toggle}" in
 	overview)   # every space at once (carbonian-shell, SIGRTMIN+2): for the status line's glyph
 		ask_shell overview ;;
 	answer) answer "${2:-}" ;;
-	pick) pick ;;
+	pick) exec carbonian-launcher ;;
 	terminal)
 		if ! tmux has-session -t launcher 2>/dev/null; then
 			tmux new-session -d -s launcher -n launcher -x 72 -y 18 "carbonian-launch pick"
@@ -141,5 +43,5 @@ case "${1:-toggle}" in
 		cfg=
 		[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ] || cfg="-c /usr/share/carbonian/foot/foot.ini"
 		exec foot $cfg --app-id carbonian-launcher tmux attach-session -t launcher ;;
-	*) echo "usage: carbonian-launch [toggle|terminal|pick|answer SUM]" >&2; exit 2 ;;
+	*) echo "usage: carbonian-launch [toggle|overview|terminal|pick|answer SUM]" >&2; exit 2 ;;
 esac
