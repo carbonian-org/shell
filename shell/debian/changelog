@@ -1,3 +1,20 @@
+carbonian-shell (0.24.76) unstable; urgency=medium
+
+  * The VR home's pointer: where a controller's ray meets a panel the shell gets the pointer (the main terminal's
+    cursor moves there; an area's surface gets it directly); the trigger clicks and gives the keyboard to the panel,
+    the stick scrolls. The mouse's cursor over the terminal is sent to the home to draw.
+  * The areas (widgets, monitor, quick settings, hot spot) as panels of the home, kept drawing while it shows them:
+    not suspended, and the state line says vr_widgets=1 & co. (carbonian-pause-hidden runs them).
+  * carbonian-monitor runs its program through carbonian-pause-hidden when there is one, instead of stopping it
+    on the pane's focus: the home shows the monitor without the keyboard.
+  * Panels of their own: the home asks for a VR terminal (foot, the font at 300%, the short banner) where the user
+    points; it and every window started from it are panels in the headset only, hidden on the desktop, and close
+    with the home.
+  * The home's keyboard (vkbd.c): drawn by the shell with the session's layout and typed through a keyboard of the
+    compositor's own, handled as a physical one.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 01 Nov 2026 19:55:00 -0300
+
 carbonian-shell (0.24.75) unstable; urgency=medium
 
   * The shell in VR: carbonian-ctl vr home on|off|recenter|scale WIDTH starts carbonian-vr-home (carbonian-vr)

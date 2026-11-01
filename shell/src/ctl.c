@@ -142,7 +142,7 @@ struct ctl_client {
 	size_t len;
 	bool watch;
 	struct wl_list link;               // watchers
-	char told[160];                    // the last state line this watcher got
+	char told[256];                    // the last state line this watcher got
 };
 
 static struct wl_list watchers = {&watchers, &watchers};
@@ -154,10 +154,16 @@ static void ctl_close(struct ctl_client *c) {
 	free(c);
 }
 
+// then, while the VR home runs, the areas it shows (a panel there is on screen too: pause-hidden lets it run)
 static void state_line(struct shell *shell, char *out, size_t n) {
-	snprintf(out, n, "ok %s drawer=%d widgets=%d quick=%d launcher=%d overview=%d hotspot=%d monitor=%d",
+	int len = snprintf(out, n, "ok %s drawer=%d widgets=%d quick=%d launcher=%d overview=%d hotspot=%d monitor=%d",
 		shell->greeter != NULL ? "login" : "session", shell->drawer.open, shell->widgets.open,
 		shell->quick.open, shell->launcher.open, overview_up(shell), shell->hotspot.open, shell->monitor.open);
+	if (xr_home_active() && len > 0 && (size_t)len < n) {
+		snprintf(out + len, n - (size_t)len, " vr_widgets=%d vr_quick=%d vr_monitor=%d vr_hotspot=%d",
+			xr_shows(shell->widgets.top), xr_shows(shell->quick.top), xr_shows(shell->monitor.top),
+			xr_shows(shell->hotspot.top));
+	}
 }
 
 // one line to a watcher; false: it is gone or not reading (a full socket), and it is closed
@@ -174,7 +180,7 @@ static bool watch_tell(struct ctl_client *c, const char *state) {
 
 void ctl_notify(struct shell *shell) {
 	if (wl_list_empty(&watchers)) return;
-	char now[160];
+	char now[256];
 	state_line(shell, now, sizeof now);
 	struct ctl_client *c, *tmp;
 	wl_list_for_each_safe(c, tmp, &watchers, link) {
@@ -512,7 +518,7 @@ static int ctl_readable(int fd, uint32_t mask, void *data) {
 		c->watch = true;
 		c->len = 0;
 		wl_list_insert(&watchers, &c->link);
-		char now[160];
+		char now[256];
 		state_line(c->shell, now, sizeof now);
 		watch_tell(c, now);   // false: already closed
 		return 0;

@@ -6,7 +6,8 @@
 #   carbonian-monitor [toggle]   open or close it (asks carbonian-shell: carbonian-ctl monitor)
 #   carbonian-monitor ensure     build the session if it is not running
 #   carbonian-monitor terminal   ensure, then the terminal on it (what carbonian-shell starts)
-# The program only runs while the panel shows it: tmux stops it when the pane loses the focus.
+# The program only runs while the panel shows it, on the screen or in the VR home: carbonian-pause-hidden
+# (carbonian-theme) stops it otherwise; without that, tmux stops it when the pane loses the focus.
 # The program is carbonian-sysmon's (carbonian-theme): btop, or htop on a small machine, with a
 # configuration of its own in ~/.config/carbonian/monitor. Without carbonian-sysmon, btop: it reads
 # ~/.config/carbonian/monitor/btop/btop.conf, made from /etc/carbonian/monitor/btop.conf the first
@@ -25,13 +26,18 @@ ensure() {
 	fi
 	# a program that is not installed says so in the panel instead of failing it; the pane runs in
 	# tmux's environment, not this script's: it gets this PATH, and btop its own configuration
-	run="PATH='$PATH'; export PATH; command -v carbonian-sysmon >/dev/null 2>&1 && { carbonian-sysmon monitor; exit; }; command -v btop >/dev/null 2>&1 && XDG_CONFIG_HOME='$cfg_dir' exec btop; printf 'btop is not installed.\n'; exec sleep infinity"
+	# carbonian-pause-hidden asks the compositor what shows (the panel open, or in the VR home): the
+	# keyboard's focus is not it, the VR home shows the panel without giving it the keyboard
+	ph=/usr/lib/carbonian/pause-hidden
+	[ -x "$ph" ] && pre="$ph monitor " || pre=
+	run="PATH='$PATH'; export PATH; command -v carbonian-sysmon >/dev/null 2>&1 && exec ${pre}carbonian-sysmon monitor; command -v btop >/dev/null 2>&1 && XDG_CONFIG_HOME='$cfg_dir' exec ${pre}btop; printf 'btop is not installed.\n'; exec sleep infinity"
 	tmux new-session -d -s monitor -n monitor -x 120 -y 36 "$run"
 	tmux set -t monitor status off \; set -t monitor destroy-unattached off \
 		\; set -w -t monitor: remain-on-exit on \; set -w -t monitor: allow-set-title off \
 		\; set -w -t monitor: window-style 'fg=white,bg=black' \
-		\; set-hook -t monitor pane-died 'run-shell -b "carbonian-respawn #{pane_id}"' \
-		\; set-hook -w -t monitor: pane-focus-out 'run-shell -b "pkill -STOP -P #{pane_pid}"' \
+		\; set-hook -t monitor pane-died 'run-shell -b "carbonian-respawn #{pane_id}"'
+	[ -n "$pre" ] && return 0
+	tmux set-hook -w -t monitor: pane-focus-out 'run-shell -b "pkill -STOP -P #{pane_pid}"' \
 		\; set-hook -w -t monitor: pane-focus-in 'run-shell -b "pkill -CONT -P #{pane_pid}"'
 	# Out of sight the program is stopped, from the pane's focus (focus-events is on in tmux.conf;
 	# the hooks are window options), and it goes on when the panel shows it again. It runs as the

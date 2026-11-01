@@ -369,6 +369,8 @@ struct toplevel {
 	int restore_width, restore_height;
 	bool docked;            // lives in a tmux pane: see dock.h
 	pid_t pid;              // the client's process
+	bool suspend_wanted;    // out of sight on the desktop (toplevel_suspend); the VR home may still show it
+	int vr_panel;           // > 0: a panel of its own in the VR home (xr.c), hidden on the desktop
 	char blocked[16];       // the pane it would dock in, held by another window of its app
 	char pane[16];
 	int dock_w, dock_h;     // the content size last asked for
@@ -461,6 +463,7 @@ void dock_space_rule(struct toplevel *toplevel);
 bool node_in_tree(struct wlr_scene_node *node, struct wlr_scene_tree *tree);
 void process_cursor_motion(struct shell *shell, uint32_t time);
 void idle_activity(struct shell *shell);
+void shell_add_keyboard(struct shell *shell, struct wlr_input_device *device);
 struct toplevel *terminal_toplevel(struct shell *shell);
 struct wlr_box screen_box(struct shell *shell);
 int terminal_height(struct shell *shell);

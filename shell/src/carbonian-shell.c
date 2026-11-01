@@ -460,7 +460,10 @@ void screen_slide(struct shell *shell, struct output *o, const char *what, int d
 // xdg_toplevel's suspended state (xdg-shell 6): set while a window is wholly out of sight (a hidden panel, a guest
 // in a tmux window or space not on screen, a minimized one), so it may stop drawing (foot stops rendering, a browser
 // throttles); cleared before it shows again. One configure per change, none before the first commit.
+// A window the VR home shows (an area, a panel of its own) keeps drawing while it is out of sight here.
 void toplevel_suspend(struct toplevel *toplevel, bool suspended) {
+	toplevel->suspend_wanted = suspended;
+	if (suspended && xr_shows(toplevel)) suspended = false;
 	struct wlr_xdg_toplevel *xt = toplevel->xdg_toplevel;
 	if (xt == NULL || !xt->base->initialized || xt->scheduled.suspended == suspended) return;
 	wlr_xdg_toplevel_set_suspended(xt, suspended);
@@ -868,6 +871,12 @@ static void keyboard_handle_destroy(struct wl_listener *listener, void *data) {
 }
 
 static bool input_setting(const char *name);
+static void new_keyboard(struct shell *shell, struct wlr_input_device *device, bool virtual);
+
+// a keyboard of the compositor's own (the VR home's, vkbd.c): handled as a physical one, the session's layout
+void shell_add_keyboard(struct shell *shell, struct wlr_input_device *device) {
+	new_keyboard(shell, device, false);
+}
 
 static void new_keyboard(struct shell *shell, struct wlr_input_device *device, bool virtual) {
 	struct wlr_keyboard *wlr_keyboard = wlr_keyboard_from_input_device(device);
@@ -3417,6 +3426,12 @@ static void toplevel_map(struct wl_listener *listener, void *data) {
 		}
 		if (pane != NULL && !taken) dock_into(toplevel, pane);
 	}
+	if (toplevel->vr_panel > 0) {   // in the list (the keyboard can go to it), shown only in VR
+		wl_list_insert(&toplevel->shell->toplevels, &toplevel->link);
+		xr_panel_mapped(toplevel);
+		focus_toplevel(toplevel);
+		return;
+	}
 	if (toplevel->floating) {
 		place_toplevel(toplevel);
 	}
@@ -3510,6 +3525,7 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 	struct toplevel *toplevel = wl_container_of(listener, toplevel, commit);
 	if (!toplevel->floating && !toplevel->sheet && !toplevel->screen_term) toplevel->shell->term_commits++;
 	if (toplevel->screen != NULL && toplevel->screen->slide_waiting) screen_slide_frame(toplevel->screen);
+	if (toplevel->vr_panel > 0 && !toplevel->xdg_toplevel->base->initial_commit) return;   // the VR home reads it
 	if (toplevel->xdg_toplevel->base->initial_commit) {
 		toplevel->out = focus_screen(toplevel->shell);
 		struct wlr_box box = toplevel_box(toplevel);
@@ -3517,6 +3533,14 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 		wl_client_get_credentials(wl_resource_get_client(toplevel->xdg_toplevel->resource), &pid, NULL, NULL);
 		toplevel->pid = pid;
 		toplevel->floating = toplevel->shell->child != 0 && pid != toplevel->shell->child;
+		toplevel->vr_panel = xr_claim(toplevel->shell, pid);
+		if (toplevel->vr_panel > 0) {   // shows in VR only: not on any screen, its own size
+			toplevel->floating = true;
+			toplevel->out = NULL;
+			wlr_scene_node_set_enabled(&toplevel->frame_tree->node, false);
+			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, 0, 0);
+			return;
+		}
 		struct output *so;
 		wl_list_for_each(so, &toplevel->shell->outputs, link) {
 			if (so->term_pid != 0 && so->term_pid == pid && so->term == NULL) {
@@ -3737,6 +3761,7 @@ static void toplevel_destroy(struct wl_listener *listener, void *data) {
 		toplevel->screen->term = NULL;
 		toplevel->screen->term_pid = 0;
 	}
+	if (toplevel->vr_panel > 0) xr_panel_gone(toplevel);
 	ftl_destroy(toplevel);
 	wl_list_remove(&toplevel->set_title.link);
 	wl_list_remove(&toplevel->set_app_id.link);

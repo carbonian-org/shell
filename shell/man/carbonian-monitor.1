@@ -10,7 +10,7 @@ manages the tmux session \fBmonitor\fR, which runs
 .BR carbonian\-sysmon (1)
 (btop, or htop on a small machine) with a configuration of its own.
 \fBcarbonian\-shell\fR(1) shows it as a panel like the hot spot's when the system figures in the status line (cpu, mem, temp, net) are clicked.
-The program only runs while the panel is on screen: it is stopped when its pane loses the focus and continued when it gets it back.
+The program only runs while the panel shows it, on the screen or in the VR home: carbonian-pause-hidden (carbonian-theme) stops it otherwise. Without carbonian-pause-hidden, it is stopped when its pane loses the focus and continued when it gets it back.
 .SH COMMANDS
 .TP
 .B toggle
