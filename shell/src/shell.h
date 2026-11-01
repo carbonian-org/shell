@@ -479,6 +479,7 @@ void touchpad_set(bool off);
 bool output_internal(struct wlr_output *o);
 bool output_turn_on(struct shell *shell, struct wlr_output *o, struct wlr_output_mode *mode);
 void hotspot_conf_load(struct shell *shell);
+bool widgets_enabled(bool reload);   // widgets.conf "enabled yes|no" (sheets.c); read once, again with reload
 int anim_index(void);
 void anim_set(int mode);
 void anim_save(void);

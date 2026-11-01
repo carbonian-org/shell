@@ -9,6 +9,8 @@
 #   column  width             a column, left to right (its share of the width)
 #   name    height  command   a widget in the column, top to bottom (a terminal app; a
 #                             graphical one docks into the pane); the last takes what is left
+#   enabled no                the panel is off: nothing is built (read from /etc, then the user's file, which
+#                             wins, as carbonian-shell reads it)
 # A widget whose program exits starts again.
 set -u
 # games live in /usr/games (cbonsai, pipes): the session tmux started from may not have it
@@ -30,7 +32,18 @@ lines() {   # the file without comments and blank lines; one column of a shell w
 	fi
 }
 
+# widgets.conf "enabled no" (the system's file, then the user's, which wins): the panel is off
+enabled() {
+	local f v on=yes
+	for f in /etc/carbonian/widgets.conf "${XDG_CONFIG_HOME:-$HOME/.config}/carbonian/widgets.conf"; do
+		v=$(sed -n 's/^[[:space:]]*enabled[[:space:]=]\{1,\}\([a-z]\{1,\}\)[[:space:]]*$/\1/p' "$f" 2>/dev/null | tail -n1)
+		case $v in no|off) on=no ;; yes|on) on=yes ;; esac
+	done
+	[ "$on" = yes ]
+}
+
 ensure() {
+	enabled || { echo "the widgets are off (widgets.conf: enabled no)" >&2; return 1; }
 	tmux has-session -t widgets 2>/dev/null && return 0
 	col=0 width=100% last= newcol=1
 	lines | while read -r name size cmd; do
@@ -97,7 +110,7 @@ case "${1:-toggle}" in
 	toggle) ask_shell widgets ;;
 	ensure) ensure ;;
 	terminal)
-		ensure
+		ensure || exit 0
 		cfg=
 		[ -r "${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini" ] || cfg="-c /usr/share/carbonian/foot/foot.ini"
 		exec foot $cfg -o pad="$(panel_pad)x0" --app-id carbonian-widgets tmux attach-session -t widgets ;;

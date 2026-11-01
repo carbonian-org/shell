@@ -89,7 +89,8 @@ void hints_hide(struct shell *shell) {
 static int hints_show(void *data) {
 	struct shell *shell = data;
 	if (!shell->hints_armed || shell->frame_font == NULL || shell->hints != NULL) return 0;
-	int n = (int)(sizeof hint_keys / sizeof hint_keys[0]), rows = (n + 1) / 2;
+	bool widgets = widgets_enabled(false);   // widgets.conf "enabled no": their line is left out
+	int n = (int)(sizeof hint_keys / sizeof hint_keys[0]) - (widgets ? 0 : 1), rows = (n + 1) / 2;
 	const int KEYW = 14, LABW = 24, GAP = 4, PAD = 3;
 	int cols = PAD + 2 * (KEYW + LABW) + GAP + PAD;
 	struct text_grid *g = text_grid_create(cols, rows + 7);   // the keys, then two lines for what is not a Super key
@@ -97,14 +98,16 @@ static int hints_show(void *data) {
 	text_grid_move(g, 1, PAD);
 	text_grid_style(g, 5, 0, true);   // the accent
 	text_grid_puts(g, "Super +");
-	for (int i = 0; i < n; i++) {
+	for (int k = 0, i = 0; i < n; k++) {
+		if (!widgets && strcmp(hint_keys[k][1], "widgets") == 0) continue;
 		int r = 3 + i / 2, c = PAD + (i % 2) * (KEYW + LABW + GAP);
 		text_grid_move(g, r, c);
 		text_grid_style(g, 15, 0, true);
-		text_grid_puts(g, hint_keys[i][0]);
+		text_grid_puts(g, hint_keys[k][0]);
 		text_grid_move(g, r, c + KEYW);
 		text_grid_style(g, 7, 0, false);
-		text_grid_puts(g, hint_keys[i][1]);
+		text_grid_puts(g, hint_keys[k][1]);
+		i++;
 	}
 	// what is not a Super key: the screenshots, and the pointer's two places
 	text_grid_move(g, 3 + rows + 1, PAD);

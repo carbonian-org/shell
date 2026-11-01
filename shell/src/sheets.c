@@ -154,6 +154,35 @@ static int drawer_width_percent(void) {
 	return pct;
 }
 
+// widgets.conf (/etc/carbonian, then the user's, which wins): "enabled no" turns the widgets panel off. It is
+// never started, nothing opens it (keys, gesture, hot zone, carbonian-ctl, the signal) and the overview leaves
+// its tile out: its programs cost nothing (a Pi 2 saves some 30 MB). Read once; again on "carbonian-ctl
+// widgets reload". The slot lines (name height command) are carbonian-widgets' and are not read here.
+bool widgets_enabled(bool reload) {
+	static int on = -1;
+	if (on >= 0 && !reload) return on;
+	on = 1;
+	char user[512] = "";
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	if (xdg && *xdg) snprintf(user, sizeof user, "%s/carbonian/widgets.conf", xdg);
+	else if (home) snprintf(user, sizeof user, "%s/.config/carbonian/widgets.conf", home);
+	const char *files[] = {"/etc/carbonian/widgets.conf", user};
+	for (int i = 0; i < 2; i++) {
+		FILE *f = files[i][0] ? fopen(files[i], "r") : NULL;
+		if (f == NULL) continue;
+		char line[256], key[64], val[32], more[8];
+		while (fgets(line, sizeof line, f)) {
+			// "enabled no" (or enabled=no); a slot line has a third word and is not this
+			for (char *e = line; *e; e++) if (*e == '=') *e = ' ';
+			if (line[0] == '#' || sscanf(line, "%63s %31s %7s", key, val, more) != 2 || strcmp(key, "enabled") != 0) continue;
+			if (strcmp(val, "no") == 0 || strcmp(val, "off") == 0) on = 0;
+			else if (strcmp(val, "yes") == 0 || strcmp(val, "on") == 0) on = 1;   // anything else: ignored
+		}
+		fclose(f);
+	}
+	return on;
+}
+
 // where it sits when open: down to tmux's status line (or from under it, when it is on top);
 // the drawer at the right edge, the widgets across
 static struct wlr_box sheet_box(struct sheet *sheet) {
@@ -343,6 +372,7 @@ static void sheet_slide(struct sheet *sheet, float from) {
 
 void sheet_set(struct sheet *sheet, bool open) {
 	struct shell *shell = sheet->shell;
+	if (open && sheet == &shell->widgets && !widgets_enabled(false)) return;   // widgets.conf: enabled no
 	if (open && !sheet->open) {
 		// the screen in use: a panel opened from another panel stays on that panel's screen
 		bool from_panel = false;
@@ -546,6 +576,7 @@ int sheets_warm(void *data) {
 	startup_mark("panels started (warm)");
 	struct sheet *sheets[] = {&shell->drawer, &shell->widgets, &shell->quick, &shell->launcher};
 	for (int i = 0; i < 4; i++) {
+		if (sheets[i] == &shell->widgets && !widgets_enabled(false)) continue;   // turned off: never started
 		if (shell->greeter == NULL && shell->child != 0 && shell->dock != NULL &&
 				sheets[i]->top == NULL && sheets[i]->pid == 0) {
 			sheets[i]->pid = spawn(sheets[i]->command);

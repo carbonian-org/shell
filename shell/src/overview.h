@@ -28,6 +28,8 @@ void overview_keep(struct overview *o, int index, struct wlr_buffer *picture);
 struct wlr_buffer *overview_picture(const struct overview *o, int index);
 // pictures kept while it is open: show them
 void overview_refresh(struct overview *o);
+// the widgets' tile at the next overview_show (widgets.conf "enabled no": left out, the keyboard goes along two)
+void overview_set_widgets(struct overview *o, bool on);
 
 // show the spaces (window indices, in order; `active` the one on screen) and the pictures of the widgets, the hot
 // spot and the monitor (each may be NULL: then a plain tile) over the screen

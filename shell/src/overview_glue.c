@@ -302,6 +302,7 @@ void overview_open(struct shell *shell) {
 	if (active >= 0) overview_keep(shell->overview, active, space_picture(shell));
 	struct wlr_buffer *widgets = shell->widgets_picture;
 	wlr_seat_pointer_clear_focus(shell->seat);
+	overview_set_widgets(shell->overview, widgets_enabled(false));
 	overview_show(shell->overview, screen_box(shell), spaces, n, active, widgets, shell->hotspot_picture, shell->monitor_picture);
 	struct overview_item items[DOCK_MAX_PANES];
 	int ni = 0;

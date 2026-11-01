@@ -359,6 +359,13 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		if (shell->monitor.top != NULL) sheet_resize(&shell->monitor);
 		return "ok reloaded";
 	}
+	if (sheet == &shell->widgets && arg != NULL && strcmp(arg, "reload") == 0 && !widgets_enabled(true)) {
+		// widgets.conf now says "enabled no": put the panel away and end its tmux session (its programs go;
+		// the terminal goes with it, and sheet_gone forgets it)
+		if (sheet->open) sheet_set(sheet, false);
+		spawn("tmux kill-session -t widgets 2>/dev/null");
+		return "ok reloaded (widgets off)";
+	}
 	if (sheet != NULL && arg != NULL && strcmp(arg, "reload") == 0) {   // a panel's programs start again (its tmux panes are respawned): after changing a widget
 		char cmd[256];
 		snprintf(cmd, sizeof cmd, "tmux list-panes -t '%s' -F '#{pane_id}' | while read p; do tmux respawn-pane -k -t \"$p\"; done", sheet->name);
@@ -369,6 +376,7 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		if (shell->greeter != NULL || shell->dock == NULL) return "error: no session here";
 		bool now = sheet != NULL ? sheet->open : overview_up(shell);
 		if (!ctl_want(arg, now, &want)) return "error: open or close";
+		if (sheet == &shell->widgets && want && !widgets_enabled(false)) return "error: the widgets are off (widgets.conf: enabled no)";
 		if (sheet != NULL) sheet_set(sheet, want);
 		else if (want != now) want ? overview_open(shell) : overview_close(shell);
 		return want ? "ok open" : "ok closed";

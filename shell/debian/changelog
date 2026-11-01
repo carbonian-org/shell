@@ -1,3 +1,13 @@
+carbonian-shell (0.24.71) unstable; urgency=medium
+
+  * widgets.conf `enabled no` turns the widgets panel off: it is never started (its programs cost nothing: about
+    30 MB on a Pi 2), nothing opens it (Super+W and Super+Down, three fingers down, a hot zone, the status line's
+    glyph, `carbonian-ctl widgets`, which answers "error: the widgets are off"), the overview shows only the hot spot
+    and the monitor, and the key hints leave its line out. `carbonian-ctl widgets reload` reads it again: turned off,
+    the open panel goes away and its tmux session ends. The default stays on.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 01 Nov 2026 09:30:00 -0300
+
 carbonian-shell (0.24.70) unstable; urgency=medium
 
   * The launcher's picker is carbonian-launcher (carbonian-org/carbonian, launcher/: Rust on nucleo, Helix's matcher), in
