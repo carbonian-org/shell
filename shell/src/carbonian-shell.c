@@ -70,6 +70,7 @@
 #include <wlr/types/wlr_pointer_constraints_v1.h>
 #include <wlr/util/region.h>
 #include <wlr/types/wlr_session_lock_v1.h>
+#include <wlr/types/wlr_drm_lease_v1.h>
 #include <wlr/render/color.h>
 #include <wlr/types/wlr_gamma_control_v1.h>
 #include <wlr/types/wlr_keyboard_shortcuts_inhibit_v1.h>
@@ -2609,9 +2610,33 @@ static void output_manager_test(struct wl_listener *listener, void *data) {
 	wlr_output_configuration_v1_destroy(config);
 }
 
+// wp-drm-lease-v1: an XR runtime (Monado) asks for the headset's connector, and gets it: the
+// headset is offered for lease only (handle_new_output never makes it a screen), so the request
+// can only be for what nothing else uses. When the lease ends, wlroots gives the output back
+// through new_output, and it is offered again.
+static void handle_drm_lease_request(struct wl_listener *listener, void *data) {
+	struct wlr_drm_lease_request_v1 *request = data;
+	if (wlr_drm_lease_request_v1_grant(request) == NULL) {
+		wlr_log(WLR_ERROR, "drm lease: the request could not be granted");
+		wlr_drm_lease_request_v1_reject(request);
+	} else {
+		wlr_log(WLR_INFO, "drm lease: granted");
+	}
+}
+
 static void handle_new_output(struct wl_listener *listener, void *data) {
 	struct shell *shell = wl_container_of(listener, shell, new_output);
 	struct wlr_output *wlr_output = data;
+
+	// a VR headset (its EDID marks the connector non-desktop) is never a screen of the session: it
+	// is offered to the XR runtime through wp-drm-lease-v1 (carbonian-vr)
+	if (wlr_output->non_desktop) {
+		if (shell->drm_lease != NULL && wlr_drm_lease_v1_manager_offer_output(shell->drm_lease, wlr_output))
+			wlr_log(WLR_INFO, "%s: a VR headset (non-desktop): offered for lease", wlr_output->name);
+		else
+			wlr_log(WLR_INFO, "%s: a VR headset (non-desktop): left alone (no lease available)", wlr_output->name);
+		return;
+	}
 
 	wlr_output_init_render(wlr_output, shell->allocator, shell->renderer);
 
@@ -4093,6 +4118,11 @@ int main(int argc, char *argv[]) {
 	shell.relative_pointer = wlr_relative_pointer_manager_v1_create(shell.display);
 	wlr_fractional_scale_manager_v1_create(shell.display, 1);
 	wlr_scene_set_gamma_control_manager_v1(shell.scene, wlr_gamma_control_manager_v1_create(shell.display));
+	shell.drm_lease = wlr_drm_lease_v1_manager_create(shell.display, shell.backend);
+	if (shell.drm_lease != NULL) {
+		shell.drm_lease_request.notify = handle_drm_lease_request;
+		wl_signal_add(&shell.drm_lease->events.request, &shell.drm_lease_request);
+	}
 	shell.lock_manager = wlr_session_lock_manager_v1_create(shell.display);
 	shell.new_lock.notify = new_lock;
 	wl_signal_add(&shell.lock_manager->events.new_lock, &shell.new_lock);
@@ -4288,6 +4318,7 @@ int main(int argc, char *argv[]) {
 	unlisten(&shell.output_test);
 	unlisten(&shell.new_idle_inhibitor);
 	unlisten(&shell.new_lock);
+	unlisten(&shell.drm_lease_request);
 	unlisten(&shell.new_constraint);
 	unlisten(&shell.request_activate);
 	unlisten(&shell.request_set_shape);

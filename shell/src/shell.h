@@ -124,6 +124,8 @@ struct shell {
 	struct wlr_seat *seat;
 	struct wl_listener new_input;
 	struct wlr_output_manager_v1 *output_manager;   // wlr-output-management: wlr-randr, kanshi
+	struct wlr_drm_lease_v1_manager *drm_lease;     // wp-drm-lease-v1: a VR headset (a non-desktop output) is leased to the XR runtime (Monado), never a screen of the session; NULL without a DRM backend
+	struct wl_listener drm_lease_request;
 	struct wlr_cursor_shape_manager_v1 *cursor_shape;   // apps name a cursor, the theme draws it
 	struct wl_listener request_set_shape;
 	struct wlr_idle_notifier_v1 *idle;                 // ext-idle-notify: lock and blank on idle

@@ -1,3 +1,12 @@
+carbonian-shell (0.24.73) unstable; urgency=medium
+
+  * wp-drm-lease-v1: a connector whose EDID marks it non-desktop (a VR headset) is never made an output of
+    the session; it is offered for lease, and the XR runtime that asks (Monado, through carbonian-vr) gets it
+    and drives the headset directly while the desktop goes on on the other screens. The lease ends with the
+    runtime and the connector is offered again. docs/vr.md in the carbonian repository.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 01 Nov 2026 11:48:42 -0300
+
 carbonian-shell (0.24.72) unstable; urgency=medium
 
   * A screen is turned on at its preferred size and the highest refresh rate it offers there, not the EDID's
