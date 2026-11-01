@@ -160,6 +160,12 @@ The curve is in
 \fBhints\fR [\fBon\fR|\fBoff\fR]
 The key hints shown when Super is held alone.
 .TP
+\fBvr\fR [\fBon\fR|\fBoff\fR]
+VR mode: while on (a VR session runs; the XR runtime's session hook says so), the desktop is drawn, and its
+apps let draw, at
+.BR vr.conf (5)'s
+\fBdesktop_rate\fR only (10 Hz).
+.TP
 \fBdnd\fR [\fBon\fR|\fBoff\fR|\fBtoggle\fR]
 Do not disturb: notifications are not shown as toasts (critical ones still are).
 .TP

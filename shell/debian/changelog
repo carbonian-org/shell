@@ -1,3 +1,12 @@
+carbonian-shell (0.24.74) unstable; urgency=medium
+
+  * VR mode: carbonian-ctl vr on|off (the XR runtime's session hook, carbonian-vr) slows the desktop down while
+    a VR session runs: out of sight in the headset, it is drawn, and its apps get their frame callbacks, at
+    vr.conf's desktop_rate only (10 Hz; full: unchanged). The terminal and the shell drew at the screen's rate
+    all along (~45% of a CPU between them during a session).
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 01 Nov 2026 17:35:07 -0300
+
 carbonian-shell (0.24.73) unstable; urgency=medium
 
   * wp-drm-lease-v1: a connector whose EDID marks it non-desktop (a VR headset) is never made an output of

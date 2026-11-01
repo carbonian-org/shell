@@ -324,6 +324,14 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 	if (strcmp(verb, "style") == 0) {   // style [NAME|next|toggle|reload]: the styles are style.conf's and the built-in ones
 		return style_ctl_style(shell, arg, out, n);
 	}
+	if (strcmp(verb, "vr") == 0) {   // VR mode: on while an XR session runs (the runtime's session hook)
+		if (arg != NULL) {
+			if (strcmp(arg, "on") == 0) vr_mode_set(shell, true);
+			else if (strcmp(arg, "off") == 0) vr_mode_set(shell, false);
+			else return "error: on or off";
+		}
+		return shell->vr_active ? "ok on" : "ok off";
+	}
 	if (strcmp(verb, "power") == 0) {   // the screens off and on again (idle), the layout kept
 		if (arg == NULL) return shell->powered_off ? "ok off" : "ok on";
 		bool off = strcmp(arg, "off") == 0;

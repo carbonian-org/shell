@@ -234,6 +234,11 @@ struct shell {
 	int display_mode;         // DISPLAY_* (screens_apply)
 	int refresh_mhz;          // display.conf "refresh": 0 the highest at the preferred size (max), -1 the preferred mode itself, else the rate wanted (mHz)
 	bool powered_off;         // carbonian-ctl power off (idle): the screens dark, the layout kept
+	// VR mode (carbonian-ctl vr on|off, called by the XR runtime while a session runs): the desktop, out of
+	// sight in the headset, is drawn and its apps let draw at vr.conf's desktop_rate only
+	bool vr_active;
+	int vr_desktop_hz;        // vr.conf "desktop_rate" (10Hz; 0: unchanged, full rate)
+	struct wl_event_source *vr_timer;
 	char primary_key[200];    // the main screen chosen (output_key), empty: the laptop's panel
 	bool stopping;            // past the main loop: outputs go away, nothing to lay out
 	struct wl_listener new_output;
@@ -314,6 +319,7 @@ struct output {
 	struct wlr_output *wlr_output;
 	float scale;               // the scale wanted for this monitor (~/.config/carbonian/scales; 1)
 	struct wlr_color_transform *night;   // night light's warmer colours (or NULL)
+	long vr_last_ms;           // VR mode: when this screen last had a frame
 	bool night_dirty;          // ... changed: into the screen's gamma table with the next frame
 	bool gamma_refused;        // the driver turned the gamma table down (NVIDIA's HDMI): the renderer's way
 	pid_t term_pid;            // extend, beside the main screen: the terminal started for this screen
@@ -435,6 +441,8 @@ struct wlr_idle_inhibitor_v1;
 
 #ifndef SLIDE_MS
 #define SLIDE_MS 560
+void vr_mode_set(struct shell *shell, bool on);
+
 #endif
 #define DOTS_AFTER_MS 700
 

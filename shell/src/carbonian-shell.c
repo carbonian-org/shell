@@ -1888,8 +1888,60 @@ static void curve_end(struct shell *shell) {
 	if (shell->post_on_set != NULL) shell->post_on_set(shell->renderer, false);
 }
 
+// VR mode (shell.h): vr.conf "desktop_rate" (10Hz by default; "full" or 0: the desktop keeps its rate). The
+// user's file wins.
+static void vr_conf_read(struct shell *shell, const char *path) {
+	FILE *f = fopen(path, "r");
+	if (f == NULL) return;
+	char line[256], key[32], val[64];
+	while (fgets(line, sizeof line, f)) {
+		if (sscanf(line, " %31s %63s", key, val) != 2 || key[0] == '#' || strcmp(key, "desktop_rate") != 0) continue;
+		if (strcmp(val, "full") == 0) shell->vr_desktop_hz = 0;
+		else {
+			double hz = strtod(val, NULL);   // "10Hz" or "10"
+			if (hz >= 0 && hz <= 1000) shell->vr_desktop_hz = (int)(hz + 0.5);
+		}
+	}
+	fclose(f);
+}
+
+static void vr_conf_load(struct shell *shell) {
+	shell->vr_desktop_hz = 10;
+	vr_conf_read(shell, "/etc/carbonian/vr.conf");
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	char user[512] = "";
+	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/vr.conf", xdg);
+	else if (home) snprintf(user, sizeof user, "%s/.config/carbonian/vr.conf", home);
+	if (user[0]) vr_conf_read(shell, user);
+}
+
+static int vr_timer_fire(void *data) {   // VR mode: the next slow frame is due on every screen
+	struct shell *shell = data;
+	struct output *o;
+	wl_list_for_each(o, &shell->outputs, link) wlr_output_schedule_frame(o->wlr_output);
+	return 0;
+}
+
+void vr_mode_set(struct shell *shell, bool on) {
+	if (on == shell->vr_active) return;
+	if (on) vr_conf_load(shell);
+	shell->vr_active = on;
+	wlr_log(WLR_INFO, "vr: %s (desktop at %d Hz)", on ? "on" : "off", on ? shell->vr_desktop_hz : 0);
+	if (!on) vr_timer_fire(shell);   // back to the screens' own rate at once
+}
+
 static void output_frame(struct wl_listener *listener, void *data) {
 	struct output *output = wl_container_of(listener, output, frame);
+	// VR mode: a frame (and the apps' frame callbacks with it) only every 1/desktop_rate; the frames between
+	// are dropped, and a timer asks for the next one
+	if (output->shell->vr_active && output->shell->vr_desktop_hz > 0) {
+		long t = now_ms(), period = 1000 / output->shell->vr_desktop_hz;
+		if (t - output->vr_last_ms < period) {
+			wl_event_source_timer_update(output->shell->vr_timer, (int)(period - (t - output->vr_last_ms)));
+			return;
+		}
+		output->vr_last_ms = t;
+	}
 	static bool first_frame = true;
 	if (first_frame) { first_frame = false; startup_mark("first frame on a screen"); }
 	// a screencopy copy asked for this frame (it leaves the list once this commit has fed it): the share timer looks
@@ -4118,6 +4170,7 @@ int main(int argc, char *argv[]) {
 	shell.relative_pointer = wlr_relative_pointer_manager_v1_create(shell.display);
 	wlr_fractional_scale_manager_v1_create(shell.display, 1);
 	wlr_scene_set_gamma_control_manager_v1(shell.scene, wlr_gamma_control_manager_v1_create(shell.display));
+	shell.vr_timer = wl_event_loop_add_timer(wl_display_get_event_loop(shell.display), vr_timer_fire, &shell);
 	shell.drm_lease = wlr_drm_lease_v1_manager_create(shell.display, shell.backend);
 	if (shell.drm_lease != NULL) {
 		shell.drm_lease_request.notify = handle_drm_lease_request;
@@ -4319,6 +4372,7 @@ int main(int argc, char *argv[]) {
 	unlisten(&shell.new_idle_inhibitor);
 	unlisten(&shell.new_lock);
 	unlisten(&shell.drm_lease_request);
+	if (shell.vr_timer) wl_event_source_remove(shell.vr_timer);
 	unlisten(&shell.new_constraint);
 	unlisten(&shell.request_activate);
 	unlisten(&shell.request_set_shape);
