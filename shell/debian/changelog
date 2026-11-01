@@ -1,3 +1,14 @@
+carbonian-shell (0.24.75) unstable; urgency=medium
+
+  * The shell in VR: carbonian-ctl vr home on|off|recenter|scale WIDTH starts carbonian-vr-home (carbonian-vr)
+    and feeds it the main terminal's picture (a memfd with two slots, the texture read back when the terminal
+    changed, at most 30 a second, over a socket pair). The VR itself lives in that process: Vulkan inside the
+    compositor took the desktop's EGL down on NVIDIA when its session ended.
+  * At start the shell restarts carbonian-vr if it runs: a runtime still holding a lease from a session before
+    this one has no headset.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 01 Nov 2026 18:39:53 -0300
+
 carbonian-shell (0.24.74) unstable; urgency=medium
 
   * VR mode: carbonian-ctl vr on|off (the XR runtime's session hook, carbonian-vr) slows the desktop down while

@@ -124,6 +124,7 @@
 #include "gestures.h"
 #include "sheets.h"
 #include "ctl.h"
+#include "xr.h"
 
 // ---- the control socket: $XDG_RUNTIME_DIR/carbonian-shell.sock ----
 // One line in, one line out ("ok ..." or "error: ..."), and the connection closes: what
@@ -323,6 +324,22 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 	}
 	if (strcmp(verb, "style") == 0) {   // style [NAME|next|toggle|reload]: the styles are style.conf's and the built-in ones
 		return style_ctl_style(shell, arg, out, n);
+	}
+	if (strcmp(verb, "vr") == 0 && arg != NULL && strcmp(arg, "home") == 0) {
+		// the shell in VR (xr.c): "vr home on|off", or "vr home" for its state
+		const char *what = strtok_r(NULL, " \t\r", &save);
+		if (what != NULL) {
+			if (strcmp(what, "on") == 0) { if (!xr_home_set(shell, true)) return "error: VR home could not start"; }
+			else if (strcmp(what, "off") == 0) xr_home_set(shell, false);
+			else if (strcmp(what, "recenter") == 0) xr_home_recenter();
+			else if (strcmp(what, "scale") == 0) {
+				const char *w = strtok_r(NULL, " \t\r", &save);
+				if (w == NULL) return "error: vr home scale WIDTH (metres)";
+				xr_home_scale(strtof(w, NULL));
+			}
+			else return "error: vr home on, off, recenter or scale WIDTH";
+		}
+		return xr_home_active() ? "ok home on" : "ok home off";
 	}
 	if (strcmp(verb, "vr") == 0) {   // VR mode: on while an XR session runs (the runtime's session hook)
 		if (arg != NULL) {

@@ -126,6 +126,7 @@
 #include "palette.h"
 #include "controls.h"
 #include "shell.h"
+#include "xr.h"
 #include "keyhints.h"
 #include "pens.h"
 #include "rules.h"
@@ -4175,6 +4176,9 @@ int main(int argc, char *argv[]) {
 	if (shell.drm_lease != NULL) {
 		shell.drm_lease_request.notify = handle_drm_lease_request;
 		wl_signal_add(&shell.drm_lease->events.request, &shell.drm_lease_request);
+		// an XR runtime still holding a lease from a session before this one has nothing: it starts again and
+		// asks this compositor (carbonian-vr's unit; nothing happens when it is not running)
+		spawn("systemctl --user try-restart carbonian-vr.service 2>/dev/null");
 	}
 	shell.lock_manager = wlr_session_lock_manager_v1_create(shell.display);
 	shell.new_lock.notify = new_lock;
@@ -4373,6 +4377,7 @@ int main(int argc, char *argv[]) {
 	unlisten(&shell.new_lock);
 	unlisten(&shell.drm_lease_request);
 	if (shell.vr_timer) wl_event_source_remove(shell.vr_timer);
+	xr_finish();
 	unlisten(&shell.new_constraint);
 	unlisten(&shell.request_activate);
 	unlisten(&shell.request_set_shape);

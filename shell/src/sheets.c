@@ -114,6 +114,7 @@
 #include "palette.h"
 #include "controls.h"
 #include "shell.h"
+#include "xr.h"
 #include "keyhints.h"
 #include "pens.h"
 #include "rules.h"
@@ -596,6 +597,7 @@ int handle_drawer_signal(int signal, void *data) {
 int handle_palette_signal(int signal, void *data) {
 	struct shell *shell = data;
 	if (!palette_load()) return 0;
+	xr_palette_changed();   // the VR home's floor
 	corner_glow_drop(shell);   // the hot corner's glow is in the accent: drawn again at its next use
 	float c[4];
 	palette_rgba(PAL_BG, c);
