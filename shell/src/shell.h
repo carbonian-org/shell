@@ -230,6 +230,7 @@ struct shell {
 	bool hints_armed;
 	struct wl_event_source *osd_timer;
 	int display_mode;         // DISPLAY_* (screens_apply)
+	int refresh_mhz;          // display.conf "refresh": 0 the highest at the preferred size (max), -1 the preferred mode itself, else the rate wanted (mHz)
 	bool powered_off;         // carbonian-ctl power off (idle): the screens dark, the layout kept
 	char primary_key[200];    // the main screen chosen (output_key), empty: the laptop's panel
 	bool stopping;            // past the main loop: outputs go away, nothing to lay out
@@ -479,6 +480,8 @@ void touchpad_set(bool off);
 bool output_internal(struct wlr_output *o);
 bool output_turn_on(struct shell *shell, struct wlr_output *o, struct wlr_output_mode *mode);
 void hotspot_conf_load(struct shell *shell);
+void display_conf_load(struct shell *shell);
+struct wlr_output_mode *output_mode_wanted(struct shell *shell, struct wlr_output *o);
 bool widgets_enabled(bool reload);   // widgets.conf "enabled yes|no" (sheets.c); read once, again with reload
 int anim_index(void);
 void anim_set(int mode);

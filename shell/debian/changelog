@@ -1,3 +1,12 @@
+carbonian-shell (0.24.72) unstable; urgency=medium
+
+  * A screen is turned on at its preferred size and the highest refresh rate it offers there, not the EDID's
+    preferred mode alone: a 75 Hz monitor whose EDID prefers 60 Hz (Dell S2721DS) comes up at 75 Hz, the console's
+    60 Hz included (one modeset at the start). display.conf `refresh max|preferred|RATE` (`refresh 60Hz`,
+    `refresh 74.97Hz`: the closest rate at that size) chooses otherwise; display.conf(5) documents it.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 01 Nov 2026 10:29:58 -0300
+
 carbonian-shell (0.24.71) unstable; urgency=medium
 
   * widgets.conf `enabled no` turns the widgets panel off: it is never started (its programs cost nothing: about

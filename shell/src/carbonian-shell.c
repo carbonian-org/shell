@@ -2279,6 +2279,48 @@ static struct wlr_output_mode *mode_sized(struct wlr_output *o, int w, int h) {
 	return best;
 }
 
+// display.conf "refresh" (the GPU line is the session's, carbonian-gpu-env): the rate a screen is
+// turned on at, at its preferred size. max (the default): the highest the screen offers there (a
+// 75 Hz monitor whose EDID prefers 60 gets 75); preferred: the EDID's preferred mode itself; a rate
+// ("60Hz", "74.97Hz"): the closest the screen has at that size. The user's file wins.
+static void display_conf_read(struct shell *shell, const char *path) {
+	FILE *f = fopen(path, "r");
+	if (f == NULL) return;
+	char line[256], key[32], val[64];
+	while (fgets(line, sizeof line, f)) {
+		if (sscanf(line, " %31s %63s", key, val) != 2 || key[0] == '#' || strcmp(key, "refresh") != 0) continue;
+		if (strcmp(val, "max") == 0) shell->refresh_mhz = 0;
+		else if (strcmp(val, "preferred") == 0) shell->refresh_mhz = -1;
+		else {
+			double hz = strtod(val, NULL);   // "75Hz", "74.97Hz" or "75"
+			if (hz >= 10 && hz <= 1000) shell->refresh_mhz = (int)(hz * 1000 + 0.5);
+		}
+	}
+	fclose(f);
+}
+
+void display_conf_load(struct shell *shell) {
+	shell->refresh_mhz = 0;
+	display_conf_read(shell, "/etc/carbonian/display.conf");
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	char user[512] = "";
+	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/display.conf", xdg);
+	else if (home) snprintf(user, sizeof user, "%s/.config/carbonian/display.conf", home);
+	if (user[0]) display_conf_read(shell, user);
+}
+
+// the mode a screen is turned on at: the preferred size, at the rate display.conf asks for
+struct wlr_output_mode *output_mode_wanted(struct shell *shell, struct wlr_output *o) {
+	struct wlr_output_mode *p = wlr_output_preferred_mode(o), *m, *best = NULL;
+	if (p == NULL || shell->refresh_mhz < 0) return p;
+	if (shell->refresh_mhz == 0) return mode_sized(o, p->width, p->height);
+	wl_list_for_each(m, &o->modes, link) {
+		if (m->width != p->width || m->height != p->height) continue;
+		if (best == NULL || abs(m->refresh - shell->refresh_mhz) < abs(best->refresh - shell->refresh_mhz)) best = m;
+	}
+	return best ? best : p;
+}
+
 // a screen turned on carries its first frame: a modeset without a buffer is refused. The scene
 // draws it, through the output's own swapchain (a screen on the second GPU needs its buffers
 // made for that GPU: one drawn here by hand could not be scanned out there)
@@ -2402,8 +2444,8 @@ void screens_apply(struct shell *shell) {
 		}
 		struct wlr_output_mode *want = NULL;
 		if (mode == DISPLAY_MIRROR && order[i] != primary) want = mode_sized(o, pw, ph);
-		if (want == NULL && !o->enabled) want = wlr_output_preferred_mode(o);
-		if (want == NULL && mode != DISPLAY_MIRROR && o->current_mode == NULL) want = wlr_output_preferred_mode(o);
+		if (want == NULL && !o->enabled) want = output_mode_wanted(shell, o);
+		if (want == NULL && mode != DISPLAY_MIRROR && o->current_mode == NULL) want = output_mode_wanted(shell, o);
 		wlr_output_state_finish(&st);
 		if ((!o->enabled || (want != NULL && want != o->current_mode)) && !output_turn_on(shell, o, want)) {
 			wlr_output_layout_remove(shell->output_layout, o);
@@ -2597,10 +2639,12 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
 		wlr_output_state_init(&state);
 		wlr_output_state_set_enabled(&state, true);
 		// the mode the console is in (the kernel's video= choice, or what fbcon picked) when there
-		// is one; the monitor's preferred mode otherwise
+		// is one, at the rate display.conf asks for (the console is often at the EDID's preferred
+		// 60 Hz on a faster screen: then one modeset here); the monitor's preferred size otherwise
 		struct wlr_output_mode *mode = wlr_output->current_mode;
-		if (mode == NULL) {
-			mode = wlr_output_preferred_mode(wlr_output);
+		struct wlr_output_mode *want = output_mode_wanted(shell, wlr_output);
+		if (mode == NULL || (want != NULL && want->width == mode->width && want->height == mode->height)) {
+			mode = want;
 		}
 		if (mode != NULL) {
 			wlr_output_state_set_mode(&state, mode);
@@ -4163,6 +4207,7 @@ int main(int argc, char *argv[]) {
 	sheet_init(&shell, &shell.quick, "quick", "exec carbonian-quick terminal", 'q', loop);
 	wl_event_loop_add_signal(loop, SIGRTMIN, handle_quick_signal, &shell);    // carbonian-quick toggle
 	hotspot_conf_load(&shell);
+	display_conf_load(&shell);
 	sheet_init(&shell, &shell.launcher, "launcher", "exec carbonian-launch terminal", 'c', loop);
 	sheet_init(&shell, &shell.hotspot, "hotspot", "exec carbonian-hotspot terminal", 'h', loop);
 	sheet_init(&shell, &shell.monitor, "monitor", "exec carbonian-monitor terminal", 'h', loop);

@@ -1,19 +1,17 @@
 .TH DISPLAY.CONF 5 "October 2026" "Carbonian" "Carbonian Manual"
 .SH NAME
-display.conf \- which GPUs the compositor drives
+display.conf \- which GPUs the compositor drives, and the screens' refresh rate
 .SH DESCRIPTION
 .I /etc/carbonian/display.conf
 and
 .I ~/.config/carbonian/display.conf
-(read after it, so it wins for the session) hold one setting.
+(read after it, so it wins for the session) hold two settings.
 They are read by
 .BR carbonian\-session (1)
 and
 .BR carbonian\-greeter (1)
 before the compositor starts, so a change applies at the next login.
-Lines are \fBkey value\fR; the last
-.B gpu
-line wins.
+Lines are \fBkey value\fR; the last line of a key wins.
 .SH KEYS
 .TP
 .B gpu boot
@@ -25,6 +23,28 @@ Every GPU: screens on any of them (a laptop's HDMI on its NVIDIA, for one). The 
 .TP
 .B gpu other
 Every GPU, drawn on the other one (the dedicated): for testing it.
+.TP
+.B refresh max
+The rate a screen is turned on at, at its preferred size: the highest it offers there (the default).
+A monitor whose EDID prefers 60 Hz but also offers 75 Hz gets 75 Hz.
+.TP
+.B refresh preferred
+The monitor's preferred mode itself, as the EDID gives it.
+.TP
+.BI refresh " RATE"
+The closest rate the screen has at its preferred size, e.g.
+.B refresh 60Hz
+or
+.BR "refresh 74.97Hz" .
+.PP
+.B gpu
+is read by the session before the compositor starts;
+.B refresh
+by the compositor when it turns a screen on.
+Both apply at the next login.
+A mode chosen while the session runs (an output-management client such as
+.BR wlr\-randr )
+lasts until the screen is turned on again.
 .PP
 The variable
 .B WLR_DRM_DEVICES
