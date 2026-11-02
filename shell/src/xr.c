@@ -434,9 +434,9 @@ bool xr_mouse_motion(struct shell *shell, double dx, double dy) {
 	return gaze_wanted(shell) && gaze_send(1, dx, dy);
 }
 
-// vr.conf "mode hybrid|exclusive|auto" (the user's file wins), read when the home starts
-static int mode_conf(void) {
-	int mode = 0;
+// vr.conf's last value of KEY (the user's file wins), "" when it has none: read when the home starts
+static void vr_conf(const char *want, char *out, size_t n) {
+	out[0] = 0;
 	char user[512] = "";
 	const char *xdg = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
 	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/vr.conf", xdg);
@@ -447,12 +447,25 @@ static int mode_conf(void) {
 		if (f == NULL) continue;
 		char line[256], key[32], val[32];
 		while (fgets(line, sizeof line, f)) {
-			if (sscanf(line, " %31s %31s", key, val) != 2 || key[0] == '#' || strcmp(key, "mode") != 0) continue;
-			mode = strcmp(val, "exclusive") == 0 ? 1 : strcmp(val, "auto") == 0 ? 2 : 0;
+			if (sscanf(line, " %31s %31s", key, val) != 2 || key[0] == '#' || strcmp(key, want) != 0) continue;
+			snprintf(out, n, "%s", val);
 		}
 		fclose(f);
 	}
-	return mode;
+}
+
+// vr.conf "mode hybrid|exclusive|auto"
+static int mode_conf(void) {
+	char val[32];
+	vr_conf("mode", val, sizeof val);
+	return strcmp(val, "exclusive") == 0 ? 1 : strcmp(val, "auto") == 0 ? 2 : 0;
+}
+
+// vr.conf "mouse_start desktop|vr": where the mouse is when the home opens in hybrid (default the desktop's)
+static bool mouse_start_conf(void) {
+	char val[32];
+	vr_conf("mouse_start", val, sizeof val);
+	return strcmp(val, "vr") == 0;
 }
 
 // $XDG_RUNTIME_DIR/carbonian-vr-mode for the status bar (carbonian-theme's tmux-status): "MODE MOUSE" while the home
@@ -1058,7 +1071,7 @@ bool xr_home_set(struct shell *shell, bool on) {
 	home.mode = mode_conf();
 	home.present = true;
 	home.hybrid_now = false;
-	home.mouse_in = false;   // the Home opens without the mouse (it is the desktop's: a headset may not be on): Super+Esc takes it
+	home.mouse_in = mouse_start_conf();   // by default the Home opens without the mouse (it is the desktop's: a headset may not be on): Super+Esc takes it; vr.conf mouse_start vr
 	mode_apply(shell);
 	wlr_log(WLR_INFO, "vr home: started (pid %d)", (int)pid);
 	return true;
