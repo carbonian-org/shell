@@ -99,7 +99,7 @@ static struct {
 	bool dmabuf_ok;                    // the home can import dmabufs (it says so: MSG_DMABUF_OK)
 	bool super_drag;                   // a Super + left drag (a panel moved) under way: its release is the home's
 	bool hybrid_now;                   // Super+Esc left exclusive: hybrid until the mode or the headset changes
-	bool mouse_in;                     // hybrid: the mouse in VR (else the desktop's; Super+Esc)
+	bool mouse_in;                     // hybrid: the mouse in VR (else the desktop's; Super+Esc); off when the Home opens
 	bool exclusive;                    // what was last applied
 	struct wlr_scene_tree *look;       // exclusive: "look in the headset" over every screen
 	bool video;                        // the mouse's buttons and wheel are the home's (a video around, a figure pointed at)
@@ -1058,7 +1058,7 @@ bool xr_home_set(struct shell *shell, bool on) {
 	home.mode = mode_conf();
 	home.present = true;
 	home.hybrid_now = false;
-	home.mouse_in = true;
+	home.mouse_in = false;   // the Home opens without the mouse (it is the desktop's: a headset may not be on): Super+Esc takes it
 	mode_apply(shell);
 	wlr_log(WLR_INFO, "vr home: started (pid %d)", (int)pid);
 	return true;

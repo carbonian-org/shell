@@ -1,3 +1,11 @@
+carbonian-shell (0.24.85) unstable; urgency=medium
+
+  * xr.c: the VR home opens with the mouse on the screens (home.mouse_in was true from the start, so the desktop's mouse was
+    held by the home as soon as it opened, a headset on the head or not: a phone as the headset, or a Rift on the desk, left
+    the user without a mouse). Super+Esc (or carbonian-ctl vr home mouse on) takes it into VR; exclusive mode still has it.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 02 Nov 2026 20:40:00 -0300
+
 carbonian-shell (0.24.84) unstable; urgency=medium
 
   * ctl-verbs.h: lock says it locks the screen, power that it only darkens the screens (nothing locked): the
