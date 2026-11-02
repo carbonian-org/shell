@@ -7,6 +7,8 @@
 //   carbonian-ctl state          what is open
 //   carbonian-ctl watch          the state line now, then again at each change (until killed or the shell goes)
 // CARBONIAN_SHELL_SOCK names another socket (the login screen's, for one).
+#define _GNU_SOURCE   // realpath, PATH_MAX
+#include <limits.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,11 +37,17 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "carbonian-ctl: no carbonian-shell at %s\n", addr.sun_path);
 		return 3;
 	}
-	char line[256] = "";
+	char line[2048] = "";
+	// vr home play [MODE] FILE, view [--real] FILE: the file as an absolute path (the shell is not in this directory)
+	bool play = argc >= 4 && strcmp(argv[1], "vr") == 0 && strcmp(argv[2], "home") == 0 &&
+		(strcmp(argv[3], "play") == 0 || strcmp(argv[3], "view") == 0);
+	char abs[PATH_MAX];
 	for (int i = 1; i < argc; i++) {
-		if (strlen(line) + strlen(argv[i]) + 2 >= sizeof line) break;
+		const char *a = argv[i];
+		if (play && i == argc - 1 && realpath(a, abs) != NULL) a = abs;
+		if (strlen(line) + strlen(a) + 2 >= sizeof line) break;
 		if (i > 1) strcat(line, " ");
-		strcat(line, argv[i]);
+		strcat(line, a);
 	}
 	strcat(line, "\n");
 	if (write(fd, line, strlen(line)) < 0) return 3;

@@ -1,3 +1,23 @@
+carbonian-shell (0.24.77) unstable; urgency=medium
+
+  * The mouse in VR: while the home has the focus its motion is the home's pointer in the space (the desktop's
+    cursor stays); while another VR app runs it is that app's gaze (vr.conf gaze mouse: Carbonian's Monado's
+    carbonian-gaze socket), its clicks kept off the desktop. With Super the mouse handles the panels (moved,
+    sized, pushed away, zoomed); the middle button is the home's (its B; the focus on a panel).
+  * The home's modes (vr.conf mode, carbonian-ctl vr home mode): hybrid (the screens live, the mouse in VR or here
+    with Super+Esc, VR in the status bar through $XDG_RUNTIME_DIR/carbonian-vr-mode), exclusive (every screen
+    says "look in the headset", drawn twice a second, all input VR's), auto (exclusive while the headset is
+    worn: its presence sensor, through the home).
+  * Zero copy to the home: a panel's client buffers go as they are, shm pools (foot) with the box that changed,
+    dmabufs (GPU apps) imported by the home in Vulkan; held until the home is done; panels up to 90 Hz. The
+    readback stays for what cannot be shared.
+  * A click (or the home's focus) on a panel gives its window the keyboard: the areas too.
+  * carbonian-ctl vr home play [MODE] FILE, stop (a video in the headset only), view [--real] FILE, pin, unpin
+    (3D files), reload (vr-home.conf), floor (the floor measured with a controller), mode, mouse;
+    carbonian-ctl makes play's and view's paths absolute.
+
+ -- Carbonian Build <carbonian@localhost>  Sun, 01 Nov 2026 23:45:00 -0300
+
 carbonian-shell (0.24.76) unstable; urgency=medium
 
   * The VR home's pointer: where a controller's ray meets a panel the shell gets the pointer (the main terminal's

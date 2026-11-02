@@ -338,12 +338,72 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 			if (strcmp(what, "on") == 0) { if (!xr_home_set(shell, true)) return "error: VR home could not start"; }
 			else if (strcmp(what, "off") == 0) xr_home_set(shell, false);
 			else if (strcmp(what, "recenter") == 0) xr_home_recenter();
+			else if (strcmp(what, "stop") == 0) xr_home_stop();
+			else if (strcmp(what, "mode") == 0) {
+				// mode [hybrid|exclusive|auto|toggle]: exclusive: the screens say "look in the headset", all input VR's
+				const char *m = strtok_r(NULL, " \t\r", &save);
+				if (m == NULL) {
+					snprintf(out, n, "ok %s", xr_home_mode_name());
+					return out;
+				}
+				if (!xr_home_active()) return "error: the VR home is not on";
+				if (strcmp(m, "hybrid") == 0) xr_home_mode(shell, 0);
+				else if (strcmp(m, "exclusive") == 0) xr_home_mode(shell, 1);
+				else if (strcmp(m, "auto") == 0) xr_home_mode(shell, 2);
+				else if (strcmp(m, "toggle") == 0) xr_home_mode(shell, strcmp(xr_home_mode_name(), "exclusive") == 0 ? 0 : 1);
+				else return "error: vr home mode hybrid, exclusive, auto or toggle";
+				snprintf(out, n, "ok %s", xr_home_mode_name());
+				return out;
+			}
+			else if (strcmp(what, "mouse") == 0) {   // mouse [on|off|toggle]: hybrid: the mouse in VR or here
+				const char *m = strtok_r(NULL, " \t\r", &save);
+				if (!xr_home_active()) return "error: the VR home is not on";
+				xr_home_mouse(shell, m == NULL || strcmp(m, "toggle") == 0 ? -1 : strcmp(m, "on") == 0);
+			}
+			else if (strcmp(what, "reload") == 0) xr_home_reload();
+			else if (strcmp(what, "floor") == 0) xr_home_floor();
+			else if (strcmp(what, "pin") == 0) xr_home_pin(true);
+			else if (strcmp(what, "unpin") == 0) xr_home_pin(false);
+			else if (strcmp(what, "view") == 0) {
+				// view [--real] FILE: a 3D file (OBJ, STL, PLY) in the home; the rest of the line is the file
+				char *rest = save != NULL ? save : "";
+				while (*rest == ' ' || *rest == '\t') rest++;
+				bool real = strncmp(rest, "--real", 6) == 0 && (rest[6] == ' ' || rest[6] == '\t');
+				if (real) {
+					rest += 6;
+					while (*rest == ' ' || *rest == '\t') rest++;
+				}
+				size_t len = strlen(rest);
+				while (len > 0 && (rest[len - 1] == '\r' || rest[len - 1] == '\n' || rest[len - 1] == ' ')) rest[--len] = 0;
+				if (len == 0) return "error: vr home view [--real] FILE";
+				if (!xr_home_view(rest, real)) return "error: the VR home is not on";
+			}
+			else if (strcmp(what, "play") == 0) {
+				// play [MODE] FILE: the rest of the line is the file (carbonian-ctl makes it absolute)
+				static const char *modes[] = {"auto", "flat", "panel", "360", "360tb", "180", "180mono"};
+				char *rest = save != NULL ? save : "";
+				while (*rest == ' ' || *rest == '\t') rest++;
+				int mode = 0;
+				for (int m = 0; m < 7; m++) {
+					size_t l = strlen(modes[m]);
+					if (strncmp(rest, modes[m], l) == 0 && (rest[l] == ' ' || rest[l] == '\t')) {
+						mode = m;
+						rest += l;
+						while (*rest == ' ' || *rest == '\t') rest++;
+						break;
+					}
+				}
+				size_t len = strlen(rest);
+				while (len > 0 && (rest[len - 1] == '\r' || rest[len - 1] == '\n' || rest[len - 1] == ' ')) rest[--len] = 0;
+				if (len == 0) return "error: vr home play [auto|flat|panel|360|360tb|180|180mono] FILE";
+				if (!xr_home_play(rest, mode)) return "error: the VR home is not on";
+			}
 			else if (strcmp(what, "scale") == 0) {
 				const char *w = strtok_r(NULL, " \t\r", &save);
 				if (w == NULL) return "error: vr home scale WIDTH (metres)";
 				xr_home_scale(strtof(w, NULL));
 			}
-			else return "error: vr home on, off, recenter or scale WIDTH";
+			else return "error: vr home on, off, recenter, scale WIDTH, play [MODE] FILE, stop, view [--real] FILE, pin, unpin, mode [hybrid|exclusive|auto|toggle], mouse [on|off|toggle], reload or floor";
 		}
 		return xr_home_active() ? "ok home on" : "ok home off";
 	}

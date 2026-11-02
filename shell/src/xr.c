@@ -16,22 +16,30 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
+#include <wlr/render/dmabuf.h>
 #include <wlr/render/wlr_texture.h>
 #include <linux/input-event-codes.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 
+#include "canvas.h"
 #include "ctl.h"
+#include "palette.h"
+#include "text.h"
 #include "vkbd.h"
 #include "shell.h"
 
-#define READ_HZ 30
+// how often the panels are looked at: frame callbacks for the ones the screens do not show, the pictures copied
+// for the ones whose buffers cannot be shared (the shared ones go at their commit)
+#define READ_HZ 90
 
 enum { MSG_BUFFER = 1, MSG_FRAME = 2, MSG_RECENTER = 3, MSG_SCALE = 4, MSG_QUIT = 5, MSG_CURSOR = 6 };
 // the panels: 0 the main terminal, then the shell's areas, each its own picture (BUFFER/FRAME say which in c)
@@ -40,10 +48,16 @@ enum { MSG_BUFFER = 1, MSG_FRAME = 2, MSG_RECENTER = 3, MSG_SCALE = 4, MSG_QUIT 
 // (up to PANEL_KEYBOARD), the keyboard last (vkbd.c)
 enum { PANEL_TERMINAL, PANEL_WIDGETS, PANEL_MONITOR, PANEL_QUICK, PANEL_HOTSPOT, PANEL_FIRST_OWN, PANEL_KEYBOARD = 15, PANELS };
 // a panel of its own showed (a: which, b: the VR terminal it came from, itself for the terminal) or went (a)
-enum { MSG_PANEL = 7, MSG_PANEL_GONE = 8 };
+// MSG_MOUSE: the mouse moved (a, b: i32, 1/16 px); MSG_PLAY: a = the path's length, b = the mode, the path following
+// in 16-byte records; MSG_VIEW: as MSG_PLAY, b = 1 at its real size; MSG_PIN: a = 1 pin, 0 unpin
+enum { MSG_PANEL = 7, MSG_PANEL_GONE = 8, MSG_MOUSE = 9, MSG_MOUSE_BUTTON = 10, MSG_MOUSE_AXIS = 11, MSG_PLAY = 12,
+	MSG_STOP = 13, MSG_VIEW = 14, MSG_PIN = 15, MSG_SHM_FRAME = 16, MSG_DMABUF_FRAME = 17, MSG_RELOAD = 18, MSG_FLOOR = 19 };   // MSG_FLOOR: the floor where the lower controller is   // MSG_RELOAD: read vr-home.conf again
 // the home to the shell: the controllers as a pointer on a panel (c: which); a VR terminal wanted (a: its panel)
+// MSG_KEYBOARD: the keyboard shown (a = 1) or put away; MSG_VIDEO: a = 1 the mouse's buttons and wheel are the home's
+// (a video, a figure, a model); MSG_KEY_FOCUS: a = the panel the home focused (the keyboard goes there)
 enum { MSG_POINTER = 101, MSG_BUTTON = 102, MSG_SCROLL = 103, MSG_LEAVE = 104, MSG_NEW_TERMINAL = 105, MSG_HIDDEN = 106,
-	MSG_KEYBOARD = 107 };   // the keyboard shown (a = 1) or put away
+	MSG_KEYBOARD = 107, MSG_MOUSE_CAPTURE = 108, MSG_VIDEO = 109, MSG_KEY_FOCUS = 110,
+	MSG_PRESENCE = 111, MSG_SHM_DONE = 112, MSG_DMABUF_OK = 113 };   // MSG_DMABUF_OK: the home imports dmabufs   // MSG_SHM_DONE: a = the panel, b = the frame's id: its buffer is free   // MSG_PRESENCE: a = 1 the headset is worn (its sensor), 0 not
 // the short banner (fastfetch with the small logo, as carbonian-fetch.sh shows under 80 columns; the login shell
 // then shows none), the session's foot settings, the font at 300% (read at arm's length), a little more room than
 // foot's default
@@ -74,6 +88,16 @@ static struct {
 	} own[PANELS];
 	bool hidden[PANELS];               // put away in VR (the home's A on it; X brings them back)
 	bool keyboard;                     // the keyboard shown in VR
+	bool mouse;                        // the home has the focus (the mouse may be its pointer in the space)
+	int mode;                          // vr.conf mode: 0 hybrid, 1 exclusive, 2 auto (exclusive while worn)
+	bool present;                      // the headset worn (its sensor; true until it says otherwise)
+	bool dmabuf_ok;                    // the home can import dmabufs (it says so: MSG_DMABUF_OK)
+	bool super_drag;                   // a Super + left drag (a panel moved) under way: its release is the home's
+	bool hybrid_now;                   // Super+Esc left exclusive: hybrid until the mode or the headset changes
+	bool mouse_in;                     // hybrid: the mouse in VR (else the desktop's; Super+Esc)
+	bool exclusive;                    // what was last applied
+	struct wlr_scene_tree *look;       // exclusive: "look in the headset" over every screen
+	bool video;                        // the mouse's buttons and wheel are the home's (a video around, a figure pointed at)
 	int pointer_panel;                 // the panel the headset's pointer is on
 	bool inited;
 	double cursor_x, cursor_y;         // the cursor last told to the home (layout coordinates)
@@ -95,7 +119,22 @@ static struct wlr_surface *panel_surface(struct shell *shell, int panel) {
 	return top != NULL && top->xdg_toplevel != NULL ? top->xdg_toplevel->base->surface : NULL;
 }
 
+static struct zc {
+	struct wlr_surface *surface;
+	struct wl_listener client_commit, destroy;
+	struct wlr_buffer *inflight, *latest;
+	pixman_region32_t damage;          // what changed since the frame the home has, buffer pixels
+	uint32_t id;
+	bool shared;                       // the newest buffer is shared (shm or dmabuf): the readback leaves this panel alone
+	bool dmabuf;                       // ... a dmabuf (a GPU buffer: the home imports it in Vulkan)
+	bool listening;
+} zc[PANELS];
+
 static void areas_suspend(struct shell *shell);
+static void look_show(struct shell *shell, bool on);
+static void zc_detach(struct zc *z);
+static void zc_done(int panel, uint32_t id);
+static void status_file(void);
 
 static bool send_msg4(uint32_t kind, uint32_t a, uint32_t b, uint32_t c, int fd) {
 	uint32_t words[4] = {kind, a, b, c};
@@ -111,6 +150,21 @@ static bool send_msg4(uint32_t kind, uint32_t a, uint32_t b, uint32_t c, int fd)
 		c->cmsg_len = CMSG_LEN(sizeof(int));
 		memcpy(CMSG_DATA(c), &fd, sizeof(int));
 	}
+	return sendmsg(home.fd, &msg, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t)sizeof words;
+}
+
+// a message with up to four descriptors (a dmabuf's planes)
+static bool send_msg_fds(uint32_t kind, uint32_t a, uint32_t b, uint32_t c, const int *fds, int n) {
+	uint32_t words[4] = {kind, a, b, c};
+	struct iovec iov = {.iov_base = words, .iov_len = sizeof words};
+	union { char buf[CMSG_SPACE(sizeof(int) * 4)]; struct cmsghdr align; } u;
+	struct msghdr msg = {.msg_iov = &iov, .msg_iovlen = 1, .msg_control = u.buf,
+		.msg_controllen = CMSG_SPACE(sizeof(int) * (size_t)n)};
+	struct cmsghdr *cm = CMSG_FIRSTHDR(&msg);
+	cm->cmsg_level = SOL_SOCKET;
+	cm->cmsg_type = SCM_RIGHTS;
+	cm->cmsg_len = CMSG_LEN(sizeof(int) * (size_t)n);
+	memcpy(CMSG_DATA(cm), fds, sizeof(int) * (size_t)n);
 	return sendmsg(home.fd, &msg, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t)sizeof words;
 }
 
@@ -135,14 +189,25 @@ static void stopped(void) {   // the home is gone (it ended, or we ended it): ba
 	home.fd = -1;
 	home.pid = 0;   // reaped by the compositor's SIGCHLD handler
 	for (int i = 0; i < PANELS; i++) unmap(&home.pics[i]);
+	for (int i = 0; i < PANELS; i++) zc_detach(&zc[i]);
 	memset(home.hidden, 0, sizeof home.hidden);
 	if (home.shell != NULL) {
 		areas_suspend(home.shell);   // hidden on the desktop: they may stop drawing again
 		ctl_notify(home.shell);
 	}
-	// the panels of their own close with the home (they have no place on the desktop)
 	home.keyboard = false;
+	home.mouse = false;
+	home.dmabuf_ok = false;
+	if (home.shell != NULL) {
+		look_show(home.shell, false);
+		home.shell->vr_exclusive = false;
+		home.exclusive = false;
+		vr_rate_changed(home.shell);
+	}
+	status_file();
+	home.video = false;
 	vkbd_reset();
+	// the panels of their own close with the home (they have no place on the desktop)
 	for (int i = PANEL_FIRST_OWN; i < PANEL_KEYBOARD; i++) {
 		if (home.own[i].top != NULL && home.own[i].top->xdg_toplevel->base->initialized)
 			wlr_xdg_toplevel_send_close(home.own[i].top->xdg_toplevel);
@@ -258,6 +323,233 @@ static void pointer_at(struct shell *shell, int panel, uint32_t u, uint32_t v) {
 	wlr_seat_pointer_notify_frame(shell->seat);
 }
 
+// the keyboard to a panel's window: the main terminal, an area's, one of its own
+static void keyboard_to(struct shell *shell, int p) {
+	struct toplevel *top = NULL;
+	switch (p) {
+	case PANEL_TERMINAL: top = terminal_toplevel(shell); break;
+	case PANEL_WIDGETS: top = shell->widgets.top; break;
+	case PANEL_MONITOR: top = shell->monitor.top; break;
+	case PANEL_QUICK: top = shell->quick.top; break;
+	case PANEL_HOTSPOT: top = shell->hotspot.top; break;
+	default:
+		if (p >= PANEL_FIRST_OWN && p < PANEL_KEYBOARD) top = home.own[p].top;
+	}
+	if (top != NULL && top->xdg_toplevel != NULL && top->xdg_toplevel->base->surface->mapped) focus_toplevel(top);
+}
+
+// a button on the panel pointed at (a controller's trigger, or the mouse's in the space): a press gives that panel the
+// keyboard; on the keyboard, the left button types the key
+static void button(struct shell *shell, uint32_t now, uint32_t code, bool pressed) {
+	if (home.pointer_panel == PANEL_KEYBOARD) {
+		if (pressed && code == BTN_LEFT) vkbd_press();
+		return;
+	}
+	if (pressed) keyboard_to(shell, home.pointer_panel);
+	wlr_seat_pointer_notify_button(shell->seat, now, code,
+		pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
+}
+
+// The mouse in the space (docs/vr.md): while the home has the focus, its motion turns a direction around the head
+// (the home casts the ray and answers with POINTER), its buttons go to the panel pointed at; the desktop's cursor
+// stays. True: taken.
+// While another VR app has the focus (the runtime said "vr on", the home does not have it), the mouse is that app's
+// gaze (vr.conf gaze mouse): its motion goes to Carbonian's Monado (drivers/carbonian_pointer, a datagram socket in
+// the runtime directory: kind 1 motion or 2 recenter, dx, dy in 1/16 px) and its buttons go nowhere (the desktop
+// is out of sight). No runtime listening: the mouse stays the desktop's.
+static int gaze_fd = -1;
+
+static bool gaze_send(int32_t kind, double dx, double dy) {
+	const char *dir = getenv("XDG_RUNTIME_DIR");
+	if (dir == NULL) return false;
+	if (gaze_fd < 0) gaze_fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+	if (gaze_fd < 0) return false;
+	struct sockaddr_un addr = {.sun_family = AF_UNIX};
+	snprintf(addr.sun_path, sizeof addr.sun_path, "%s/carbonian-gaze.sock", dir);
+	int32_t w[3] = {kind, (int32_t)(dx * 16), (int32_t)(dy * 16)};
+	ssize_t n = sendto(gaze_fd, w, sizeof w, MSG_NOSIGNAL, (struct sockaddr *)&addr, sizeof addr);
+	return n == (ssize_t)sizeof w || (n < 0 && errno == EAGAIN);   // full: dropped, but the runtime is there
+}
+
+static bool exclusive_now(void) {
+	return home.fd >= 0 && !home.hybrid_now && (home.mode == 1 || (home.mode == 2 && home.present));
+}
+
+// the mouse is the home's pointer: the home has the focus, and the mode gives it the mouse
+static bool mouse_vr(void) {
+	return home.fd >= 0 && home.mouse && (exclusive_now() || home.mouse_in);
+}
+
+static bool gaze_wanted(struct shell *shell) {
+	return shell->vr_active && shell->vr_gaze_mouse && !mouse_vr() && (exclusive_now() || home.mouse_in);
+}
+
+bool xr_mouse_motion(struct shell *shell, double dx, double dy) {
+	if (mouse_vr()) {
+		send_msg(MSG_MOUSE, (uint32_t)(int32_t)(dx * 16), (uint32_t)(int32_t)(dy * 16), -1);
+		return true;
+	}
+	return gaze_wanted(shell) && gaze_send(1, dx, dy);
+}
+
+// vr.conf "mode hybrid|exclusive|auto" (the user's file wins), read when the home starts
+static int mode_conf(void) {
+	int mode = 0;
+	char user[512] = "";
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME");
+	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/vr.conf", xdg);
+	else if (h) snprintf(user, sizeof user, "%s/.config/carbonian/vr.conf", h);
+	const char *files[] = {"/etc/carbonian/vr.conf", user};
+	for (int i = 0; i < 2; i++) {
+		FILE *f = files[i][0] ? fopen(files[i], "r") : NULL;
+		if (f == NULL) continue;
+		char line[256], key[32], val[32];
+		while (fgets(line, sizeof line, f)) {
+			if (sscanf(line, " %31s %31s", key, val) != 2 || key[0] == '#' || strcmp(key, "mode") != 0) continue;
+			mode = strcmp(val, "exclusive") == 0 ? 1 : strcmp(val, "auto") == 0 ? 2 : 0;
+		}
+		fclose(f);
+	}
+	return mode;
+}
+
+// $XDG_RUNTIME_DIR/carbonian-vr-mode for the status bar (carbonian-theme's tmux-status): "MODE MOUSE" while the home
+// runs ("hybrid vr", "hybrid desktop", "exclusive vr"), gone when it does not
+static void status_file(void) {
+	const char *dir = getenv("XDG_RUNTIME_DIR");
+	if (dir == NULL) return;
+	char path[512];
+	snprintf(path, sizeof path, "%s/carbonian-vr-mode", dir);
+	if (home.fd < 0) {
+		unlink(path);
+		return;
+	}
+	FILE *f = fopen(path, "w");
+	if (f == NULL) return;
+	fprintf(f, "%s %s\n", exclusive_now() ? "exclusive" : "hybrid", exclusive_now() || home.mouse_in ? "vr" : "desktop");
+	fclose(f);
+}
+
+// exclusive: every screen covered by "look in the headset" (the palette's background, the text in its colours)
+static void look_show(struct shell *shell, bool on) {
+	if (home.look != NULL) {
+		wlr_scene_node_destroy(&home.look->node);
+		home.look = NULL;
+	}
+	if (!on) return;
+	home.look = wlr_scene_tree_create(&shell->scene->tree);
+	const char *lang = getenv("LANG");
+	bool pt = lang != NULL && strncmp(lang, "pt", 2) == 0;
+	const char *line1 = pt ? "Olhe no headset" : "Look in the headset";
+	const char *line2 = pt ? "Super+Esc: a tela de volta" : "Super+Esc: the screen back";
+	struct output *o;
+	wl_list_for_each(o, &shell->outputs, link) {
+		if (!o->wlr_output->enabled) continue;
+		struct wlr_box b = {0};
+		wlr_output_layout_get_box(shell->output_layout, o->wlr_output, &b);
+		if (wlr_box_empty(&b)) continue;
+		float bg[4];
+		palette_rgba(PAL_BG, bg);
+		struct wlr_scene_rect *r = wlr_scene_rect_create(home.look, b.width, b.height, bg);
+		wlr_scene_node_set_position(&r->node, b.x, b.y);
+		int px = b.height / 14 > 24 ? b.height / 14 : 24;
+		struct text_font *big = text_font_create("JetBrains Mono", px);
+		struct text_font *small = text_font_create("JetBrains Mono", px / 3 > 14 ? px / 3 : 14);
+		if (big == NULL || small == NULL) {
+			if (big) text_font_destroy(big);
+			if (small) text_font_destroy(small);
+			continue;
+		}
+		int n1 = (int)strlen(line1), n2 = (int)strlen(line2);
+		int w1 = n1 * text_font_cell_width(big), h1 = text_font_cell_height(big);
+		int w2 = n2 * text_font_cell_width(small), h2 = text_font_cell_height(small);
+		int w = w1 > w2 ? w1 : w2, h = h1 + h2 * 2;
+		struct canvas *c = canvas_create(home.look, w, h);
+		if (c != NULL) {
+			canvas_clear(c);
+			struct text_grid *g = text_grid_create(n1, 1);
+			text_grid_style(g, 13, TEXT_DEFAULT, true);   // the accent's light form
+			text_grid_puts(g, line1);
+			text_render(g, big, pal.ansi, c->image, (w - w1) / 2, 0, 0, 0, 0, n1 - 1, 1);
+			text_grid_destroy(g);
+			g = text_grid_create(n2, 1);
+			text_grid_style(g, 8, TEXT_DEFAULT, false);   // the muted lines
+			text_grid_puts(g, line2);
+			text_render(g, small, pal.ansi, c->image, (w - w2) / 2, h1 + h2, 0, 0, 0, n2 - 1, 1);
+			text_grid_destroy(g);
+			canvas_commit(c);
+			canvas_set_position(c, b.x + (b.width - w) / 2, b.y + (b.height - h) / 2);
+		}
+		text_font_destroy(big);
+		text_font_destroy(small);
+	}
+}
+
+// the mode as it is now, applied: the screens' cover and rate, the status bar's file, the watchers
+static void mode_apply(struct shell *shell) {
+	bool ex = exclusive_now();
+	if (ex != home.exclusive || (ex && home.look == NULL)) {
+		home.exclusive = ex;
+		look_show(shell, ex);
+		shell->vr_exclusive = ex;
+		vr_rate_changed(shell);
+		wlr_log(WLR_INFO, "vr home: %s", ex ? "exclusive" : "hybrid");
+	}
+	status_file();
+	ctl_notify(shell);
+}
+
+void xr_home_mode(struct shell *shell, int mode) {
+	home.mode = mode;
+	home.hybrid_now = false;
+	mode_apply(shell);
+}
+
+void xr_home_mouse(struct shell *shell, int on) {
+	home.mouse_in = on < 0 ? !home.mouse_in : on != 0;
+	mode_apply(shell);
+}
+
+void xr_home_escape(struct shell *shell) {
+	if (exclusive_now()) home.hybrid_now = true;   // the screen back, the mouse here
+	if (!exclusive_now()) home.mouse_in = home.hybrid_now ? false : !home.mouse_in;
+	mode_apply(shell);
+}
+
+const char *xr_home_mode_name(void) {
+	static const char *names[] = {"hybrid", "exclusive", "auto"};
+	return names[home.mode < 0 || home.mode > 2 ? 0 : home.mode];
+}
+
+// the keyboard's modifiers for the home (1 Super, 2 Shift, 4 Ctrl): with Super the mouse handles the panels
+static uint32_t mods_now(struct shell *shell) {
+	struct wlr_keyboard *kb = wlr_seat_get_keyboard(shell->seat);
+	uint32_t m = kb != NULL ? wlr_keyboard_get_modifiers(kb) : 0;
+	return ((m & WLR_MODIFIER_LOGO) ? 1u : 0) | ((m & WLR_MODIFIER_SHIFT) ? 2u : 0) | ((m & WLR_MODIFIER_CTRL) ? 4u : 0);
+}
+
+bool xr_mouse_axis(struct shell *shell, double delta) {
+	uint32_t mods = mouse_vr() ? mods_now(shell) : 0;
+	if (!mouse_vr() || (!home.video && !(mods & 1))) return false;   // a video's, or with Super the panels'
+	send_msg4(MSG_MOUSE_AXIS, (uint32_t)(int32_t)(delta > 0 ? 1 : delta < 0 ? -1 : 0), 0, mods, -1);
+	return true;
+}
+
+bool xr_mouse_button(struct shell *shell, uint32_t time_msec, uint32_t code, bool pressed) {
+	// the home's: a video filling the headset, a figure under the pointer (home.video), or the middle button (the focus)
+	uint32_t mods = mouse_vr() ? mods_now(shell) : 0;
+	if (mouse_vr() && (home.video || code == BTN_MIDDLE || (mods & 1) || home.super_drag)) {
+		if (code == BTN_LEFT) home.super_drag = pressed && (mods & 1);   // its release comes here too, Super let go or not
+		send_msg4(MSG_MOUSE_BUTTON, code, pressed, mods, -1);
+		return true;
+	}
+	if (mouse_vr()) {
+		button(shell, time_msec, code, pressed);
+		return true;
+	}
+	return gaze_wanted(shell) && gaze_send(0, 0, 0);   // a VR app has the gaze: the click is not the desktop's
+}
+
 static void home_message(struct shell *shell, const uint32_t w[4]) {
 	uint32_t now = (uint32_t)now_ms();
 	switch (w[0]) {
@@ -265,19 +557,31 @@ static void home_message(struct shell *shell, const uint32_t w[4]) {
 		pointer_at(shell, (int)w[3] < PANELS ? (int)w[3] : 0, w[1], w[2]);
 		break;
 	case MSG_BUTTON:
-		if (home.pointer_panel == PANEL_KEYBOARD) {   // a key typed, on the press
-			if (w[2]) vkbd_press();
-			break;
-		}
-		if (w[2]) {   // a click gives the keyboard to the main terminal or a panel of its own
-			int p = home.pointer_panel;
-			struct toplevel *top = p == PANEL_TERMINAL ? terminal_toplevel(shell) :
-				p >= PANEL_FIRST_OWN && p < PANELS ? home.own[p].top : NULL;
-			if (top != NULL) focus_toplevel(top);
-		}
-		wlr_seat_pointer_notify_button(shell->seat, now, BTN_LEFT,
-			w[2] ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
+		button(shell, now, BTN_LEFT, w[2] != 0);
 		wlr_seat_pointer_notify_frame(shell->seat);
+		break;
+	case MSG_MOUSE_CAPTURE:   // the home focused: the mouse is its pointer in the space; not: the desktop's again
+		home.mouse = w[1] != 0;
+		break;
+	case MSG_VIDEO:
+		home.video = w[1] != 0;
+		break;
+	case MSG_SHM_DONE:
+		zc_done((int)w[1], w[2]);
+		break;
+	case MSG_DMABUF_OK:
+		home.dmabuf_ok = true;
+		break;
+	case MSG_PRESENCE:   // the headset put on or taken off: auto follows it (and Super+Esc's hybrid ends)
+		if (home.present != (w[1] != 0)) {
+			home.present = w[1] != 0;
+			home.hybrid_now = false;
+			wlr_log(WLR_INFO, "vr home: the headset %s", home.present ? "on" : "off");
+			mode_apply(shell);
+		}
+		break;
+	case MSG_KEY_FOCUS:   // the home's focus on a panel: the keyboard goes there too
+		if ((int)w[1] < PANEL_KEYBOARD) keyboard_to(shell, (int)w[1]);
 		break;
 	case MSG_SCROLL: {
 		int32_t steps = (int32_t)w[1];
@@ -356,12 +660,140 @@ static bool buffer_for(int panel, int w, int h) {
 	return send_msg4(MSG_BUFFER, (uint32_t)w, (uint32_t)h, (uint32_t)panel, fd);
 }
 
+// Zero copy (memory buffers): a panel whose client draws into shared memory (wl_shm: foot) is not read back from the
+// GPU; the home gets the client's own pool (its fd), where the picture is in it and the box that changed
+// (MSG_SHM_FRAME, three records: [16, panel, w, h] with the fd, [stride, offset, format, id], [x, y, w, h]), and
+// copies just that box. wlroots gives a shm buffer back to its client as soon as it has its texture, so the buffer is
+// held from the client's commit (client_commit, before wlroots applies it) until the home says it is done
+// (MSG_SHM_DONE): at most the one the home has and the newest, the boxes between them joined.
+
+static void zc_send(int panel) {
+	struct zc *z = &zc[panel];
+	if (home.fd < 0 || z->inflight != NULL || z->latest == NULL) return;
+	struct wlr_dmabuf_attributes d;
+	if (z->dmabuf && wlr_buffer_get_dmabuf(z->latest, &d) && d.n_planes >= 1 && d.n_planes <= 4) {
+		// DMABUF_FRAME: [17, panel, w, h] with the planes' fds, [format, modifier low, high, id], a record a plane
+		z->id++;
+		if (!send_msg_fds(MSG_DMABUF_FRAME, (uint32_t)panel, (uint32_t)d.width, (uint32_t)d.height, d.fd, d.n_planes) ||
+				!send_msg4(d.format, (uint32_t)(d.modifier & 0xffffffffu), (uint32_t)(d.modifier >> 32), z->id, -1)) {
+			return;
+		}
+		for (int i = 0; i < d.n_planes; i++) send_msg4(d.offset[i], d.stride[i], (uint32_t)i, (uint32_t)d.n_planes, -1);
+		z->inflight = z->latest;
+		z->latest = NULL;
+		pixman_region32_clear(&z->damage);
+		return;
+	}
+	struct wlr_shm_attributes a;
+	if (!wlr_buffer_get_shm(z->latest, &a)) return;
+	pixman_box32_t *e = pixman_region32_extents(&z->damage);
+	int x = e->x1 < 0 ? 0 : e->x1, y = e->y1 < 0 ? 0 : e->y1;
+	int x2 = e->x2 > a.width ? a.width : e->x2, y2 = e->y2 > a.height ? a.height : e->y2;
+	if (x2 <= x || y2 <= y) x = 0, y = 0, x2 = a.width, y2 = a.height;   // nothing said: all of it
+	z->id++;
+	if (!send_msg4(MSG_SHM_FRAME, (uint32_t)panel, (uint32_t)a.width, (uint32_t)a.height, a.fd) ||
+			!send_msg4((uint32_t)a.stride, (uint32_t)a.offset, a.format, z->id, -1) ||
+			!send_msg4((uint32_t)x, (uint32_t)y, (uint32_t)(x2 - x), (uint32_t)(y2 - y), -1)) {
+		return;   // the home's socket full: tried again at the next commit or done
+	}
+	z->inflight = z->latest;
+	z->latest = NULL;
+	pixman_region32_clear(&z->damage);
+}
+
+static void zc_release(struct zc *z) {
+	if (z->latest != NULL && z->latest != z->inflight) wlr_buffer_unlock(z->latest);
+	if (z->inflight != NULL) wlr_buffer_unlock(z->inflight);
+	z->latest = z->inflight = NULL;
+	z->shared = false;
+}
+
+static void zc_client_commit(struct wl_listener *l, void *data) {
+	struct zc *z = wl_container_of(l, z, client_commit);
+	struct wlr_surface *s = z->surface;
+	if (!(s->pending.committed & WLR_SURFACE_STATE_BUFFER)) return;
+	struct wlr_buffer *b = s->pending.buffer;
+	struct wlr_shm_attributes a;
+	struct wlr_dmabuf_attributes d;
+	bool rgb32 = false;
+	if (b != NULL && wlr_buffer_get_dmabuf(b, &d)) {
+		// a GPU buffer: imported by the home when it is a 32-bit RGB format it knows
+		rgb32 = d.format == DRM_FORMAT_ARGB8888 || d.format == DRM_FORMAT_XRGB8888 || d.format == DRM_FORMAT_ABGR8888 ||
+			d.format == DRM_FORMAT_XBGR8888;
+		if (!rgb32 || !home.dmabuf_ok) {
+			z->shared = false;   // the readback does this one
+			return;
+		}
+		a.width = d.width;
+		a.height = d.height;
+		z->dmabuf = true;
+	} else if (b == NULL || !wlr_buffer_get_shm(b, &a) ||
+			(a.format != DRM_FORMAT_ARGB8888 && a.format != DRM_FORMAT_XRGB8888)) {
+		z->shared = false;   // another layout: the readback does this one
+		return;
+	} else {
+		z->dmabuf = false;
+	}
+	if (z->latest != NULL && z->latest != z->inflight) wlr_buffer_unlock(z->latest);
+	z->latest = wlr_buffer_lock(b);
+	// a new size, or the first frame: all of it
+	if (!z->shared || s->current.buffer_width != a.width || s->current.buffer_height != a.height) {
+		pixman_region32_union_rect(&z->damage, &z->damage, 0, 0, (unsigned)a.width, (unsigned)a.height);
+	}
+	pixman_region32_union(&z->damage, &z->damage, &s->pending.buffer_damage);
+	z->shared = true;
+	zc_send((int)(z - zc));
+}
+
+static void zc_detach(struct zc *z) {
+	if (z->listening) {
+		wl_list_remove(&z->client_commit.link);
+		wl_list_remove(&z->destroy.link);
+		z->listening = false;
+	}
+	zc_release(z);
+	pixman_region32_clear(&z->damage);
+	z->surface = NULL;
+}
+
+static void zc_surface_destroy(struct wl_listener *l, void *data) {
+	struct zc *z = wl_container_of(l, z, destroy);
+	zc_detach(z);
+}
+
+// the panel's surface watched (another surface: the old one let go)
+static void zc_track(int panel, struct wlr_surface *surface) {
+	struct zc *z = &zc[panel];
+	if (z->surface == surface) return;
+	zc_detach(z);
+	if (surface == NULL) return;
+	z->surface = surface;
+	z->client_commit.notify = zc_client_commit;
+	wl_signal_add(&surface->events.client_commit, &z->client_commit);
+	z->destroy.notify = zc_surface_destroy;
+	wl_signal_add(&surface->events.destroy, &z->destroy);
+	z->listening = true;
+}
+
+// the home is done with a frame: its buffer back to the client, the newest (if any) sent
+static void zc_done(int panel, uint32_t id) {
+	if (panel < 0 || panel >= PANELS) return;
+	struct zc *z = &zc[panel];
+	if (z->inflight == NULL || id != z->id) return;
+	if (z->inflight != z->latest) wlr_buffer_unlock(z->inflight);
+	z->inflight = NULL;
+	zc_send(panel);
+}
+
 // a panel's picture, when its surface changed, into the free slot
 static void read_panel(struct shell *shell, int panel, const struct timespec *now) {
 	struct wlr_surface *surface = panel_surface(shell, panel);
 	if (surface == NULL) return;
-	// an area hidden on the monitor gets no frame callbacks from the scene: the home asks it to keep drawing
-	if (panel != PANEL_TERMINAL) wlr_surface_send_frame_done(surface, now);
+	// an area hidden on the monitor gets no frame callbacks from the scene: the home asks it to keep drawing; so does
+	// the main terminal while the screens are covered by "look in the headset" (exclusive)
+	if (panel != PANEL_TERMINAL || home.exclusive) wlr_surface_send_frame_done(surface, now);
+	zc_track(panel, surface);
+	if (zc[panel].shared) return;   // its buffers go to the home as they come (zero copy)
 	struct pic *pc = &home.pics[panel];
 	if (surface == pc->last_surface && surface->current.seq == pc->last_seq) return;   // unchanged
 	struct wlr_texture *tex = wlr_surface_get_texture(surface);
@@ -428,6 +860,7 @@ bool xr_home_set(struct shell *shell, bool on) {
 	if (on == (home.fd >= 0)) return true;
 	if (!home.inited) {
 		for (int i = 0; i < PANELS; i++) home.pics[i].memfd = -1;
+		for (int i = 0; i < PANELS; i++) pixman_region32_init(&zc[i].damage);
 		home.inited = true;
 	}
 	if (!on) {
@@ -469,13 +902,59 @@ bool xr_home_set(struct shell *shell, bool on) {
 	if (home.timer == NULL) home.timer = wl_event_loop_add_timer(loop, read_panels, shell);
 	wl_event_source_timer_update(home.timer, 1);
 	areas_suspend(shell);   // shown in VR: drawing, also while hidden on the desktop
-	ctl_notify(shell);
+	home.mode = mode_conf();
+	home.present = true;
+	home.hybrid_now = false;
+	home.mouse_in = true;
+	mode_apply(shell);
 	wlr_log(WLR_INFO, "vr home: started (pid %d)", (int)pid);
 	return true;
 }
 
 void xr_home_recenter(void) {
+	gaze_send(2, 0, 0);   // the apps' gaze ahead of the head again
 	if (home.fd >= 0) send_msg(MSG_RECENTER, 0, 0, -1);
+}
+
+// a path for the home after a PLAY or VIEW header: in 16-byte records
+static bool send_path(uint32_t kind, const char *path, uint32_t value) {
+	if (home.fd < 0) return false;
+	size_t len = strlen(path);
+	if (len == 0 || len > 4000) return false;
+	if (!send_msg(kind, (uint32_t)len, value, -1)) return false;
+	for (size_t at = 0; at < len; at += 16) {
+		char rec[16] = {0};
+		memcpy(rec, path + at, len - at < 16 ? len - at : 16);
+		uint32_t w[4];
+		memcpy(w, rec, 16);
+		send_msg4(w[0], w[1], w[2], w[3], -1);
+	}
+	return true;
+}
+
+// A video for the home to play (it decodes and shows it itself: nothing of it reaches the desktop)
+bool xr_home_play(const char *path, int mode) {
+	return send_path(MSG_PLAY, path, (uint32_t)mode);
+}
+
+bool xr_home_view(const char *path, bool real) {
+	return send_path(MSG_VIEW, path, real);
+}
+
+void xr_home_floor(void) {
+	if (home.fd >= 0) send_msg(MSG_FLOOR, 0, 0, -1);
+}
+
+void xr_home_reload(void) {
+	if (home.fd >= 0) send_msg(MSG_RELOAD, 0, 0, -1);
+}
+
+void xr_home_pin(bool on) {
+	if (home.fd >= 0) send_msg(MSG_PIN, on, 0, -1);
+}
+
+void xr_home_stop(void) {
+	if (home.fd >= 0) send_msg(MSG_STOP, 0, 0, -1);
 }
 
 void xr_home_scale(float width_m) {

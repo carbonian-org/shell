@@ -238,6 +238,8 @@ struct shell {
 	// sight in the headset, is drawn and its apps let draw at vr.conf's desktop_rate only
 	bool vr_active;
 	int vr_desktop_hz;        // vr.conf "desktop_rate" (10Hz; 0: unchanged, full rate)
+	bool vr_gaze_mouse;       // vr.conf "gaze mouse": the mouse is the VR apps' gaze while one runs (xr.c)
+	bool vr_exclusive;        // the VR home is exclusive (xr.c): the screens show "look in the headset", at 2 Hz
 	struct wl_event_source *vr_timer;
 	char primary_key[200];    // the main screen chosen (output_key), empty: the laptop's panel
 	bool stopping;            // past the main loop: outputs go away, nothing to lay out
@@ -464,6 +466,7 @@ bool node_in_tree(struct wlr_scene_node *node, struct wlr_scene_tree *tree);
 void process_cursor_motion(struct shell *shell, uint32_t time);
 void idle_activity(struct shell *shell);
 void shell_add_keyboard(struct shell *shell, struct wlr_input_device *device);
+void vr_rate_changed(struct shell *shell);   // the screens' rate in VR changed: a frame now
 struct toplevel *terminal_toplevel(struct shell *shell);
 struct wlr_box screen_box(struct shell *shell);
 int terminal_height(struct shell *shell);

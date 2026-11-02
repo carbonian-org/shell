@@ -655,6 +655,10 @@ static bool handle_keybinding(struct shell *shell, xkb_keysym_t sym, uint32_t mo
 			if (guest && guest->docked) dock_toggle_space(guest);
 			return true;
 		}
+		if (sym == XKB_KEY_Escape && xr_home_active()) {   // VR: exclusive -> hybrid; hybrid: the mouse here or there
+			xr_home_escape(shell);
+			return true;
+		}
 		if (sym == XKB_KEY_comma && !shell->greeter_mode && shell->greeter == NULL) {   // rename the tab (tmux's prompt)
 			spawn("exec carbonian-rename");
 			return true;
@@ -1604,6 +1608,7 @@ static void cursor_motion(struct wl_listener *listener, void *data) {
 		(uint64_t)event->time_msec * 1000, event->delta_x, event->delta_y,
 		event->unaccel_dx, event->unaccel_dy);
 	double dx = event->delta_x, dy = event->delta_y;
+	if (xr_mouse_motion(shell, dx, dy)) return;   // the VR home's pointer in the space, or a VR app's gaze
 	struct wlr_pointer_constraint_v1 *c = shell->constraint;
 	if (c != NULL && shell->seat->pointer_state.focused_surface == c->surface) {
 		if (c->type == WLR_POINTER_CONSTRAINT_V1_LOCKED) return;   // only the relative motion goes out
@@ -1633,6 +1638,10 @@ static void cursor_button(struct wl_listener *listener, void *data) {
 	struct shell *shell = wl_container_of(listener, shell, cursor_button);
 	struct wlr_pointer_button_event *event = data;
 	idle_activity(shell);
+	if (xr_mouse_button(shell, event->time_msec, event->button, event->state == WL_POINTER_BUTTON_STATE_PRESSED)) {
+		wlr_seat_pointer_notify_frame(shell->seat);
+		return;
+	}
 	if (shell->drag_top != NULL && event->button == 0x110 /* BTN_LEFT */ &&
 			event->state == WL_POINTER_BUTTON_STATE_RELEASED) {   // dropped
 		shell->drag_top = NULL;
@@ -1777,6 +1786,7 @@ static void cursor_axis(struct wl_listener *listener, void *data) {
 	struct shell *shell = wl_container_of(listener, shell, cursor_axis);
 	struct wlr_pointer_axis_event *event = data;
 	idle_activity(shell);
+	if (event->orientation == WL_POINTER_AXIS_VERTICAL_SCROLL && xr_mouse_axis(shell, event->delta)) return;
 	wlr_seat_pointer_notify_axis(shell->seat, event->time_msec, event->orientation,
 		event->delta, event->delta_discrete, event->source, event->relative_direction);
 }
@@ -1898,14 +1908,16 @@ static void curve_end(struct shell *shell) {
 	if (shell->post_on_set != NULL) shell->post_on_set(shell->renderer, false);
 }
 
-// VR mode (shell.h): vr.conf "desktop_rate" (10Hz by default; "full" or 0: the desktop keeps its rate). The
-// user's file wins.
+// VR mode (shell.h): vr.conf "desktop_rate" (10Hz by default; "full" or 0: the desktop keeps its rate) and "gaze"
+// (mouse by default: the mouse is the VR apps' gaze; head, off: it stays the desktop's). The user's file wins.
 static void vr_conf_read(struct shell *shell, const char *path) {
 	FILE *f = fopen(path, "r");
 	if (f == NULL) return;
 	char line[256], key[32], val[64];
 	while (fgets(line, sizeof line, f)) {
-		if (sscanf(line, " %31s %63s", key, val) != 2 || key[0] == '#' || strcmp(key, "desktop_rate") != 0) continue;
+		if (sscanf(line, " %31s %63s", key, val) != 2 || key[0] == '#') continue;
+		if (strcmp(key, "gaze") == 0) shell->vr_gaze_mouse = strcmp(val, "mouse") == 0;
+		if (strcmp(key, "desktop_rate") != 0) continue;
 		if (strcmp(val, "full") == 0) shell->vr_desktop_hz = 0;
 		else {
 			double hz = strtod(val, NULL);   // "10Hz" or "10"
@@ -1917,6 +1929,7 @@ static void vr_conf_read(struct shell *shell, const char *path) {
 
 static void vr_conf_load(struct shell *shell) {
 	shell->vr_desktop_hz = 10;
+	shell->vr_gaze_mouse = true;
 	vr_conf_read(shell, "/etc/carbonian/vr.conf");
 	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
 	char user[512] = "";
@@ -1932,6 +1945,10 @@ static int vr_timer_fire(void *data) {   // VR mode: the next slow frame is due 
 	return 0;
 }
 
+void vr_rate_changed(struct shell *shell) {
+	vr_timer_fire(shell);
+}
+
 void vr_mode_set(struct shell *shell, bool on) {
 	if (on == shell->vr_active) return;
 	if (on) vr_conf_load(shell);
@@ -1944,8 +1961,10 @@ static void output_frame(struct wl_listener *listener, void *data) {
 	struct output *output = wl_container_of(listener, output, frame);
 	// VR mode: a frame (and the apps' frame callbacks with it) only every 1/desktop_rate; the frames between
 	// are dropped, and a timer asks for the next one
-	if (output->shell->vr_active && output->shell->vr_desktop_hz > 0) {
-		long t = now_ms(), period = 1000 / output->shell->vr_desktop_hz;
+	// the VR home exclusive: the screens show only "look in the headset", twice a second
+	int vr_hz = output->shell->vr_exclusive ? 2 : output->shell->vr_active ? output->shell->vr_desktop_hz : 0;
+	if (vr_hz > 0) {
+		long t = now_ms(), period = 1000 / vr_hz;
 		if (t - output->vr_last_ms < period) {
 			wl_event_source_timer_update(output->shell->vr_timer, (int)(period - (t - output->vr_last_ms)));
 			return;
