@@ -10,7 +10,7 @@ Rules-Requires-Root: no
 
 Package: carbonian-shell
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}, foot, fonts-jetbrains-mono, carbonian-launcher, carbonian-widget (>= 13.0+carbonian2),
+Depends: ${shlibs:Depends}, ${misc:Depends}, foot, fonts-jetbrains-mono, carbonian-launcher, carbonian-widget (>= 13.0+carbonian3),
  carbonian-theme (>= 13.0+carbonian36)
 Recommends: tmux (>= 3.5), libglib2.0-bin, swaylock, swayidle, grim, wl-clipboard, xdg-user-dirs
 Description: Carbonian compositor: the house the terminal lives in
