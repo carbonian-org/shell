@@ -24,6 +24,8 @@
 #include <wlr/render/allocator.h>
 #include <wlr/render/pass.h>
 #include <wlr/render/drm_format_set.h>
+#include <wlr/render/swapchain.h>
+#include <wlr/types/wlr_output.h>
 #include <linux/input-event-codes.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
@@ -719,6 +721,9 @@ static void zc_send(int panel) {
 			return;
 		}
 		for (int i = 0; i < d.n_planes; i++) send_msg4(d.offset[i], d.stride[i], (uint32_t)i, (uint32_t)d.n_planes, -1);
+		if (panel >= PANEL_FIRST_OWN && z->id == 1)
+			wlr_log(WLR_ERROR, "vr home: panel %d by dmabuf, %dx%d format %#x modifier %#llx", panel, d.width, d.height,
+				d.format, (unsigned long long)d.modifier);
 		z->inflight = z->latest;
 		z->latest = NULL;
 		pixman_region32_clear(&z->damage);
@@ -856,13 +861,20 @@ static void draw_one(struct wlr_surface *s, int sx, int sy, void *data) {
 }
 
 static struct wlr_buffer *layer_buf[PANELS];   // a panel's composed picture, on the GPU (kept while its size holds)
+static bool layer_said[PANELS];                 // its trouble said in the log once
+
+static bool compose_fail(int panel, const char *what) {
+	if (!layer_said[panel]) wlr_log(WLR_ERROR, "vr home: panel %d not composed: %s", panel, what);
+	layer_said[panel] = true;
+	return false;
+}
 
 // a layered window's surfaces and popups composed on the GPU and read back into the free slot (its main surface's
 // size); false: not done (nothing changed, or the renderer could not)
 static bool compose_panel(struct shell *shell, int panel, struct wlr_surface *surface) {
 	struct wlr_xdg_surface *xs = wlr_xdg_surface_try_from_wlr_surface(surface);
 	int w = surface->current.width, h = surface->current.height;
-	if (xs == NULL || w <= 0 || h <= 0) return false;
+	if (xs == NULL || w <= 0 || h <= 0) return compose_fail(panel, "no size");
 	struct layers l = {.seq = 1, .w = w, .h = h};
 	wlr_xdg_surface_for_each_surface(xs, seq_one, &l);
 	struct pic *pc = &home.pics[panel];
@@ -873,33 +885,42 @@ static bool compose_panel(struct shell *shell, int panel, struct wlr_surface *su
 		buf = layer_buf[panel] = NULL;
 	}
 	if (buf == NULL) {
-		uint64_t mods[] = {DRM_FORMAT_MOD_INVALID, DRM_FORMAT_MOD_LINEAR};
-		struct wlr_drm_format fmt = {.format = DRM_FORMAT_ARGB8888, .len = 2, .capacity = 2, .modifiers = mods};
-		buf = wlr_allocator_create_buffer(shell->allocator, w, h, &fmt);
-		if (buf == NULL) return false;
+		// a screen's own format first (what the renderer surely draws into: the overview's pictures do), else ours
+		struct output *out = wl_list_empty(&shell->outputs) ? NULL : wl_container_of(shell->outputs.next, out, link);
+		if (out != NULL && out->wlr_output->swapchain != NULL)
+			buf = wlr_allocator_create_buffer(shell->allocator, w, h, &out->wlr_output->swapchain->format);
+		if (buf == NULL) {
+			uint64_t mods[] = {DRM_FORMAT_MOD_INVALID, DRM_FORMAT_MOD_LINEAR};
+			struct wlr_drm_format fmt = {.format = DRM_FORMAT_ARGB8888, .len = 2, .capacity = 2, .modifiers = mods};
+			buf = wlr_allocator_create_buffer(shell->allocator, w, h, &fmt);
+		}
+		if (buf == NULL) return compose_fail(panel, "no buffer");
 		wlr_buffer_lock(buf);
 		wlr_buffer_drop(buf);   // alive while locked
 		layer_buf[panel] = buf;
 	}
 	l.pass = wlr_renderer_begin_buffer_pass(shell->renderer, buf, NULL);
-	if (l.pass == NULL) return false;
+	if (l.pass == NULL) return compose_fail(panel, "no render pass");
 	wlr_render_pass_add_rect(l.pass, &(struct wlr_render_rect_options){
 		.box = {0, 0, w, h}, .color = {0, 0, 0, 1}, .blend_mode = WLR_RENDER_BLEND_MODE_NONE});
 	wlr_xdg_surface_for_each_surface(xs, draw_one, &l);
-	if (!wlr_render_pass_submit(l.pass) || !buffer_for(panel, w, h)) return false;
+	if (!wlr_render_pass_submit(l.pass)) return compose_fail(panel, "the render pass failed");
+	if (!buffer_for(panel, w, h)) return compose_fail(panel, "no memfd");
 	struct wlr_texture *tex = wlr_texture_from_buffer(shell->renderer, buf);
-	if (tex == NULL) return false;
+	if (tex == NULL) return compose_fail(panel, "no texture of it");
 	int slot = pc->next_slot;
 	uint8_t *dst = pc->map + (size_t)slot * w * h * 4;
 	bool ok = wlr_texture_read_pixels(tex, &(struct wlr_texture_read_pixels_options){
 		.data = dst, .format = DRM_FORMAT_ARGB8888, .stride = (uint32_t)w * 4, .src_box = {0, 0, w, h}});
 	wlr_texture_destroy(tex);
-	if (!ok) return false;
+	if (!ok) return compose_fail(panel, "not read back");
 	for (size_t i = 0; i < (size_t)w * h; i++) dst[i * 4 + 3] = 0xff;   // opaque
 	if (send_msg4(MSG_FRAME, (uint32_t)slot, 0, (uint32_t)panel, -1)) {
 		pc->next_slot = 1 - slot;
 		pc->last_surface = surface;
 		pc->last_seq = l.seq;
+		if (!layer_said[panel]) wlr_log(WLR_ERROR, "vr home: panel %d composed, %dx%d", panel, w, h);
+		layer_said[panel] = true;
 	}
 	return true;
 }
