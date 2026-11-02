@@ -1,0 +1,12 @@
+{"package": "carbonian-shell", "tools": [
+ {"name": "gpu_driver", "title": "GPU driver", "tier": "read", "program": "carbonian-gpu-driver",
+  "description": "The NVIDIA driver chosen for the next boot and the one loaded now (nouveau or nvidia). Changing it needs root and a reboot: the person runs carbonian-gpu-driver themselves.",
+  "args": ["status"], "input": {}},
+ {"name": "screenshot_save", "title": "Save a screenshot", "tier": "change", "program": "carbonian-shot", "timeout": 15,
+  "description": "Save a screenshot (every screen, or the area x y w h in logical pixels) to ~/Pictures/Screenshots, copied to the clipboard, with a notification saying where. To look at the screen yourself, screenshot.",
+  "args": ["{x}", "{y}", "{w}", "{h}"],
+  "input": {"x": {"type": "integer"}, "y": {"type": "integer"}, "w": {"type": "integer", "minimum": 1}, "h": {"type": "integer", "minimum": 1}}},
+ {"name": "screensaver", "title": "Screensaver", "tier": "change", "program": "carbonian-idle",
+  "description": "Start or stop the screensaver now (idle.conf's), without waiting for idle.",
+  "args": ["--screensaver", "{action}"], "input": {"action": {"type": "string", "enum": ["start", "stop"]}}, "required": ["action"]}
+]}

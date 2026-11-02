@@ -80,6 +80,8 @@ install_data('carbonian-session', 'carbonian-greeter', 'carbonian-drawer', 'carb
 executable('carbonian-rescue', 'src/carbonian-rescue.c', install: true, install_dir: get_option('sbindir'))
 executable('carbonian-ctl', 'src/carbonian-ctl.c', install: true)
 
+# the tools carbonian-mcp makes of these programs (its manifests: devtools/mcp/src/manifest.rs in carbonian)
+install_data('mcp/carbonian-shell.json', install_dir: get_option('datadir') / 'carbonian' / 'mcp')
 install_data('carbonian-gpu-env', install_dir: get_option('prefix') / 'lib' / 'carbonian')
 install_data('70-carbonian-gpu.rules', install_dir: get_option('prefix') / 'lib' / 'udev' / 'rules.d')
 

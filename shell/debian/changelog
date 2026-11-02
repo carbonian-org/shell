@@ -1,3 +1,10 @@
+carbonian-shell (0.24.83) unstable; urgency=medium
+
+  * /usr/share/carbonian/mcp/carbonian-shell.json: carbonian-mcp's tools for the shell's programs
+    (gpu_driver, screenshot_save, screensaver), beside the control verbs it makes from carbonian-ctl describe.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 02 Nov 2026 18:30:00 -0300
+
 carbonian-shell (0.24.82) unstable; urgency=medium
 
   * carbonian-ctl describe: every verb of the control socket as JSON (verb, arguments, help, tier: read,
