@@ -160,7 +160,7 @@ The curve is in
 \fBhints\fR [\fBon\fR|\fBoff\fR]
 The key hints shown when Super is held alone.
 .TP
-\fBvr home\fR [\fBon\fR|\fBoff\fR|\fBrecenter\fR|\fBscale\fR \fIWIDTH\fR|\fBplay\fR [\fIMODE\fR] \fIFILE\fR|\fBstop\fR|\fBview\fR [\fB\-\-real\fR] \fIFILE\fR|\fBpin\fR|\fBunpin\fR|\fBmode\fR [\fIMODE\fR]|\fBmouse\fR [\fBon\fR|\fBoff\fR|\fBtoggle\fR]|\fBreload\fR|\fBanimate\fR \fIWORDS\fR]
+\fBvr home\fR [\fBon\fR|\fBoff\fR|\fBrecenter\fR|\fBscale\fR \fIWIDTH\fR|\fBplay\fR [\fIMODE\fR] \fIFILE\fR|\fBstop\fR|\fBview\fR [\fB\-\-real\fR] \fIFILE\fR|\fBpin\fR|\fBunpin\fR|\fBmode\fR [\fIMODE\fR]|\fBmouse\fR [\fBon\fR|\fBoff\fR|\fBtoggle\fR]|\fBreload\fR|\fBanimate\fR \fIWORDS\fR|\fBopen\fR \fICOMMAND\fR]
 The shell in VR: the main terminal as a curved panel in the headset over a floor in the palette
 (carbonian\-vr\-home). \fBrecenter\fR puts it back in front of the head, \fBscale\fR sets its width in metres.
 \fBplay\fR shows a video in the headset only (never on the desktop): \fIMODE\fR is \fBauto\fR (from the
@@ -180,6 +180,11 @@ carbonian\-vr\-home\(aqs scene.rs, says them all, with \fBname\fR, \fBglow\fR, \
 textures); \fBanimation_speed\fR in
 .BR vr\-home.conf (5)
 runs them all faster, slower or not at all.
+\fBopen\fR \fICOMMAND\fR runs it, and its window (the next new one, within 20 seconds) shows in VR, beside the
+panel last typed in. A window also goes to VR when its process is a VR terminal\(aqs (or one it started), when it
+comes while the mouse is in VR (exclusive, or hybrid with the mouse there: an app already running that opens the
+window, as VS Code does, included), or when it is a dialog of a window in VR; not Carbonian\(aqs own windows, nor
+a dialog of a window on the screens.
 \fBmode\fR [\fBhybrid\fR|\fBexclusive\fR|\fBauto\fR|\fBtoggle\fR] sets how the home shares the machine (see
 .BR vr.conf (5)
 \fBmode\fR); \fBmouse\fR [\fBon\fR|\fBoff\fR|\fBtoggle\fR], in hybrid, puts the mouse in VR or back on the

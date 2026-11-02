@@ -28,7 +28,8 @@ const char *xr_home_mode_name(void);                         // the last model t
 bool xr_mouse_axis(struct shell *shell, double delta);   // the wheel, while a video fills the headset                 // the panel's width
 void xr_palette_changed(void);                     // the floor in the new colours
 void xr_finish(void);                              // at exit
-int xr_claim(struct shell *shell, pid_t pid);      // a new window: its VR panel (a VR terminal or what it started), 0: none
+int xr_claim(struct shell *shell, pid_t pid, const char *app_id, int parent);
+bool xr_home_open(const char *cmd);              // carbonian-ctl vr home open CMD: its window in VR      // a new window: its VR panel (a VR terminal or what it started), 0: none
 void xr_panel_mapped(struct toplevel *toplevel);   // it shows in VR (and has the keyboard)
 void xr_panel_gone(struct toplevel *toplevel);     // it went
 bool xr_shows(struct toplevel *toplevel);          // the home shows it now (then it is not suspended)

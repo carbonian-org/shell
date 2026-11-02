@@ -102,6 +102,8 @@ static struct {
 	bool inited;
 	double cursor_x, cursor_y;         // the cursor last told to the home (layout coordinates)
 	long vr_moved_ms;                  // when the headset's pointer last moved the cursor (not shown then)
+	long claim_until;                  // carbonian-ctl vr home open: the next new window (until then) goes to VR
+	int last_own;                      // the panel of its own the keyboard last went to (a new window beside it)
 } home = {.fd = -1, .cursor_x = -1, .cursor_y = -1};
 
 // the surface a panel shows: the main terminal, or an area's terminal (started for the home if it was not)
@@ -254,9 +256,15 @@ static pid_t parent_pid(pid_t pid) {
 	return ppid;
 }
 
+static bool mouse_vr(void);
+
 // a new window whose process is a VR terminal's, or one it started (carbonian-gears typed there): the terminal's
-// own window is its panel; any other gets a panel of its own beside it
-int xr_claim(struct shell *shell, pid_t pid) {
+// own window is its panel; any other gets a panel of its own beside it. And, though its process is not theirs (an
+// app already running takes the request, as VS Code and browsers do; a launcher's child left on its own), a window
+// that comes while the user works in VR (exclusive, or the mouse in VR), or within carbonian-ctl vr home open's
+// time, or a dialog of a window in VR: a panel of its own too. Not Carbonian's own windows (areas, sheets), nor a
+// dialog of a window on the screens. `parent`: -1 none, 0 a window on the screens, else its VR panel.
+int xr_claim(struct shell *shell, pid_t pid, const char *app_id, int parent) {
 	if (home.fd < 0 || pid <= 0) return 0;
 	for (pid_t p = pid, depth = 0; p > 1 && depth < 64; p = parent_pid(p), depth++) {
 		for (int i = PANEL_FIRST_OWN; i < PANEL_KEYBOARD; i++) {
@@ -273,7 +281,26 @@ int xr_claim(struct shell *shell, pid_t pid) {
 			return 0;   // no room: an ordinary window
 		}
 	}
+	if (parent == 0) return 0;
+	bool asked = now_ms() < home.claim_until;
+	bool ours = app_id != NULL && strncmp(app_id, "carbonian", 9) == 0;
+	if (parent < 0 && (ours || !(asked || mouse_vr()))) return 0;
+	for (int j = PANEL_FIRST_OWN; j < PANEL_KEYBOARD; j++) {
+		if (home.own[j].used) continue;
+		int from = parent > 0 ? parent : home.last_own > 0 && home.own[home.last_own].used ? home.last_own : j;
+		home.own[j] = (struct own){.used = true, .from = from};
+		if (asked) home.claim_until = 0;
+		wlr_log(WLR_INFO, "vr home: %s (pid %d) to VR, panel %d", app_id ? app_id : "a window", (int)pid, j);
+		return j;
+	}
 	return 0;
+}
+
+// carbonian-ctl vr home open CMD: started, and its window (the next one to come, within 20 s) shown in VR
+bool xr_home_open(const char *cmd) {
+	if (home.fd < 0) return false;
+	home.claim_until = now_ms() + 20000;
+	return spawn(cmd) > 0;
 }
 
 void xr_panel_mapped(struct toplevel *toplevel) {
@@ -336,6 +363,7 @@ static void keyboard_to(struct shell *shell, int p) {
 		if (p >= PANEL_FIRST_OWN && p < PANEL_KEYBOARD) top = home.own[p].top;
 	}
 	if (top != NULL && top->xdg_toplevel != NULL && top->xdg_toplevel->base->surface->mapped) focus_toplevel(top);
+	if (p >= PANEL_FIRST_OWN && p < PANEL_KEYBOARD) home.last_own = p;
 }
 
 // a button on the panel pointed at (a controller's trigger, or the mouse's in the space): a press gives that panel the

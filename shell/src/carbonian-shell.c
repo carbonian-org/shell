@@ -3552,7 +3552,14 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 		wl_client_get_credentials(wl_resource_get_client(toplevel->xdg_toplevel->resource), &pid, NULL, NULL);
 		toplevel->pid = pid;
 		toplevel->floating = toplevel->shell->child != 0 && pid != toplevel->shell->child;
-		toplevel->vr_panel = xr_claim(toplevel->shell, pid);
+		// its parent: none, on the screens, or in VR (its panel)
+		int parent = -1;
+		struct wlr_xdg_toplevel *xp = toplevel->xdg_toplevel->parent;
+		if (xp != NULL && xp->base->data != NULL) {
+			struct toplevel *pt = ((struct wlr_scene_tree *)xp->base->data)->node.data;
+			parent = pt != NULL && pt->vr_panel > 0 ? pt->vr_panel : 0;
+		}
+		toplevel->vr_panel = xr_claim(toplevel->shell, pid, toplevel->xdg_toplevel->app_id, parent);
 		if (toplevel->vr_panel > 0) {   // shows in VR only: not on any screen, its own size
 			toplevel->floating = true;
 			toplevel->out = NULL;
