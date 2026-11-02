@@ -1,10 +1,15 @@
 carbonian-shell (0.24.79) unstable; urgency=medium
 
-  * carbonian-ctl vr home animate WORDS: animations on the home's last model touched (spin, bob, move, pulse,
-    orbit, path, stop), sent to the home as an ANIMATE message.
   * Windows to VR though their process is not a VR terminal's: while the mouse is in VR (VS Code and other apps
     already running hand the request to their own process), a dialog of a window in VR, and carbonian-ctl vr
     home open COMMAND (its next window within 20 s). Not Carbonian's own windows, nor dialogs of desktop windows.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 02 Nov 2026 01:10:00 -0300
+
+carbonian-shell (0.24.78) unstable; urgency=medium
+
+  * carbonian-ctl vr home animate WORDS: animations on the home's last model touched (spin, bob, move, pulse,
+    orbit, path, stop), sent to the home as an ANIMATE message.
 
  -- Carbonian Build <carbonian@localhost>  Mon, 02 Nov 2026 00:35:00 -0300
 
