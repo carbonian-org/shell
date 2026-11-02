@@ -17,7 +17,8 @@ void xr_home_stop(void);
 bool xr_home_view(const char *path, bool real);   // a 3D file in the home (real: at its size, metres)
 void xr_home_pin(bool on);
 void xr_home_reload(void);
-void xr_home_floor(void);                          // the floor measured: where the lower controller lies (on the floor)                         // vr-home.conf read again (it also is when it changes)
+void xr_home_floor(void);
+bool xr_home_animate(const char *words);           // the last model touched animated: spin 30deg/s, bob 5cm 4s, pulse 10% 2s, stop                          // the floor measured: where the lower controller lies (on the floor)                         // vr-home.conf read again (it also is when it changes)
 // exclusive (the screens say "look in the headset", all input the home's) or hybrid (the screens live, the mouse
 // in VR or here, Super+Esc); mode: 0 hybrid, 1 exclusive, 2 auto (exclusive while the headset is worn)
 void xr_home_mode(struct shell *shell, int mode);

@@ -362,6 +362,15 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 			}
 			else if (strcmp(what, "reload") == 0) xr_home_reload();
 			else if (strcmp(what, "floor") == 0) xr_home_floor();
+			else if (strcmp(what, "animate") == 0) {
+				// animate WORDS: the rest of the line (spin 30deg/s [x|y|z], bob 5cm 4s, move DX DY DZ 6s, pulse 10% 2s, stop)
+				char *rest = save != NULL ? save : "";
+				while (*rest == ' ' || *rest == '\t') rest++;
+				size_t len = strlen(rest);
+				while (len > 0 && (rest[len - 1] == '\r' || rest[len - 1] == '\n' || rest[len - 1] == ' ')) rest[--len] = 0;
+				if (len == 0) return "error: vr home animate spin 30deg/s | bob 5cm 4s | move DX DY DZ 6s | pulse 10% 2s | stop";
+				if (!xr_home_animate(rest)) return "error: the VR home is not on";
+			}
 			else if (strcmp(what, "pin") == 0) xr_home_pin(true);
 			else if (strcmp(what, "unpin") == 0) xr_home_pin(false);
 			else if (strcmp(what, "view") == 0) {
@@ -403,7 +412,7 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 				if (w == NULL) return "error: vr home scale WIDTH (metres)";
 				xr_home_scale(strtof(w, NULL));
 			}
-			else return "error: vr home on, off, recenter, scale WIDTH, play [MODE] FILE, stop, view [--real] FILE, pin, unpin, mode [hybrid|exclusive|auto|toggle], mouse [on|off|toggle], reload or floor";
+			else return "error: vr home on, off, recenter, scale WIDTH, play [MODE] FILE, stop, view [--real] FILE, pin, unpin, mode [hybrid|exclusive|auto|toggle], mouse [on|off|toggle], reload, floor or animate WORDS";
 		}
 		return xr_home_active() ? "ok home on" : "ok home off";
 	}

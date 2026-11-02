@@ -160,7 +160,7 @@ The curve is in
 \fBhints\fR [\fBon\fR|\fBoff\fR]
 The key hints shown when Super is held alone.
 .TP
-\fBvr home\fR [\fBon\fR|\fBoff\fR|\fBrecenter\fR|\fBscale\fR \fIWIDTH\fR|\fBplay\fR [\fIMODE\fR] \fIFILE\fR|\fBstop\fR|\fBview\fR [\fB\-\-real\fR] \fIFILE\fR|\fBpin\fR|\fBunpin\fR|\fBmode\fR [\fIMODE\fR]|\fBmouse\fR [\fBon\fR|\fBoff\fR|\fBtoggle\fR]|\fBreload\fR]
+\fBvr home\fR [\fBon\fR|\fBoff\fR|\fBrecenter\fR|\fBscale\fR \fIWIDTH\fR|\fBplay\fR [\fIMODE\fR] \fIFILE\fR|\fBstop\fR|\fBview\fR [\fB\-\-real\fR] \fIFILE\fR|\fBpin\fR|\fBunpin\fR|\fBmode\fR [\fIMODE\fR]|\fBmouse\fR [\fBon\fR|\fBoff\fR|\fBtoggle\fR]|\fBreload\fR|\fBanimate\fR \fIWORDS\fR]
 The shell in VR: the main terminal as a curved panel in the headset over a floor in the palette
 (carbonian\-vr\-home). \fBrecenter\fR puts it back in front of the head, \fBscale\fR sets its width in metres.
 \fBplay\fR shows a video in the headset only (never on the desktop): \fIMODE\fR is \fBauto\fR (from the
@@ -172,6 +172,14 @@ metre (\fB\-\-real\fR: its units are metres): the mouse's drag turns it, the whe
 takes it away; a controller's grip holds it, both grips size it. \fBpin\fR makes the last model touched a
 decoration (the mouse and the grip leave it alone; a grip held a second, or the middle button, or \fBunpin\fR,
 lets it loose). The models stay where they were put, in ~/.config/carbonian/vr\-scene.conf.
+\fBanimate\fR \fIWORDS\fR animates the last model touched: \fBspin 30deg/s\fR [\fBx\fR|\fBy\fR|\fBz\fR],
+\fBbob 5cm 4s\fR, \fBmove\fR \fIDX DY DZ PERIOD\fR, \fBpulse 10% 2s\fR, \fBorbit\fR \fIA PERIOD\fR [\fBecc\fR,
+\fBperi\fR, \fBtilt\fR, \fBnode\fR, \fBphase\fR, \fBaround\fR \fINAME\fR], \fBpath\fR \fIPERIOD X Y Z ...\fR
+[\fBbounce\fR] [\fBface\fR], \fBstop\fR (periods in s, min, h, d, y; the scene file's comment, in
+carbonian\-vr\-home\(aqs scene.rs, says them all, with \fBname\fR, \fBglow\fR, \fBsunlit\fR, \fBscenery\fR and
+textures); \fBanimation_speed\fR in
+.BR vr\-home.conf (5)
+runs them all faster, slower or not at all.
 \fBmode\fR [\fBhybrid\fR|\fBexclusive\fR|\fBauto\fR|\fBtoggle\fR] sets how the home shares the machine (see
 .BR vr.conf (5)
 \fBmode\fR); \fBmouse\fR [\fBon\fR|\fBoff\fR|\fBtoggle\fR], in hybrid, puts the mouse in VR or back on the

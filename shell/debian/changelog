@@ -1,3 +1,10 @@
+carbonian-shell (0.24.78) unstable; urgency=medium
+
+  * carbonian-ctl vr home animate WORDS: animations on the home's last model touched (spin, bob, move, pulse,
+    orbit, path, stop), sent to the home as an ANIMATE message.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 02 Nov 2026 00:35:00 -0300
+
 carbonian-shell (0.24.77) unstable; urgency=medium
 
   * The mouse in VR: while the home has the focus its motion is the home's pointer in the space (the desktop's

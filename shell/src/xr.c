@@ -51,7 +51,7 @@ enum { PANEL_TERMINAL, PANEL_WIDGETS, PANEL_MONITOR, PANEL_QUICK, PANEL_HOTSPOT,
 // MSG_MOUSE: the mouse moved (a, b: i32, 1/16 px); MSG_PLAY: a = the path's length, b = the mode, the path following
 // in 16-byte records; MSG_VIEW: as MSG_PLAY, b = 1 at its real size; MSG_PIN: a = 1 pin, 0 unpin
 enum { MSG_PANEL = 7, MSG_PANEL_GONE = 8, MSG_MOUSE = 9, MSG_MOUSE_BUTTON = 10, MSG_MOUSE_AXIS = 11, MSG_PLAY = 12,
-	MSG_STOP = 13, MSG_VIEW = 14, MSG_PIN = 15, MSG_SHM_FRAME = 16, MSG_DMABUF_FRAME = 17, MSG_RELOAD = 18, MSG_FLOOR = 19 };   // MSG_FLOOR: the floor where the lower controller is   // MSG_RELOAD: read vr-home.conf again
+	MSG_STOP = 13, MSG_VIEW = 14, MSG_PIN = 15, MSG_SHM_FRAME = 16, MSG_DMABUF_FRAME = 17, MSG_RELOAD = 18, MSG_FLOOR = 19, MSG_ANIMATE = 20 };   // MSG_ANIMATE: as MSG_PLAY, the text of an animation   // MSG_FLOOR: the floor where the lower controller is   // MSG_RELOAD: read vr-home.conf again
 // the home to the shell: the controllers as a pointer on a panel (c: which); a VR terminal wanted (a: its panel)
 // MSG_KEYBOARD: the keyboard shown (a = 1) or put away; MSG_VIDEO: a = 1 the mouse's buttons and wheel are the home's
 // (a video, a figure, a model); MSG_KEY_FOCUS: a = the panel the home focused (the keyboard goes there)
@@ -935,6 +935,10 @@ static bool send_path(uint32_t kind, const char *path, uint32_t value) {
 // A video for the home to play (it decodes and shows it itself: nothing of it reaches the desktop)
 bool xr_home_play(const char *path, int mode) {
 	return send_path(MSG_PLAY, path, (uint32_t)mode);
+}
+
+bool xr_home_animate(const char *words) {
+	return send_path(MSG_ANIMATE, words, 0);
 }
 
 bool xr_home_view(const char *path, bool real) {
