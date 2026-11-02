@@ -21,6 +21,9 @@
 #include <unistd.h>
 #include <wlr/render/dmabuf.h>
 #include <wlr/render/wlr_texture.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/pass.h>
+#include <wlr/render/drm_format_set.h>
 #include <linux/input-event-codes.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
@@ -344,8 +347,17 @@ static void pointer_at(struct shell *shell, int panel, uint32_t u, uint32_t v) {
 		home.cursor_y = shell->cursor->y;
 		process_cursor_motion(shell, now);
 	} else {
-		if (shell->seat->pointer_state.focused_surface != surface) wlr_seat_pointer_notify_enter(shell->seat, surface, sx, sy);
-		wlr_seat_pointer_notify_motion(shell->seat, now, sx, sy);
+		// the surface under it: a subsurface (Firefox's page) or a popup (a menu) over the window
+		struct wlr_xdg_surface *xs = wlr_xdg_surface_try_from_wlr_surface(surface);
+		double ssx = sx, ssy = sy;
+		struct wlr_surface *under = xs != NULL ? wlr_xdg_surface_surface_at(xs, sx, sy, &ssx, &ssy) : NULL;
+		if (under == NULL) {
+			under = surface;
+			ssx = sx;
+			ssy = sy;
+		}
+		if (shell->seat->pointer_state.focused_surface != under) wlr_seat_pointer_notify_enter(shell->seat, under, ssx, ssy);
+		wlr_seat_pointer_notify_motion(shell->seat, now, ssx, ssy);
 	}
 	wlr_seat_pointer_notify_frame(shell->seat);
 }
@@ -813,13 +825,105 @@ static void zc_done(int panel, uint32_t id) {
 	zc_send(panel);
 }
 
+// a window drawn in more than one surface: subsurfaces (Firefox's page is one) or popups (menus)
+static bool layered(struct wlr_surface *surface) {
+	struct wlr_xdg_surface *xs = wlr_xdg_surface_try_from_wlr_surface(surface);
+	return !wl_list_empty(&surface->current.subsurfaces_above) || !wl_list_empty(&surface->current.subsurfaces_below) ||
+		(xs != NULL && !wl_list_empty(&xs->popups));
+}
+
+static void frame_done_one(struct wlr_surface *s, int sx, int sy, void *data) {
+	wlr_surface_send_frame_done(s, data);
+}
+
+struct layers { uint32_t seq; struct wlr_render_pass *pass; int w, h; };
+
+static void seq_one(struct wlr_surface *s, int sx, int sy, void *data) {
+	struct layers *l = data;
+	l->seq = l->seq * 31u + s->current.seq + (uint32_t)sx * 7u + (uint32_t)sy * 13u;
+}
+
+static void draw_one(struct wlr_surface *s, int sx, int sy, void *data) {
+	struct layers *l = data;
+	struct wlr_texture *t = wlr_surface_get_texture(s);
+	if (t == NULL || s->current.width <= 0 || s->current.height <= 0) return;
+	struct wlr_box dst = {sx, sy, s->current.width, s->current.height};
+	if (dst.x >= l->w || dst.y >= l->h || dst.x + dst.width <= 0 || dst.y + dst.height <= 0) return;
+	wlr_render_pass_add_texture(l->pass, &(struct wlr_render_texture_options){
+		.texture = t, .dst_box = dst, .filter_mode = WLR_SCALE_FILTER_BILINEAR,
+		.blend_mode = WLR_RENDER_BLEND_MODE_PREMULTIPLIED, .transform = s->current.transform,
+	});
+}
+
+static struct wlr_buffer *layer_buf[PANELS];   // a panel's composed picture, on the GPU (kept while its size holds)
+
+// a layered window's surfaces and popups composed on the GPU and read back into the free slot (its main surface's
+// size); false: not done (nothing changed, or the renderer could not)
+static bool compose_panel(struct shell *shell, int panel, struct wlr_surface *surface) {
+	struct wlr_xdg_surface *xs = wlr_xdg_surface_try_from_wlr_surface(surface);
+	int w = surface->current.width, h = surface->current.height;
+	if (xs == NULL || w <= 0 || h <= 0) return false;
+	struct layers l = {.seq = 1, .w = w, .h = h};
+	wlr_xdg_surface_for_each_surface(xs, seq_one, &l);
+	struct pic *pc = &home.pics[panel];
+	if (surface == pc->last_surface && l.seq == pc->last_seq) return false;   // unchanged
+	struct wlr_buffer *buf = layer_buf[panel];
+	if (buf != NULL && (buf->width != w || buf->height != h)) {
+		wlr_buffer_unlock(buf);
+		buf = layer_buf[panel] = NULL;
+	}
+	if (buf == NULL) {
+		uint64_t mods[] = {DRM_FORMAT_MOD_INVALID, DRM_FORMAT_MOD_LINEAR};
+		struct wlr_drm_format fmt = {.format = DRM_FORMAT_ARGB8888, .len = 2, .capacity = 2, .modifiers = mods};
+		buf = wlr_allocator_create_buffer(shell->allocator, w, h, &fmt);
+		if (buf == NULL) return false;
+		wlr_buffer_lock(buf);
+		wlr_buffer_drop(buf);   // alive while locked
+		layer_buf[panel] = buf;
+	}
+	l.pass = wlr_renderer_begin_buffer_pass(shell->renderer, buf, NULL);
+	if (l.pass == NULL) return false;
+	wlr_render_pass_add_rect(l.pass, &(struct wlr_render_rect_options){
+		.box = {0, 0, w, h}, .color = {0, 0, 0, 1}, .blend_mode = WLR_RENDER_BLEND_MODE_NONE});
+	wlr_xdg_surface_for_each_surface(xs, draw_one, &l);
+	if (!wlr_render_pass_submit(l.pass) || !buffer_for(panel, w, h)) return false;
+	struct wlr_texture *tex = wlr_texture_from_buffer(shell->renderer, buf);
+	if (tex == NULL) return false;
+	int slot = pc->next_slot;
+	uint8_t *dst = pc->map + (size_t)slot * w * h * 4;
+	bool ok = wlr_texture_read_pixels(tex, &(struct wlr_texture_read_pixels_options){
+		.data = dst, .format = DRM_FORMAT_ARGB8888, .stride = (uint32_t)w * 4, .src_box = {0, 0, w, h}});
+	wlr_texture_destroy(tex);
+	if (!ok) return false;
+	for (size_t i = 0; i < (size_t)w * h; i++) dst[i * 4 + 3] = 0xff;   // opaque
+	if (send_msg4(MSG_FRAME, (uint32_t)slot, 0, (uint32_t)panel, -1)) {
+		pc->next_slot = 1 - slot;
+		pc->last_surface = surface;
+		pc->last_seq = l.seq;
+	}
+	return true;
+}
+
 // a panel's picture, when its surface changed, into the free slot
 static void read_panel(struct shell *shell, int panel, const struct timespec *now) {
 	struct wlr_surface *surface = panel_surface(shell, panel);
 	if (surface == NULL) return;
 	// an area hidden on the monitor gets no frame callbacks from the scene: the home asks it to keep drawing; so does
-	// the main terminal while the screens are covered by "look in the headset" (exclusive)
-	if (panel != PANEL_TERMINAL || home.exclusive) wlr_surface_send_frame_done(surface, now);
+	// the main terminal while the screens are covered by "look in the headset" (exclusive); every surface of a
+	// window of its own (its subsurfaces and popups too: Firefox's page waits for its own)
+	struct wlr_xdg_surface *xs = wlr_xdg_surface_try_from_wlr_surface(surface);
+	if (panel >= PANEL_FIRST_OWN && xs != NULL) wlr_xdg_surface_for_each_surface(xs, frame_done_one, (void *)now);
+	else if (panel != PANEL_TERMINAL || home.exclusive) wlr_surface_send_frame_done(surface, now);
+	if (panel >= PANEL_FIRST_OWN && layered(surface)) {
+		zc_track(panel, NULL);   // no zero copy: its picture is several surfaces
+		zc[panel].shared = false;
+		compose_panel(shell, panel, surface);
+		return;
+	}
+	if (layer_buf[panel] != NULL) {
+		wlr_buffer_unlock(layer_buf[panel]);
+		layer_buf[panel] = NULL;
+	}
 	zc_track(panel, surface);
 	if (zc[panel].shared) return;   // its buffers go to the home as they come (zero copy)
 	struct pic *pc = &home.pics[panel];

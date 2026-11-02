@@ -3,6 +3,9 @@ carbonian-shell (0.24.79) unstable; urgency=medium
   * Windows to VR though their process is not a VR terminal's: while the mouse is in VR (VS Code and other apps
     already running hand the request to their own process), a dialog of a window in VR, and carbonian-ctl vr
     home open COMMAND (its next window within 20 s). Not Carbonian's own windows, nor dialogs of desktop windows.
+  * A VR window drawn in several surfaces (Firefox's page is a subsurface; menus are popups) composed on the GPU
+    and read back, its every surface sent frame callbacks (the page kept drawing), the pointer to the surface
+    under it.
 
  -- Carbonian Build <carbonian@localhost>  Mon, 02 Nov 2026 01:10:00 -0300
 
