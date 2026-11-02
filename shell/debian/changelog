@@ -1,3 +1,10 @@
+carbonian-shell (0.24.80) unstable; urgency=medium
+
+  * carbonian-quick runs carbonian-widget quick, the quick settings panel in Rust (carbonian-widget, carbonian
+    13.0+carbonian2), not the Python /usr/lib/carbonian/quick-settings; Depends carbonian-widget.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 02 Nov 2026 12:00:29 -0300
+
 carbonian-shell (0.24.79) unstable; urgency=medium
 
   * Windows to VR though their process is not a VR terminal's: while the mouse is in VR (VS Code and other apps

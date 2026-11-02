@@ -1,5 +1,5 @@
 #!/bin/sh
-# Carbonian quick settings: tmux session "quick" running the panel (/usr/lib/carbonian/quick-settings);
+# Carbonian quick settings: tmux session "quick" running the panel (carbonian-widget quick, from the carbonian-widget package);
 # carbonian-shell shows a terminal on it over the status line's right end (Super+A, Ctrl+Alt+A, a
 # click on the system figures in the status line, four fingers tapped on a touchpad).
 #   carbonian-quick [toggle]   open or close it (asks carbonian-shell: carbonian-ctl quick)
@@ -8,7 +8,7 @@
 set -u
 ensure() {
 	tmux has-session -t quick 2>/dev/null && return 0
-	tmux new-session -d -s quick -n quick -x 64 -y 32 /usr/lib/carbonian/quick-settings
+	tmux new-session -d -s quick -n quick -x 64 -y 32 carbonian-widget quick
 	tmux set -t quick status off \; set -t quick destroy-unattached off \
 		\; set -w -t quick: remain-on-exit on \; set-hook -t quick pane-died 'run-shell -b "carbonian-respawn #{pane_id}"'
 }
