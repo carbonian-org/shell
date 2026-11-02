@@ -1,3 +1,11 @@
+carbonian-shell (0.24.82) unstable; urgency=medium
+
+  * carbonian-ctl describe: every verb of the control socket as JSON (verb, arguments, help, tier: read,
+    change or confirm; what it does with no argument), from the new src/ctl-verbs.h, without a running shell.
+    carbonian-mcp makes its tools from it. tests/ctl-verbs.sh checks the table against ctl.c.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 02 Nov 2026 17:40:00 -0300
+
 carbonian-shell (0.24.81) unstable; urgency=medium
 
   * carbonian-quick runs carbonian-quick-settings: the widgets and the quick settings are a binary each now

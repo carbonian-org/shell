@@ -3,6 +3,7 @@
 foreach t : ['test_anim']
   test(t, executable(t, 'unit' / t + '.c', dependencies: libm), suite: 'unit')
 endforeach
+test('ctl-verbs', find_program('ctl-verbs.sh'), suite: 'unit', env: {'SRC_DIR': meson.project_source_root()})
 test('quick', find_program('run.sh'), args: ['quick'], suite: 'net', timeout: 600, is_parallel: false,
   env: {'SRC_DIR': meson.project_source_root()})
 

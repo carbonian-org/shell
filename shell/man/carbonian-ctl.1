@@ -109,6 +109,19 @@ then.
 .IP
 .B carbonian\-ctl watch
 prints the lines as they come and runs until the shell closes the connection or it is killed.
+.TP
+.B describe
+Every verb, its arguments, a line of help, its tier
+.RB ( read ,
+.BR change ,
+or
+.BR confirm :
+a person should say yes first) and what it does with no argument, as JSON.
+It does not need a running shell: the table is built into
+.B carbonian-ctl
+(and checked against the shell by its tests).
+.BR carbonian-mcp (1)
+makes its tools from it.
 .SS Looks
 .TP
 \fBpalette\fR

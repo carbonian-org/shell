@@ -6,6 +6,7 @@
 //   carbonian-ctl palette        read the palette again (carbonian-palette does it)
 //   carbonian-ctl state          what is open
 //   carbonian-ctl watch          the state line now, then again at each change (until killed or the shell goes)
+//   carbonian-ctl describe       every verb as JSON (ctl-verbs.h; no shell needed): what carbonian-mcp is made from
 // CARBONIAN_SHELL_SOCK names another socket (the login screen's, for one).
 #define _GNU_SOURCE   // realpath, PATH_MAX
 #include <limits.h>
@@ -17,9 +18,45 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "ctl-verbs.h"
+
+static void json_string(const char *s) {
+	putchar('"');
+	for (; *s; s++) {
+		unsigned char c = (unsigned char)*s;
+		if (c == '"' || c == '\\') printf("\\%c", c);
+		else if (c == '\t') fputs("\\t", stdout);
+		else if (c < 0x20) printf("\\u%04x", c);
+		else putchar(c);
+	}
+	putchar('"');
+}
+
+// {"verbs":[{"verb":..,"args":..,"help":..,"tier":..,"bare":..,"internal":false},...]}
+static int describe(void) {
+	fputs("{\"verbs\":[", stdout);
+	for (size_t i = 0; i < sizeof ctl_verbs / sizeof ctl_verbs[0]; i++) {
+		const struct ctl_verb *v = &ctl_verbs[i];
+		fputs(i ? ",\n{\"verb\":" : "\n{\"verb\":", stdout);
+		json_string(v->verb);
+		fputs(",\"args\":", stdout);
+		json_string(v->args);
+		fputs(",\"help\":", stdout);
+		json_string(v->help);
+		fputs(",\"tier\":", stdout);
+		json_string(v->tier);
+		fputs(",\"bare\":", stdout);
+		json_string(v->bare);
+		printf(",\"internal\":%s}", v->internal ? "true" : "false");
+	}
+	fputs("\n]}\n", stdout);
+	return 0;
+}
+
 int main(int argc, char **argv) {
+	if (argc == 2 && strcmp(argv[1], "describe") == 0) return describe();
 	if (argc < 2) {
-		fprintf(stderr, "usage: carbonian-ctl widgets|drawer|quick|launcher|hotspot|monitor|overview [open|close] | widgets|drawer|quick|launcher|hotspot|monitor reload | palette | display [extend|mirror|internal|external|next|primary NAME] | hints [on|off] | touchpad [on|off|toggle] | filter [off|grayscale|eink|sepia|invert|next] | style [off|scanlines|soft|crt|aperture|phosphor|next] | rules [reload] | state | watch\n");
+		fprintf(stderr, "usage: carbonian-ctl widgets|drawer|quick|launcher|hotspot|monitor|overview [open|close] | widgets|drawer|quick|launcher|hotspot|monitor reload | palette | display [extend|mirror|internal|external|next|primary NAME] | hints [on|off] | touchpad [on|off|toggle] | filter [off|grayscale|eink|sepia|invert|next] | style [off|scanlines|soft|crt|aperture|phosphor|next] | rules [reload] | state | watch | describe (carbonian-ctl describe: every verb)\n");
 		return 2;
 	}
 	struct sockaddr_un addr = {.sun_family = AF_UNIX};
