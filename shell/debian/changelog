@@ -1,3 +1,10 @@
+carbonian-shell (0.24.84) unstable; urgency=medium
+
+  * ctl-verbs.h: lock says it locks the screen, power that it only darkens the screens (nothing locked): the
+    voice lab's model took "bloqueia a tela" for power off.
+
+ -- Carbonian Build <carbonian@localhost>  Mon, 02 Nov 2026 19:10:00 -0300
+
 carbonian-shell (0.24.83) unstable; urgency=medium
 
   * /usr/share/carbonian/mcp/carbonian-shell.json: carbonian-mcp's tools for the shell's programs
