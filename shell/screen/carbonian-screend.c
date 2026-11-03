@@ -20,7 +20,7 @@
  * endian of length, 40 bytes of header (frame id u32, the time in ns u64, 28 zero bytes), one H.264 access unit.
  */
 #define _GNU_SOURCE
-#include "nvenc.h"
+#include "enc.h"
 
 #include "ext-image-capture-source-v1-client-protocol.h"
 #include "ext-image-copy-capture-v1-client-protocol.h"
@@ -65,6 +65,7 @@ static bool g_debug;
 static uint32_t g_fps = 60, g_bitrate = 25000000;
 static bool g_cursor = true;   // the pointer is drawn into the picture (without it the mouse vanishes on the extra screen); cursor off in screen.conf, or --cursor off
 static bool g_tether;          // the network way (USB tethering): for development, off unless `tether on` / --tether
+static const char *g_encoder = "auto";   // screen.conf `encoder auto|nvenc|v4l2`
 static bool g_usb = true;      // --usb off / usb off in screen.conf: the accessory is not looked for
 static const char *g_fixed_host;   // --host: one device at this address, no watching of the interfaces (tests)
 
@@ -214,7 +215,9 @@ struct dev {
 	struct zwlr_virtual_pointer_v1 *ptr;
 	bool down;
 	int finger;
-	struct phone_nvenc *enc;
+	struct enc *enc;
+	const struct enc_ops *ops;      // the backend that opened it (enc.h)
+	char app_codecs[64];            // what the app decodes, from its hello ("h264" when it says nothing)
 	uint32_t id_n;
 	uint8_t *au;
 	size_t au_cap;
@@ -603,7 +606,7 @@ static void encode_buf(struct dev *d, int i, bool force_idr) {
 		}
 		src = d->conv;
 	}
-	size_t n = phone_nvenc_encode(d->enc, src, (size_t)d->cw * 4, idr, d->id_n, d->au, d->au_cap);
+	size_t n = d->ops->encode(d->enc, src, (size_t)d->cw * 4, idr, d->id_n, d->au, d->au_cap);
 	d->enc_ms += (double)(now_ns() - a) / 1e6;
 	if (n > 0) {
 		pthread_mutex_lock(&d->lock);
@@ -734,7 +737,9 @@ static bool parse_hello(struct dev *d, const char *line) {
 	if (n < 6 || strcmp(tok[0], "hello") != 0) return false;
 	snprintf(d->id, sizeof d->id, "%s", tok[1]);
 	snprintf(d->model, sizeof d->model, "%s", tok[2]);
-	return sscanf(tok[n - 3], "%dx%d", &d->w, &d->h) == 2 && d->w >= 64 && d->h >= 64 && word_ok(d->id);
+	snprintf(d->app_codecs, sizeof d->app_codecs, "h264");   // an app that does not say decodes H.264
+	for (int i = 6; i < n; i++) if (strncmp(tok[i], "codecs=", 7) == 0) snprintf(d->app_codecs, sizeof d->app_codecs, "%s", tok[i] + 7);
+	return sscanf(tok[3], "%dx%d", &d->w, &d->h) == 2 && d->w >= 64 && d->h >= 64 && word_ok(d->id);
 }
 
 // ---- one worker per device ----
@@ -784,7 +789,7 @@ static void teardown(struct dev *d, bool added) {
 		wl_display_flush(d->dpy);
 		wl_display_disconnect(d->dpy);
 	}
-	if (d->enc) phone_nvenc_destroy(d->enc);
+	if (d->enc) d->ops->destroy(d->enc);
 #ifdef HAVE_LIBUSB
 	if (d->usb_key[0]) usb_stop(d);
 #endif
@@ -872,13 +877,32 @@ static bool run_device(struct dev *d) {
 	if (!make_buffers(d)) goto out;
 	int ew = d->cw & ~1, eh = d->ch & ~1;
 	char why[160] = "";
-	d->enc = phone_nvenc_create((uint32_t)ew, (uint32_t)eh, g_fps, g_bitrate, d->shm_fmt != FMT_ABGR8888 && d->shm_fmt != FMT_XBGR8888, why, sizeof why);
+	static const struct enc_ops *const backends[] = {
+#ifdef HAVE_NVENC
+		&enc_nvenc,
+#endif
+		&enc_v4l2,
+	};
+	for (size_t b = 0; b < sizeof backends / sizeof *backends && d->enc == NULL; b++) {
+		const struct enc_ops *o = backends[b];
+		if (strcmp(g_encoder, "auto") != 0 && strcmp(g_encoder, o->name) != 0) continue;
+		if (strstr(d->app_codecs, o->codec) == NULL) {   // a codec the app does not decode: not this one
+			DBG("%s: %s makes %s, the app decodes %s", d->name, o->name, o->codec, d->app_codecs);
+			continue;
+		}
+		why[0] = 0;
+		d->enc = o->create((uint32_t)ew, (uint32_t)eh, g_fps, g_bitrate, d->shm_fmt != FMT_ABGR8888 && d->shm_fmt != FMT_XBGR8888, why, sizeof why);
+		if (d->enc != NULL) { d->ops = o; LOG("%s: encoding %s with %s", d->name, o->codec, o->name); }
+		else DBG("%s: %s: %s", d->name, o->name, why);
+	}
 	if (d->enc == NULL) {
-		LOG("%s: no NVENC: %s", d->name, why);
+		LOG("%s: no encoder (%s, the app decodes %s): %s", d->name, g_encoder, d->app_codecs, why[0] ? why : "none of them opened");
 		goto out;
 	}
 	d->au_cap = 8u << 20;
 	d->au = malloc(d->au_cap);
+	snprintf(line, sizeof line, "codec %s\n", d->ops->codec);
+	ctl_send(d, line);
 	snprintf(line, sizeof line, "size %dx%d\n", ew, eh);
 	ctl_send(d, line);
 	ctl_send(d, "touch on\n");
@@ -1007,6 +1031,7 @@ static void read_conf(const char *path) {
 		char k[40] = "", v[100] = "";
 		if (line[0] == '#' || sscanf(line, "%39s %99s", k, v) != 2) continue;
 		if (strcmp(k, "usb") == 0) g_usb = strcmp(v, "off") != 0;
+		else if (strcmp(k, "encoder") == 0) g_encoder = strcmp(v, "nvenc") == 0 ? "nvenc" : strcmp(v, "v4l2") == 0 ? "v4l2" : "auto";
 		else if (strcmp(k, "tether") == 0) g_tether = strcmp(v, "on") == 0;
 		else if (strcmp(k, "cursor") == 0) g_cursor = strcmp(v, "on") == 0;
 		else if (strcmp(k, "fps") == 0 && atoi(v) > 0) g_fps = (uint32_t)atoi(v);

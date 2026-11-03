@@ -68,12 +68,12 @@ foreach p : [
     command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
 endforeach
 
-# carbonian-screend (screen/): phones and tablets on a USB cable as more screens. Needs ffnvcodec's headers (NVENC is opened at run time);
-# without them it is not built, so the other ports lose nothing.
+# carbonian-screend (screen/): phones and tablets on a USB cable as more screens. Built wherever wayland-client is; its encoders are NVENC (ffnvcodec's
+# headers, opened at run time) and V4L2 (the Pi's VideoCore).
 ffnvcodec = dependency('ffnvcodec', required: false)
-if ffnvcodec.found()
-  wayland_client = dependency('wayland-client')
-  screen_src = ['screen/carbonian-screend.c', 'screen/nvenc.c']
+wayland_client = dependency('wayland-client', required: false)
+if wayland_client.found()
+  screen_src = ['screen/carbonian-screend.c', 'screen/enc.c', 'screen/enc_v4l2.c']
   foreach p : [
       [protodir / 'staging/ext-image-capture-source/ext-image-capture-source-v1.xml', 'ext-image-capture-source-v1'],
       [protodir / 'staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml', 'ext-image-copy-capture-v1'],
@@ -85,8 +85,13 @@ if ffnvcodec.found()
     screen_src += custom_target(p[1] + '-protocol.c', input: p[0], output: p[1] + '-protocol.c',
       command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
   endforeach
-  screen_deps = [wayland_client, ffnvcodec, dependency('threads')]
+  screen_deps = [wayland_client, dependency('threads')]
   screen_args = []
+  if ffnvcodec.found()   # NVIDIA's encoder (amd64); a machine without it uses the V4L2 one (the Pi's) or none
+    screen_src += 'screen/nvenc.c'
+    screen_deps += ffnvcodec
+    screen_args += '-DHAVE_NVENC'
+  endif
   libusb = dependency('libusb-1.0', required: false)   # the USB accessory transport; without it only the network one is built
   if libusb.found()
     screen_deps += libusb

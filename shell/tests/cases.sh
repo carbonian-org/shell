@@ -197,6 +197,7 @@ case_screend() {
 	msgs=$(sed -n 's/.*msgs=\([0-9]*\).*/\1/p' "$res" 2>/dev/null); idr=$(sed -n 's/.*idr=\([0-9]*\).*/\1/p' "$res" 2>/dev/null)
 	[ "${msgs:-0}" -ge 1 ] || fail "screend: no picture reached the device: $(cat "$res" 2>/dev/null) / $(tail -n 8 "$work/screend.log")"
 	[ "${idr:-0}" -ge 1 ] || fail "screend: no key frame arrived: $(cat "$res" 2>/dev/null)"
+	grep -q "codec=h264" "$res" 2>/dev/null || fail "screend: the codec was not negotiated: $(cat "$res" 2>/dev/null)"
 	echo "  $(cat "$res" 2>/dev/null)"
 	expect screen add last 640x480
 	check_log screend

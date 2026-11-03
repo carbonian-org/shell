@@ -5,7 +5,7 @@ Writes its findings to the file given as argument when it is told TERM."""
 import signal, socket, struct, sys, threading, time
 
 out = sys.argv[1]
-state = {"msgs": 0, "idr": 0, "bytes": 0, "size": "", "touch": False, "hello": 0, "first_header_ok": False}
+state = {"codec": "", "msgs": 0, "idr": 0, "bytes": 0, "size": "", "touch": False, "hello": 0, "first_header_ok": False}
 lock = threading.Lock()
 
 def serve(port, fn):
@@ -23,7 +23,9 @@ def ctl(c):
         t = line.split()
         if t == ["hello"]:
             state["hello"] += 1
-            f.write("hello fa5e0001 FakePad 800x600 0 landscape\n"); f.flush()
+            f.write("hello fa5e0001 FakePad 800x600 0 landscape codecs=h264,hevc\n"); f.flush()
+        elif t[:1] == ["codec"]:
+            state["codec"] = t[1]; f.write("ok\n"); f.flush()
         elif t[:1] == ["size"]:
             state["size"] = t[1]; f.write("ok\n"); f.flush()
         elif t == ["touch", "on"]:
