@@ -236,6 +236,33 @@ Make that screen the main one (the one with the status line and the panels);
 lets the shell choose.
 The choice is kept per set of connected screens in ~/.config/carbonian/displays.
 .TP
+\fBscreen\fR [\fBlist\fR]
+Tell the virtual screens (made by
+.BR "screen add" ),
+one line each:
+.B screen tablet 1280x800@1920,0 right\-of=eDP\-1 scale=1 on
+(name, size, place in the layout, the screen it was put beside, scale, on or off).
+.TP
+.BI "screen add " NAME " " WxH " [right\-of " OUTPUT "] [scale " S ]
+Make a virtual screen of that size in pixels (64 to 8192): an output the compositor draws but no monitor shows,
+for a phone or a tablet used as one more screen.
+It is a screen like the others: in extend mode it has a terminal of its own, and windows move to it.
+It goes to the right of
+.I OUTPUT
+(a screen's name, as
+.B display
+lists it), or after the last screen.
+If
+.I NAME
+is a name or a device id in
+.BR screens.conf (5),
+that line gives the place and the scale the command does not.
+Answers
+.BR "ok added tablet 1280x800" .
+.TP
+.BI "screen remove " NAME
+Take a virtual screen away; its windows go to the main screen.
+.TP
 \fBscale\fR [\fISCREEN\fR] [\fI1\fR|\fI1.25\fR|\fI1.5\fR|\fI1.75\fR|\fI2\fR|\fBnext\fR]
 The scale of a screen (the one in use if none is named).
 Any number from 0.5 to 4 is taken;

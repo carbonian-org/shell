@@ -1,0 +1,248 @@
+// Virtual screens: `carbonian-ctl screen add NAME WxH [right-of OUTPUT] [scale S]`, `screen remove NAME`,
+// `screen list`, and screens.conf. A virtual screen is an output of a wlr_headless_backend added to the
+// multi backend the first time one is asked for; it is a screen like any other (a terminal of its own
+// in extend mode, windows that move to it, the layout), only placed by screens.conf or the command.
+//
+// Owners (architecture.md S1 to S3): the headless backend is owned by the multi backend once added (it
+// is destroyed with it, shell->headless only remembers it). Each struct vscreen is allocated in
+// vscreen_add and freed by its own destroy listener, which is on the output's events.destroy and
+// removes itself; vscreen_finish (main(), before the backend goes) destroys the outputs still there,
+// so no listener of this module is left for wlroots 0.20 to assert on. The module has no timer and
+// no buffer.
+#define _POSIX_C_SOURCE 200809L
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wayland-server-core.h>
+#include <wlr/backend.h>
+#include <wlr/backend/headless.h>
+#include <wlr/backend/multi.h>
+#include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_output_layout.h>
+#include <wlr/util/log.h>
+
+#include "screens.h"
+#include "shell.h"
+
+#define VSCREEN_MAX 8
+#define NAME_LEN 32
+
+struct vscreen {
+	struct wl_list link;
+	char name[NAME_LEN];
+	char rel[NAME_LEN];        // "right-of": the output it goes beside (empty: after the last one)
+	float scale;
+	struct wlr_output *out;
+	struct wl_listener destroy;
+};
+
+static struct wl_list vscreens = {&vscreens, &vscreens};
+static struct vscreen *pending;   // the one vscreen_add is making: handle_new_output runs inside it
+
+// ---- screens.conf: `screen NAME ID right-of OUTPUT scale S` (the user's file last, it wins) ----
+
+struct conf_line {
+	char name[NAME_LEN], id[64], rel[NAME_LEN];
+	float scale;
+	bool found;
+};
+
+static void conf_read(const char *path, const char *key, struct conf_line *c) {
+	FILE *f = path[0] ? fopen(path, "r") : NULL;
+	if (f == NULL) return;
+	char line[400];
+	while (fgets(line, sizeof line, f)) {
+		char *save = NULL, *tok = strtok_r(line, " \t\r\n", &save);
+		if (tok == NULL || tok[0] == '#' || strcmp(tok, "screen") != 0) continue;
+		char *name = strtok_r(NULL, " \t\r\n", &save), *id = strtok_r(NULL, " \t\r\n", &save);
+		if (name == NULL || id == NULL || (strcmp(name, key) != 0 && strcmp(id, key) != 0)) continue;
+		memset(c, 0, sizeof *c);
+		c->found = true;
+		c->scale = 1;
+		snprintf(c->name, sizeof c->name, "%s", name);
+		snprintf(c->id, sizeof c->id, "%s", id);
+		char *k;
+		while ((k = strtok_r(NULL, " \t\r\n", &save)) != NULL) {
+			char *v = strtok_r(NULL, " \t\r\n", &save);
+			if (v == NULL) break;
+			if (strcmp(k, "right-of") == 0) snprintf(c->rel, sizeof c->rel, "%s", v);
+			else if (strcmp(k, "scale") == 0) {
+				float s = strtof(v, NULL);
+				if (s >= 0.5f && s <= 4) c->scale = s;
+			}
+		}
+	}
+	fclose(f);
+}
+
+static void conf_find(const char *key, struct conf_line *c) {
+	memset(c, 0, sizeof *c);
+	c->scale = 1;
+	char user[512] = "";
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/screens.conf", xdg);
+	else if (home) snprintf(user, sizeof user, "%s/.config/carbonian/screens.conf", home);
+	conf_read("/etc/carbonian/screens.conf", key, c);
+	conf_read(user, key, c);
+}
+
+// ---- the screens ----
+
+static struct vscreen *by_name(const char *name) {
+	struct vscreen *v;
+	wl_list_for_each(v, &vscreens, link) if (strcmp(v->name, name) == 0) return v;
+	return NULL;
+}
+
+static void vscreen_destroyed(struct wl_listener *listener, void *data) {
+	struct vscreen *v = wl_container_of(listener, v, destroy);
+	wl_list_remove(&v->destroy.link);
+	wl_list_remove(&v->link);
+	if (pending == v) pending = NULL;
+	free(v);
+}
+
+bool vscreen_claim(struct shell *shell, struct wlr_output *o, float *scale) {
+	if (pending == NULL || shell->headless == NULL || o->backend != shell->headless) return false;
+	struct vscreen *v = pending;
+	pending = NULL;
+	v->out = o;
+	wlr_output_set_name(o, v->name);
+	v->destroy.notify = vscreen_destroyed;
+	wl_signal_add(&o->events.destroy, &v->destroy);
+	*scale = v->scale;
+	return true;
+}
+
+static bool valid_name(const char *s) {
+	size_t n = strlen(s);
+	if (n == 0 || n >= NAME_LEN) return false;
+	for (size_t i = 0; i < n; i++) if (!isalnum((unsigned char)s[i]) && s[i] != '-' && s[i] != '_') return false;
+	return true;
+}
+
+static struct output *output_named(struct shell *shell, const char *name) {
+	struct output *o;
+	wl_list_for_each(o, &shell->outputs, link) if (strcmp(o->wlr_output->name, name) == 0) return o;
+	return NULL;
+}
+
+static const char *vscreen_add(struct shell *shell, const char *name, const char *size, char **save, char *out, size_t n) {
+	int w, h;
+	char junk;
+	if (name == NULL || size == NULL || sscanf(size, "%dx%d%c", &w, &h, &junk) != 2 || w < 64 || h < 64 || w > 8192 || h > 8192)
+		return "error: screen add NAME WxH [right-of OUTPUT] [scale S]";
+	struct conf_line c;
+	conf_find(name, &c);
+	const char *real = c.found ? c.name : name;   // named by its device id: screens.conf gives the name
+	if (!valid_name(real)) return "error: a name is letters, digits, - and _ (31 at most)";
+	if (by_name(real) != NULL || output_named(shell, real) != NULL) return "error: that name is a screen already";
+	if (wl_list_length(&vscreens) >= VSCREEN_MAX) return "error: too many virtual screens";
+	char rel[NAME_LEN] = "";
+	float scale = c.scale;
+	snprintf(rel, sizeof rel, "%s", c.rel);
+	char *k;
+	while ((k = strtok_r(NULL, " \t\r\n", save)) != NULL) {
+		char *v = strtok_r(NULL, " \t\r\n", save);
+		if (v == NULL) return "error: right-of OUTPUT or scale S";
+		if (strcmp(k, "right-of") == 0) {
+			if (strlen(v) >= sizeof rel) return "error: no such screen";
+			snprintf(rel, sizeof rel, "%s", v);
+		} else if (strcmp(k, "scale") == 0) {
+			scale = strtof(v, NULL);
+			if (scale < 0.5f || scale > 4) return "error: a scale from 0.5 to 4";
+		} else {
+			return "error: right-of OUTPUT or scale S";
+		}
+	}
+	if (rel[0] && output_named(shell, rel) == NULL) return "error: right-of: no such screen";
+
+	if (shell->headless == NULL) {
+		struct wl_event_loop *loop = wl_display_get_event_loop(shell->display);
+		struct wlr_backend *hb = wlr_headless_backend_create(loop);
+		if (hb == NULL) return "error: the headless backend could not be made";
+		if (!wlr_multi_backend_add(shell->backend, hb)) {
+			wlr_backend_destroy(hb);
+			return "error: the headless backend could not be added";
+		}
+		// the multi backend started long ago and does not start what is added to it
+		if (!wlr_backend_start(hb)) {
+			wlr_multi_backend_remove(shell->backend, hb);
+			wlr_backend_destroy(hb);
+			return "error: the headless backend would not start";
+		}
+		shell->headless = hb;
+	}
+	struct vscreen *v = calloc(1, sizeof *v);
+	if (v == NULL) return "error: out of memory";
+	snprintf(v->name, sizeof v->name, "%s", real);
+	snprintf(v->rel, sizeof v->rel, "%s", rel);
+	v->scale = scale;
+	wl_list_insert(vscreens.prev, &v->link);   // creation order: a later one can go beside an earlier one
+	pending = v;
+	struct wlr_output *o = wlr_headless_add_output(shell->headless, (unsigned)w, (unsigned)h);
+	if (o == NULL || v->out == NULL) {
+		pending = NULL;
+		wl_list_remove(&v->link);
+		free(v);
+		if (o != NULL) wlr_output_destroy(o);
+		return "error: the screen could not be made";
+	}
+	screens_apply(shell);
+	snprintf(out, n, "ok added %s %dx%d", v->name, w, h);
+	return out;
+}
+
+const char *vscreen_ctl(struct shell *shell, const char *arg, char **save, char *out, size_t n) {
+	if (arg == NULL || strcmp(arg, "list") == 0) {
+		int len = snprintf(out, n, "ok screens=%d", wl_list_length(&vscreens));
+		struct vscreen *v;
+		wl_list_for_each(v, &vscreens, link) {
+			if (len < 0 || (size_t)len >= n) break;
+			struct wlr_box b = {0};
+			bool placed = wlr_output_layout_get(shell->output_layout, v->out) != NULL;
+			if (placed) wlr_output_layout_get_box(shell->output_layout, v->out, &b);
+			len += snprintf(out + len, n - (size_t)len, "\nscreen %s %dx%d@%d,%d right-of=%s scale=%.4g %s", v->name,
+				v->out->width, v->out->height, b.x, b.y, v->rel[0] ? v->rel : "-", v->scale, placed ? "on" : "off");
+		}
+		return out;
+	}
+	if (strcmp(arg, "add") == 0) {
+		char *name = strtok_r(NULL, " \t\r\n", save), *size = strtok_r(NULL, " \t\r\n", save);
+		return vscreen_add(shell, name, size, save, out, n);
+	}
+	if (strcmp(arg, "remove") == 0) {
+		char *name = strtok_r(NULL, " \t\r\n", save);
+		if (name == NULL) return "error: screen remove NAME";
+		struct vscreen *v = by_name(name);
+		if (v == NULL) return "error: no such virtual screen (screen list)";
+		snprintf(out, n, "ok removed %s", name);
+		wlr_output_destroy(v->out);   // its destroy listeners run: ours frees v, the shell's lays out again
+		return out;
+	}
+	return "error: screen add NAME WxH [right-of OUTPUT] [scale S] | remove NAME | list";
+}
+
+void vscreen_place(struct shell *shell, struct output *out, int *x, int *y) {
+	struct vscreen *v;
+	wl_list_for_each(v, &vscreens, link) {
+		if (v->out != out->wlr_output) continue;
+		if (!v->rel[0]) return;
+		struct output *r = output_named(shell, v->rel);
+		if (r == NULL || r == out || wlr_output_layout_get(shell->output_layout, r->wlr_output) == NULL) return;
+		struct wlr_box b = {0};
+		wlr_output_layout_get_box(shell->output_layout, r->wlr_output, &b);
+		*x = b.x + b.width;
+		*y = b.y;
+		return;
+	}
+}
+
+void vscreen_finish(struct shell *shell) {
+	(void)shell;
+	while (!wl_list_empty(&vscreens)) {
+		struct vscreen *v = wl_container_of(vscreens.next, v, link);
+		wlr_output_destroy(v->out);   // vscreen_destroyed takes v off the list
+	}
+}

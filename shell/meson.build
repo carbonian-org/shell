@@ -69,7 +69,7 @@ foreach p : [
 endforeach
 
 executable('carbonian-shell',
-  ['src/xr.c', 'src/vkbd.c', 'src/carbonian-shell.c', 'src/text.c', 'src/canvas.c', 'src/greeter.c', 'src/frame.c', 'src/shutdown.c', 'src/handoff.c', 'src/dock.c', 'src/panes.c', 'src/controls.c', 'src/overview.c', 'src/wallpaper.c', 'src/palette.c', 'src/ime.c', 'src/toasts.c', 'src/style.c', 'src/rules.c', 'src/keyhints.c', 'src/pens.c', 'src/bell.c', 'src/capture.c', 'src/gestures.c', 'src/sheets.c', 'src/ctl.c', 'src/lock.c', 'src/animations.c', 'src/hotcorner.c', 'src/overview_glue.c', 'src/thumbs.c', 'src/slide.c', protocol_headers],
+  ['src/xr.c', 'src/vkbd.c', 'src/carbonian-shell.c', 'src/text.c', 'src/canvas.c', 'src/greeter.c', 'src/frame.c', 'src/shutdown.c', 'src/handoff.c', 'src/dock.c', 'src/panes.c', 'src/controls.c', 'src/overview.c', 'src/wallpaper.c', 'src/palette.c', 'src/ime.c', 'src/toasts.c', 'src/style.c', 'src/rules.c', 'src/keyhints.c', 'src/pens.c', 'src/bell.c', 'src/capture.c', 'src/gestures.c', 'src/sheets.c', 'src/ctl.c', 'src/lock.c', 'src/animations.c', 'src/hotcorner.c', 'src/overview_glue.c', 'src/thumbs.c', 'src/slide.c', 'src/screens.c', protocol_headers],
   dependencies: [wlroots, wayland_server, xkbcommon, fcft, pixman, libdrm, libm, libsystemd, libinput],
   install: true)
 
@@ -92,7 +92,7 @@ install_man(
   'man/carbonian-idle.1', 'man/carbonian-launch.1', 'man/carbonian-lock.1', 'man/carbonian-monitor.1',
   'man/carbonian-quick.1', 'man/carbonian-rename.1', 'man/carbonian-respawn.1', 'man/carbonian-session.1', 'man/carbonian-shell.1',
   'man/carbonian-shot.1', 'man/carbonian-suspend.1', 'man/carbonian-widgets.1',
-  'man/carbonian-state.5', 'man/display.conf.5', 'man/idle.conf.5', 'man/input.conf.5',
+  'man/carbonian-state.5', 'man/display.conf.5', 'man/idle.conf.5', 'man/input.conf.5', 'man/screens.conf.5',
   'man/carbonian-rescue.8')
 
 if get_option('tests')

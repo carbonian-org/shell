@@ -1,0 +1,40 @@
+.TH SCREENS.CONF 5 "November 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+screens.conf \- where the virtual screens go, and at which scale
+.SH DESCRIPTION
+.I /etc/carbonian/screens.conf
+and
+.I ~/.config/carbonian/screens.conf
+(read after it, so a line of the user's wins) say where a virtual screen goes in the layout when one is made with
+.BR "carbonian\-ctl screen add" " (see " carbonian\-ctl (1)).
+A phone or a tablet used as one more screen is a virtual screen.
+The file is read when a screen is added; a screen already there is not moved.
+Lines starting with # are comments.
+.SH LINES
+.TP
+\fBscreen\fR \fINAME\fR \fIID\fR [\fBright\-of\fR \fIOUTPUT\fR] [\fBscale\fR \fIS\fR]
+.I NAME
+is the screen's name (letters, digits,
+.B \-
+and
+.BR _ ),
+.I ID
+the id of the device that shows it (the program that drives the device asks for the screen by it; use
+.B \-
+for none).
+.B screen add
+finds the line by its name or by the id, and a command-line
+.B right\-of
+or
+.B scale
+wins over the line.
+.B right\-of
+puts the screen beside that one (to its right, at its top); without it the screen goes after the last.
+.B scale
+is 0.5 to 4 (1).
+.SH EXAMPLE
+.nf
+screen tablet 7c1f0e2a right\-of eDP\-1 scale 1.0
+.fi
+.SH SEE ALSO
+.BR carbonian\-ctl (1)

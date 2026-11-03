@@ -111,6 +111,37 @@ case_looks() {
 	check_log looks
 }
 
+# virtual screens (screens.c): add beside the screen, list, a duplicate and bad input refused, remove, add again
+case_screens() {
+	echo "case screens"
+	local i w first
+	ctl display; first=$(echo "$reply" | tr ' ' '\n' | sed -n 's/^\*\([^:]*\):.*/\1/p')
+	[ -n "$first" ] || fail "screens: no main screen in '$reply'"
+	for i in $(seq 1 $((3 * CYCLES))); do
+		expect screen add tab 800x600 right-of "$first"
+		ctl screen list
+		case $reply in *"screen tab 800x600@"*"right-of=$first"*" on"*) ;; *) fail "screens: list: $reply";; esac
+		ctl screen add tab 800x600
+		case $reply in "error:"*) ;; *) fail "screens: a second 'tab' was accepted: $reply";; esac
+		ctl screen add p2 1024x768
+		case $reply in "ok added"*) ;; *) fail "screens: add p2: $reply";; esac
+		ctl display
+		case $reply in *"tab:on@800x600"*"p2:on@1024x768"*|*"p2:on@1024x768"*"tab:on@800x600"*) ;; *) fail "screens: display: $reply";; esac
+		nap 0.5
+		expect screen remove tab
+		expect screen remove p2
+		ctl screen list
+		case $reply in "ok screens=0") ;; *) fail "screens: list after remove: $reply";; esac
+	done
+	for w in "add" "add x" "add x 5x5" "add x 800x600 right-of nowhere" "add bad/name 800x600" "add x 800x600 scale 9" "remove nothing" "frob"; do
+		ctl screen $w
+		case $reply in "error:"*) ;; *) fail "screens: 'screen $w' gave '$reply'";; esac
+	done
+	expect screen add last 640x480
+	ctl state
+	check_log screens
+}
+
 case_misc() {
 	echo "case misc"
 	local i w

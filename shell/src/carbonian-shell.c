@@ -125,6 +125,7 @@
 #include "shutdown.h"
 #include "palette.h"
 #include "controls.h"
+#include "screens.h"
 #include "shell.h"
 #include "xr.h"
 #include "keyhints.h"
@@ -2482,6 +2483,7 @@ void screens_apply(struct shell *shell) {
 	int n_int = 0, n_ext = 0;
 	struct output *out;
 	wl_list_for_each(out, &shell->outputs, link) {
+		if (out->virt) continue;   // a virtual screen is no monitor: it never decides internal or external
 		if (output_internal(out->wlr_output)) n_int++; else n_ext++;
 	}
 	int mode = shell->display_mode;
@@ -2495,7 +2497,7 @@ void screens_apply(struct shell *shell) {
 		bool internal = output_internal(out->wlr_output);
 		bool on = mode == DISPLAY_INTERNAL ? internal : mode == DISPLAY_EXTERNAL ? !internal : true;
 		if (!on) continue;
-		if (primary == NULL || (internal && !output_internal(primary->wlr_output))) primary = out;
+		if (primary == NULL || (primary->virt && !out->virt) || (internal && !output_internal(primary->wlr_output))) primary = out;
 		char key[200];
 		output_key(out->wlr_output, key, sizeof key);
 		if (shell->primary_key[0] && strcmp(key, shell->primary_key) == 0) chosen = out;
@@ -2513,7 +2515,7 @@ void screens_apply(struct shell *shell) {
 	for (int i = 0; i < n; i++) {
 		struct wlr_output *o = order[i]->wlr_output;
 		bool internal = output_internal(o);
-		bool on = mode == DISPLAY_INTERNAL ? internal : mode == DISPLAY_EXTERNAL ? !internal : true;
+		bool on = order[i]->virt || (mode == DISPLAY_INTERNAL ? internal : mode == DISPLAY_EXTERNAL ? !internal : true);
 		struct wlr_output_state st;
 		wlr_output_state_init(&st);
 		if (!on) {
@@ -2541,13 +2543,15 @@ void screens_apply(struct shell *shell) {
 			if (!wlr_output_commit_state(o, &sc)) wlr_log(WLR_ERROR, "screens: %s would not take scale %.2f", o->name, order[i]->scale);
 			wlr_output_state_finish(&sc);
 		}
-		int ox = mode == DISPLAY_MIRROR ? 0 : x;
-		struct wlr_output_layout_output *lo = wlr_output_layout_add(shell->output_layout, o, ox, 0);
+		int ox = mode == DISPLAY_MIRROR ? 0 : x, oy = 0;
+		if (order[i]->virt && mode != DISPLAY_MIRROR) vscreen_place(shell, order[i], &ox, &oy);
+		struct wlr_output_layout_output *lo = wlr_output_layout_add(shell->output_layout, o, ox, oy);
 		struct wlr_scene_output *so = wlr_scene_get_scene_output(shell->scene, o);
 		if (lo != NULL && so != NULL) wlr_scene_output_layout_add_output(shell->scene_layout, lo, so);
 		int w = 0, h = 0;
 		wlr_output_effective_resolution(o, &w, &h);
-		x += w;
+		if (order[i]->virt) { if (ox + w > x) x = ox + w; }   // placed by screens.conf: the edge only grows
+		else x += w;
 	}
 	bool any = false;
 	wl_list_for_each(out, &shell->outputs, link) any = any || out->wlr_output->enabled;
@@ -2610,6 +2614,7 @@ static bool output_wanted(struct shell *shell, struct wlr_output *o) {
 	int n_int = 0, n_ext = 0;
 	struct output *out;
 	wl_list_for_each(out, &shell->outputs, link) {
+		if (out->virt) continue;
 		if (output_internal(out->wlr_output)) n_int++; else n_ext++;
 	}
 	bool internal = output_internal(o);
@@ -2725,6 +2730,8 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
 	struct output *output = calloc(1, sizeof(*output));
 	output->wlr_output = wlr_output;
 	output->shell = shell;
+	float vscale = 1;
+	output->virt = vscreen_claim(shell, wlr_output, &vscale);
 	output->frame.notify = output_frame;
 	wl_signal_add(&wlr_output->events.frame, &output->frame);
 	output->request_state.notify = output_request_state;
@@ -2733,6 +2740,7 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
 	wl_signal_add(&wlr_output->events.destroy, &output->destroy);
 	wl_list_insert(&shell->outputs, &output->link);
 	scale_load(shell, output);
+	if (output->virt) output->scale = vscale;
 	if (shell->night_cur < 6499) night_reapply(shell);
 
 	// A screen the remembered mode keeps off is never turned on, not even for a first frame: a
@@ -4471,6 +4479,7 @@ int main(int argc, char *argv[]) {
 	shutdown_watch_destroy(shell.shutdown);
 	text_font_destroy(shell.frame_font);
 	wlr_scene_node_destroy(&shell.scene->tree.node);
+	vscreen_finish(&shell);   // the virtual screens' listeners go before the backend does
 	wlr_xcursor_manager_destroy(shell.cursor_mgr);
 	wlr_cursor_destroy(shell.cursor);
 	wlr_allocator_destroy(shell.allocator);

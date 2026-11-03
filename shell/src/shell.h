@@ -74,6 +74,7 @@ struct hot_zone {
 struct shell {
 	struct wl_display *display;
 	struct wlr_backend *backend;
+	struct wlr_backend *headless;   // the headless backend of the virtual screens (screens.c): NULL until the first `screen add`
 	struct wlr_session *session;
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
@@ -320,6 +321,7 @@ struct output {
 	struct shell *shell;
 	struct wlr_output *wlr_output;
 	float scale;               // the scale wanted for this monitor (~/.config/carbonian/scales; 1)
+	bool virt;                 // a virtual screen (screens.c): placed by screens.conf, never the main one or a laptop panel
 	struct wlr_color_transform *night;   // night light's warmer colours (or NULL)
 	long vr_last_ms;           // VR mode: when this screen last had a frame
 	bool night_dirty;          // ... changed: into the screen's gamma table with the next frame
