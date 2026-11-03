@@ -3,7 +3,7 @@
 /*
  * carbonian-screend: phones and tablets on a USB cable as more screens (docs/screen.md).
  *
- *   carbonian-screend [--fps 60] [--bitrate 25M] [--host ADDR] [--usb on|off] [--cursor] [--debug]
+ *   carbonian-screend [--fps 60] [--bitrate 25M] [--host ADDR] [--usb on|off] [--cursor on|off] [--debug]
  *   carbonian-screend --list
  *
  * Two ways to a device. The USB accessory (Android Open Accessory; no adb, no tethering, no network): an Android phone or tablet on the cable is switched
@@ -63,7 +63,7 @@
 static atomic_bool g_run = true;
 static bool g_debug;
 static uint32_t g_fps = 60, g_bitrate = 25000000;
-static bool g_cursor;          // --cursor / cursor on in screen.conf: the pointer is drawn into the picture (to see where a touch lands)
+static bool g_cursor = true;   // the pointer is drawn into the picture (without it the mouse vanishes on the extra screen); cursor off in screen.conf, or --cursor off
 static bool g_usb = true;      // --usb off / usb off in screen.conf: the accessory is not looked for
 static const char *g_fixed_host;   // --host: one device at this address, no watching of the interfaces (tests)
 
@@ -984,7 +984,8 @@ int main(int argc, char **argv) {
 		} else if (strcmp(argv[i], "--usb") == 0 && i + 1 < argc) {
 			g_usb = strcmp(argv[++i], "off") != 0;
 		} else if (strcmp(argv[i], "--cursor") == 0) {
-			g_cursor = true;
+			g_cursor = i + 1 >= argc || strcmp(argv[i + 1], "off") != 0;
+			if (i + 1 < argc && (strcmp(argv[i + 1], "off") == 0 || strcmp(argv[i + 1], "on") == 0)) i++;
 		} else if (strcmp(argv[i], "--debug") == 0) {
 			g_debug = true;
 		} else if (strcmp(argv[i], "--list") == 0) {
@@ -993,7 +994,7 @@ int main(int argc, char **argv) {
 			for (int k = 0; k < n; k++) puts(ips[k]);
 			return n > 0 ? 0 : 1;
 		} else {
-			fprintf(stderr, "usage: carbonian-screend [--fps N] [--bitrate 25M] [--host ADDR] [--usb on|off] [--cursor] [--debug] | --list\n");
+			fprintf(stderr, "usage: carbonian-screend [--fps N] [--bitrate 25M] [--host ADDR] [--usb on|off] [--cursor on|off] [--debug] | --list\n");
 			return 2;
 		}
 	}
