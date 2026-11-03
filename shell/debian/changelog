@@ -1,3 +1,12 @@
+carbonian-shell (0.24.87) unstable; urgency=medium
+
+  * screens.c: virtual screens (carbonian-ctl screen add|remove|list, screens.conf(5)): outputs of a headless backend, placed beside the real ones,
+    never the main screen or a laptop panel.
+  * carbonian-screend (screen/, amd64, built where ffnvcodec is): phones and tablets on a USB cable as more screens. Per device: hello, the virtual
+    screen, ext-image-copy-capture, NVENC called directly, a one-message mailbox to the app, touch back through a virtual pointer on that output.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 03 Nov 2026 12:30:00 -0300
+
 carbonian-shell (0.24.86) unstable; urgency=medium
 
   * xr.c: the desktop's pointer is hidden while the mouse is the VR home's (it stood still on the screen where it was left, with no relation to what the
