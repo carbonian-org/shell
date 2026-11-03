@@ -1,3 +1,16 @@
+carbonian-shell (0.24.88) unstable; urgency=medium
+
+  * carbonian-screend is a client of carbonian-linkd (carbonian-link): the daemon of phones and tablets as more screens no longer touches the USB, tethering or libusb.
+    Its encoders are behind one interface (screen/enc.h): NVENC on an NVIDIA GPU, the V4L2 H.264 encoder of a Raspberry Pi's VideoCore (the Pi session); the app lists
+    the codecs it decodes and the daemon says which it sends. It is built wherever wayland-client is. A device that fails waits longer before the next try; the screen
+    daemon has no polling.
+  * Virtual screens: `screen add ... replace` (a device whose daemon died takes its screen again), left-of / above / below beside right-of, `display layout` and
+    `display place NAME X Y|auto` (a free layout kept in ~/.config/carbonian/positions; a place that overlaps a screen, or leaves one the pointer cannot reach, is
+    refused), `display` says virtual=N, the modes (mirror, ...) are for the monitors and leave a virtual screen its size and place, `carbonian-ctl pointer`.
+  * A virtual pointer is mapped to the output it names (a tablet's touches land on the tablet); the screen daemon's capture is no "sharing".
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 03 Nov 2026 21:30:00 -0300
+
 carbonian-shell (0.24.87) unstable; urgency=medium
 
   * screens.c: virtual screens (carbonian-ctl screen add|remove|list, screens.conf(5)): outputs of a headless backend, placed beside the real ones,
