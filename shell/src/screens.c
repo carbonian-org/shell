@@ -146,13 +146,21 @@ static const char *vscreen_add(struct shell *shell, const char *name, const char
 	conf_find(name, &c);
 	const char *real = c.found ? c.name : name;   // named by its device id: screens.conf gives the name
 	if (!valid_name(real)) return "error: a name is letters, digits, - and _ (31 at most)";
-	if (by_name(real) != NULL || output_named(shell, real) != NULL) return "error: that name is a screen already";
+	// `replace`: a device that comes back (its daemon died and left the screen behind) takes its own place again
+	bool replace = *save != NULL && strstr(*save, "replace") != NULL;
+	struct vscreen *old = by_name(real);
+	if (replace && old != NULL) {
+		wlr_output_destroy(old->out);   // its destroy listeners run: ours frees it, the shell lays out again
+		old = NULL;
+	}
+	if (old != NULL || output_named(shell, real) != NULL) return "error: that name is a screen already";
 	if (wl_list_length(&vscreens) >= VSCREEN_MAX) return "error: too many virtual screens";
 	char rel[NAME_LEN] = "", dir = c.dir ? c.dir : 'r';
 	float scale = c.scale;
 	snprintf(rel, sizeof rel, "%s", c.rel);
 	char *k;
 	while ((k = strtok_r(NULL, " \t\r\n", save)) != NULL) {
+		if (strcmp(k, "replace") == 0) continue;
 		char *v = strtok_r(NULL, " \t\r\n", save);
 		if (v == NULL) return "error: right-of|left-of|above|below OUTPUT, or scale S";
 		if (side_of(k)) {

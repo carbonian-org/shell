@@ -147,6 +147,12 @@ case_screens() {
 	[ "$reply" = ok ] || fail "screens: place auto: $reply"
 	expect screen remove pa
 	expect screen remove pb
+	expect screen add rep 800x600
+	ctl screen add rep 800x600
+	case $reply in "error:"*) ;; *) fail "screens: a duplicate was accepted: $reply";; esac
+	ctl screen add rep 640x480 replace
+	case $reply in "ok added rep 640x480"*) ;; *) fail "screens: replace: $reply";; esac
+	expect screen remove rep
 	expect screen add west 800x600 left-of "$first"
 	ctl screen list
 	case $reply in *"screen west 800x600@-800,0 left-of=$first"*) ;; *) fail "screens: left-of: $reply";; esac

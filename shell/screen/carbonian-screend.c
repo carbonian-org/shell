@@ -805,7 +805,7 @@ static void run_device(struct dev *d) {
 	// the screen
 	char size[32], reply[200];
 	snprintf(size, sizeof size, "%dx%d", d->w, d->h);
-	char *argv[] = {"carbonian-ctl", "screen", "add", d->id, size, NULL};
+	char *argv[] = {"carbonian-ctl", "screen", "add", d->id, size, "replace", NULL};
 	if (!ctl_run(argv, reply, sizeof reply)) {
 		LOG("%s: screen add refused: %s", d->id, reply);
 		sleep_ms(3000);
