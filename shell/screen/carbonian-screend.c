@@ -3,7 +3,7 @@
 /*
  * carbonian-screend: phones and tablets on a USB cable as more screens (docs/screen.md).
  *
- *   carbonian-screend [--fps 60] [--bitrate 25M] [--host ADDR] [--usb on|off] [--cursor on|off] [--debug]
+ *   carbonian-screend [--fps 60] [--bitrate 25M] [--host ADDR] [--usb on|off] [--tether] [--cursor on|off] [--debug]
  *   carbonian-screend --list
  *
  * Two ways to a device. The USB accessory (Android Open Accessory; no adb, no tethering, no network): an Android phone or tablet on the cable is switched
@@ -64,6 +64,7 @@ static atomic_bool g_run = true;
 static bool g_debug;
 static uint32_t g_fps = 60, g_bitrate = 25000000;
 static bool g_cursor = true;   // the pointer is drawn into the picture (without it the mouse vanishes on the extra screen); cursor off in screen.conf, or --cursor off
+static bool g_tether;          // the network way (USB tethering): for development, off unless `tether on` / --tether
 static bool g_usb = true;      // --usb off / usb off in screen.conf: the accessory is not looked for
 static const char *g_fixed_host;   // --host: one device at this address, no watching of the interfaces (tests)
 
@@ -94,9 +95,12 @@ static int find_devices(char ips[][48], int max) {
 	    "for d in /sys/class/net/*; do case $(basename -- \"$(readlink $d/device/driver 2>/dev/null || echo none)\") in "
 	    "rndis_host|cdc_ncm|cdc_ether) ip -4 neigh show dev $(basename $d) 2>/dev/null | "
 	    "awk '$NF!=\"FAILED\" && $NF!=\"INCOMPLETE\" {print $1; exit}';; esac; done";
-	FILE *f = popen(sh, "r");
-	if (f == NULL) return 0;
 	int n = 0;
+	FILE *f = g_tether ? popen(sh, "r") : NULL;
+	if (f == NULL) {
+		if (g_usb) n += usb_scan(ips + n, max - n);
+		return n;
+	}
 	char line[80];
 	while (n < max && fgets(line, sizeof line, f)) {
 		line[strcspn(line, "\r\n")] = 0;
@@ -326,7 +330,7 @@ static void *usb_rx(void *arg) {
 	uint8_t *acc = malloc(cap), *rb = malloc(65536);
 	while (acc && rb && !atomic_load(&d->rx_stop)) {
 		int got = 0;
-		int r = libusb_bulk_transfer(d->uh, (unsigned char)d->ep_in, rb, 65536, &got, 200);
+		int r = libusb_bulk_transfer(d->uh, (unsigned char)d->ep_in, rb, 65536, &got, 1000);
 		if (r != 0 && r != LIBUSB_ERROR_TIMEOUT) break;
 		if (got > 0) {
 			if (have + (size_t)got > cap) have = 0;   // a frame the phone never completes: start over
@@ -452,7 +456,7 @@ static void *sender(void *arg) {
 		pthread_mutex_lock(&d->lock);
 		struct timespec until;
 		clock_gettime(CLOCK_REALTIME, &until);
-		until.tv_sec += 1;
+		until.tv_sec += usb ? 3600 : 1;   // a picture or a stop wakes it; the network way looks again for its connection every second
 		while (!atomic_load(&d->stop) && d->msg_len == 0) {
 			if (pthread_cond_timedwait(&d->cond, &d->lock, &until) != 0) break;
 		}
@@ -735,8 +739,27 @@ static bool parse_hello(struct dev *d, const char *line) {
 
 // ---- one worker per device ----
 
+static pthread_mutex_t g_wake_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_wake = PTHREAD_COND_INITIALIZER;
+static bool g_wake_flag;
+
+static void wake_main(void) {
+	pthread_mutex_lock(&g_wake_lock);
+	g_wake_flag = true;
+	pthread_cond_signal(&g_wake);
+	pthread_mutex_unlock(&g_wake_lock);
+}
+
 static atomic_int g_workers;
-static char g_busy[MAX_DEV][48];
+// a device the daemon has taken up: while its worker runs, and after it a wait that grows with every failure (a phone that does not run the app
+// must not be asked every few seconds)
+struct slot {
+	char key[48];
+	bool running;
+	int fails;
+	int64_t not_before;
+};
+static struct slot g_slots[MAX_DEV];
 static pthread_mutex_t g_busy_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void teardown(struct dev *d, bool added) {
@@ -777,8 +800,8 @@ static void teardown(struct dev *d, bool added) {
 	free(d->conv);
 }
 
-static void run_device(struct dev *d) {
-	bool added = false;
+static bool run_device(struct dev *d) {
+	bool added = false, served = false;
 	char line[256];
 	d->ctl = -1;
 	d->last = -1;
@@ -871,11 +894,12 @@ static void run_device(struct dev *d) {
 	size_t acc_n = 0;
 	int64_t last_hello = now_ns();
 	d->t_stat = now_ns();
+	served = true;
 	while (atomic_load(&g_run) && !d->stopped) {
 		while (wl_display_prepare_read(d->dpy) != 0) wl_display_dispatch_pending(d->dpy);
 		wl_display_flush(d->dpy);
 		struct pollfd pf[2] = {{wl_display_get_fd(d->dpy), POLLIN, 0}, {d->ctl, POLLIN, 0}};
-		int r = poll(pf, 2, 100);
+		int r = poll(pf, 2, d->usb_key[0] ? 1000 : 250);
 		if (r > 0 && (pf[0].revents & POLLIN)) wl_display_read_events(d->dpy);
 		else wl_display_cancel_read(d->dpy);
 		if (wl_display_dispatch_pending(d->dpy) < 0) break;
@@ -923,6 +947,7 @@ static void run_device(struct dev *d) {
 	}
 out:
 	teardown(d, added);
+	return served;
 }
 
 struct worker_arg { int slot; char ip[48]; };
@@ -933,18 +958,46 @@ static void *worker(void *p) {
 	if (strncmp(a->ip, "usb:", 4) == 0) snprintf(d->usb_key, sizeof d->usb_key, "%s", a->ip);
 	else snprintf(d->ip, sizeof d->ip, "%s", a->ip);
 	d->ctl = -1;
-	run_device(d);
+	int64_t t0 = now_ns();
+	bool served = run_device(d);
 	free(d);
-	sleep_ms(4000);   // not at once: a device that refuses must not spin
 	pthread_mutex_lock(&g_busy_lock);
-	g_busy[a->slot][0] = 0;
+	struct slot *sl = &g_slots[a->slot];
+	// a session that lasted is a success, whatever ended it; one that never began, or ended at once, makes the next try wait longer
+	if (served && now_ns() - t0 > 10000000000LL) sl->fails = 0; else if (sl->fails < 6) sl->fails++;
+	int64_t wait = (2000000000LL << sl->fails) < 120000000000LL ? (2000000000LL << sl->fails) : 120000000000LL;
+	sl->not_before = now_ns() + wait;
+	sl->running = false;
 	pthread_mutex_unlock(&g_busy_lock);
 	atomic_fetch_sub(&g_workers, 1);
 	free(a);
+	wake_main();
 	return NULL;
 }
 
-static void on_term(int s) { (void)s; atomic_store(&g_run, false); }
+#ifdef HAVE_LIBUSB
+// the bus tells when a device comes or goes: nobody has to look
+static int LIBUSB_CALL on_hotplug(libusb_context *ctx, libusb_device *dev, libusb_hotplug_event ev, void *user) {
+	(void)ctx; (void)dev; (void)ev; (void)user;
+	wake_main();
+	return 0;
+}
+
+static void *usb_events(void *arg) {
+	(void)arg;
+	while (atomic_load(&g_run)) libusb_handle_events(g_usbctx);
+	return NULL;
+}
+#endif
+
+// SIGTERM and SIGINT are taken by a thread of their own (a handler may not signal a condition): it ends the loop and wakes the main one
+static void *signals(void *arg) {
+	sigset_t *set = arg;
+	int sig;
+	if (sigwait(set, &sig) == 0) atomic_store(&g_run, false);
+	wake_main();
+	return NULL;
+}
 
 static void read_conf(const char *path) {
 	FILE *f = fopen(path, "r");
@@ -954,6 +1007,7 @@ static void read_conf(const char *path) {
 		char k[40] = "", v[100] = "";
 		if (line[0] == '#' || sscanf(line, "%39s %99s", k, v) != 2) continue;
 		if (strcmp(k, "usb") == 0) g_usb = strcmp(v, "off") != 0;
+		else if (strcmp(k, "tether") == 0) g_tether = strcmp(v, "on") == 0;
 		else if (strcmp(k, "cursor") == 0) g_cursor = strcmp(v, "on") == 0;
 		else if (strcmp(k, "fps") == 0 && atoi(v) > 0) g_fps = (uint32_t)atoi(v);
 		else if (strcmp(k, "bitrate") == 0) {
@@ -982,8 +1036,11 @@ int main(int argc, char **argv) {
 		} else if (strcmp(argv[i], "--host") == 0 && i + 1 < argc) {
 			g_fixed_host = argv[++i];
 			g_usb = false;
+			g_tether = true;
 		} else if (strcmp(argv[i], "--usb") == 0 && i + 1 < argc) {
 			g_usb = strcmp(argv[++i], "off") != 0;
+		} else if (strcmp(argv[i], "--tether") == 0) {
+			g_tether = true;
 		} else if (strcmp(argv[i], "--cursor") == 0) {
 			g_cursor = i + 1 >= argc || strcmp(argv[i + 1], "off") != 0;
 			if (i + 1 < argc && (strcmp(argv[i + 1], "off") == 0 || strcmp(argv[i + 1], "on") == 0)) i++;
@@ -995,40 +1052,84 @@ int main(int argc, char **argv) {
 			for (int k = 0; k < n; k++) puts(ips[k]);
 			return n > 0 ? 0 : 1;
 		} else {
-			fprintf(stderr, "usage: carbonian-screend [--fps N] [--bitrate 25M] [--host ADDR] [--usb on|off] [--cursor on|off] [--debug] | --list\n");
+			fprintf(stderr, "usage: carbonian-screend [--fps N] [--bitrate 25M] [--host ADDR] [--usb on|off] [--tether] [--cursor on|off] [--debug] | --list\n");
 			return 2;
 		}
 	}
 	if (g_fps == 0) g_fps = 60;
 	signal(SIGPIPE, SIG_IGN);
-	struct sigaction sa = {.sa_handler = on_term};
-	sigaction(SIGTERM, &sa, NULL);
-	sigaction(SIGINT, &sa, NULL);
-	LOG("watching the USB tethering interfaces");
+	static sigset_t sigs;
+	sigemptyset(&sigs);
+	sigaddset(&sigs, SIGTERM);
+	sigaddset(&sigs, SIGINT);
+	pthread_sigmask(SIG_BLOCK, &sigs, NULL);
+	pthread_t sigth;
+	pthread_create(&sigth, NULL, signals, &sigs);
+	pthread_detach(sigth);
+	LOG("watching for devices%s", g_tether ? " (USB accessories and tethering)" : " (USB accessories)");
+	pthread_t evth;
+	bool have_events = false;
+#ifdef HAVE_LIBUSB
+	if (g_usb && libusb_init(&g_usbctx) == 0) {
+		if (libusb_has_capability(LIBUSB_CAP_HAS_HOTPLUG)) {
+			libusb_hotplug_register_callback(g_usbctx, LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED | LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT, LIBUSB_HOTPLUG_NO_FLAGS,
+			                                 LIBUSB_HOTPLUG_MATCH_ANY, LIBUSB_HOTPLUG_MATCH_ANY, LIBUSB_HOTPLUG_MATCH_ANY, on_hotplug, NULL, NULL);
+			have_events = pthread_create(&evth, NULL, usb_events, NULL) == 0;
+		}
+	}
+#endif
 	while (atomic_load(&g_run)) {
-		char ips[MAX_DEV][48];
-		int n = find_devices(ips, MAX_DEV);
+		char keys[MAX_DEV][48];
+		int n = find_devices(keys, MAX_DEV);
+		int64_t now = now_ns(), next = now + 60000000000LL;   // asleep for a minute at most, or until the bus or a worker speaks
+		pthread_mutex_lock(&g_busy_lock);
+		for (int s2 = 0; s2 < MAX_DEV; s2++) {   // a device that is gone is forgotten
+			bool still = false;
+			for (int k = 0; k < n; k++) if (strcmp(g_slots[s2].key, keys[k]) == 0) still = true;
+			if (!g_slots[s2].running && g_slots[s2].key[0] && !still) memset(&g_slots[s2], 0, sizeof g_slots[s2]);
+		}
 		for (int k = 0; k < n; k++) {
 			int slot = -1;
-			bool known = false;
-			pthread_mutex_lock(&g_busy_lock);
-			for (int s = 0; s < MAX_DEV; s++) {
-				if (strcmp(g_busy[s], ips[k]) == 0) known = true;
-				else if (slot < 0 && g_busy[s][0] == 0) slot = s;
+			for (int s2 = 0; s2 < MAX_DEV; s2++) {
+				if (strcmp(g_slots[s2].key, keys[k]) == 0) { slot = s2; break; }
+				if (slot < 0 && g_slots[s2].key[0] == 0) slot = s2;
 			}
-			if (!known && slot >= 0) snprintf(g_busy[slot], 48, "%s", ips[k]);
-			pthread_mutex_unlock(&g_busy_lock);
-			if (known || slot < 0) continue;
+			if (slot < 0 || g_slots[slot].running) continue;
+			if (g_slots[slot].key[0] && g_slots[slot].not_before > now) {
+				if (g_slots[slot].not_before < next) next = g_slots[slot].not_before;
+				continue;
+			}
+			snprintf(g_slots[slot].key, 48, "%s", keys[k]);
+			g_slots[slot].running = true;
 			struct worker_arg *a = calloc(1, sizeof *a);
 			a->slot = slot;
-			snprintf(a->ip, sizeof a->ip, "%s", ips[k]);
+			snprintf(a->ip, sizeof a->ip, "%s", keys[k]);
 			atomic_fetch_add(&g_workers, 1);
 			pthread_t th;
 			pthread_create(&th, NULL, worker, a);
 			pthread_detach(th);
 		}
-		sleep_ms(1000);
+		pthread_mutex_unlock(&g_busy_lock);
+		pthread_mutex_lock(&g_wake_lock);
+		if (!g_wake_flag && atomic_load(&g_run)) {
+			struct timespec until;
+			clock_gettime(CLOCK_REALTIME, &until);
+			int64_t ms = (next - now) / 1000000;
+			if (g_tether) ms = ms < 1000 ? ms : 1000;   // the network way has no bus to tell: a look each second, for development only
+			until.tv_sec += ms / 1000;
+			until.tv_nsec += (ms % 1000) * 1000000L;
+			if (until.tv_nsec >= 1000000000L) { until.tv_sec++; until.tv_nsec -= 1000000000L; }
+			pthread_cond_timedwait(&g_wake, &g_wake_lock, &until);
+		}
+		g_wake_flag = false;
+		pthread_mutex_unlock(&g_wake_lock);
 	}
 	for (int i = 0; i < 100 && atomic_load(&g_workers) > 0; i++) sleep_ms(100);
+#ifdef HAVE_LIBUSB
+	if (have_events) {
+		libusb_interrupt_event_handler(g_usbctx);
+		pthread_join(evth, NULL);
+	}
+#endif
 	return 0;
 }
