@@ -1,0 +1,29 @@
+.TH CARBONIAN-SCREEND 1 "November 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-screend \- phones and tablets on a USB cable as more screens
+.SH SYNOPSIS
+.B carbonian-screend
+[\fB\-\-fps\fR \fIN\fR] [\fB\-\-bitrate\fR \fIRATE\fR] [\fB\-\-debug\fR]
+.br
+.B carbonian-screend \-\-list
+.SH DESCRIPTION
+Watches the USB tethering interfaces. A device on a cable that runs the Carbonian Screen app is made a virtual screen of the desktop
+(\fBcarbonian\-ctl screen add\fR, placed by \fBscreens.conf\fR(5)); its picture is captured (ext\-image\-copy\-capture), encoded with
+NVENC and sent to the app, and its touches come back as a pointer on that screen. Several devices work at once, one worker each.
+When the cable goes, the screen is removed. Needs an NVIDIA GPU with NVENC.
+.SH OPTIONS
+.TP
+.BI \-\-fps " N"
+Frames per second asked of the encoder (60).
+.TP
+.BI \-\-bitrate " RATE"
+The video bitrate, such as 25M (the default).
+.TP
+.B \-\-debug
+Say what each worker does, and its rates every 5 seconds.
+.TP
+.B \-\-list
+Print the addresses of the devices found and exit.
+.SH SEE ALSO
+.BR screens.conf (5),
+.BR carbonian\-ctl (1)

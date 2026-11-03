@@ -68,6 +68,27 @@ foreach p : [
     command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])
 endforeach
 
+# carbonian-screend (screen/): phones and tablets on a USB cable as more screens. Needs ffnvcodec's headers (NVENC is opened at run time);
+# without them it is not built, so the other ports lose nothing.
+ffnvcodec = dependency('ffnvcodec', required: false)
+if ffnvcodec.found()
+  wayland_client = dependency('wayland-client')
+  screen_src = ['screen/carbonian-screend.c', 'screen/nvenc.c']
+  foreach p : [
+      [protodir / 'staging/ext-image-capture-source/ext-image-capture-source-v1.xml', 'ext-image-capture-source-v1'],
+      [protodir / 'staging/ext-image-copy-capture/ext-image-copy-capture-v1.xml', 'ext-image-copy-capture-v1'],
+      [protodir / 'staging/ext-foreign-toplevel-list/ext-foreign-toplevel-list-v1.xml', 'ext-foreign-toplevel-list-v1'],
+      [meson.current_source_dir() / 'protocols/wlr-virtual-pointer-unstable-v1.xml', 'wlr-virtual-pointer-unstable-v1'],
+    ]
+    screen_src += custom_target(p[1] + '-client-protocol.h', input: p[0], output: p[1] + '-client-protocol.h',
+      command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+    screen_src += custom_target(p[1] + '-protocol.c', input: p[0], output: p[1] + '-protocol.c',
+      command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+  endforeach
+  executable('carbonian-screend', screen_src, dependencies: [wayland_client, ffnvcodec, dependency('threads')], install: true)
+  install_man('man/carbonian-screend.1')
+endif
+
 executable('carbonian-shell',
   ['src/xr.c', 'src/vkbd.c', 'src/carbonian-shell.c', 'src/text.c', 'src/canvas.c', 'src/greeter.c', 'src/frame.c', 'src/shutdown.c', 'src/handoff.c', 'src/dock.c', 'src/panes.c', 'src/controls.c', 'src/overview.c', 'src/wallpaper.c', 'src/palette.c', 'src/ime.c', 'src/toasts.c', 'src/style.c', 'src/rules.c', 'src/keyhints.c', 'src/pens.c', 'src/bell.c', 'src/capture.c', 'src/gestures.c', 'src/sheets.c', 'src/ctl.c', 'src/lock.c', 'src/animations.c', 'src/hotcorner.c', 'src/overview_glue.c', 'src/thumbs.c', 'src/slide.c', 'src/screens.c', protocol_headers],
   dependencies: [wlroots, wayland_server, xkbcommon, fcft, pixman, libdrm, libm, libsystemd, libinput],

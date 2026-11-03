@@ -142,6 +142,40 @@ case_screens() {
 	check_log screens
 }
 
+# carbonian-screend with a stand-in for the app (tests/fake-screen-app.py): hello, the screen made, the picture encoded and sent, the screen
+# taken away again when the device goes. Needs NVENC (a machine without an NVIDIA GPU skips it).
+case_screend() {
+	echo "case screend"
+	local sd=${SCREEND:-} res=$work/fake.out pid app wl
+	if [ -z "$sd" ]; then   # a plain build: CUDA does not start under AddressSanitizer
+		sd=$work/screend-build/carbonian-screend
+		meson setup "$work/screend-build" "$src" >/dev/null 2>&1 && ninja -C "$work/screend-build" carbonian-screend >/dev/null 2>&1
+	fi
+	[ -x "$sd" ] || { echo "  (no carbonian-screend, ffnvcodec missing: skipped)"; return 0; }
+	[ -e /usr/lib/x86_64-linux-gnu/libnvidia-encode.so.1 ] || { echo "  (no NVENC: skipped)"; return 0; }
+	python3 "$here/fake-screen-app.py" "$res" & app=$!
+	pids+=("$app")
+	sleep 0.5
+	wl=$(cd "$rt" && ls wayland-* 2>/dev/null | grep -v lock | head -n 1)
+	XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=${wl:-wayland-0} CARBONIAN_SHELL_SOCK=$rt/carbonian-shell.sock PATH="$(dirname "$CTL"):$PATH" \
+		ASAN_OPTIONS=detect_leaks=0 "$sd" --host 127.0.0.1 --debug >"$work/screend.log" 2>&1 & pid=$!
+	pids+=("$pid")
+	sleep 6
+	ctl screen list
+	case $reply in *"screen "*"800x600"*) ;; *) fail "screend: no screen made: $reply / $(tail -n 5 "$work/screend.log")";; esac
+	nap 2
+	kill -TERM "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+	kill -TERM "$app" 2>/dev/null; wait "$app" 2>/dev/null
+	ctl screen list
+	case $reply in "ok screens=0") ;; *) fail "screend: the screen stayed after the daemon ended: $reply";; esac
+	local msgs idr
+	msgs=$(sed -n 's/.*msgs=\([0-9]*\).*/\1/p' "$res" 2>/dev/null); idr=$(sed -n 's/.*idr=\([0-9]*\).*/\1/p' "$res" 2>/dev/null)
+	[ "${msgs:-0}" -ge 1 ] || fail "screend: no picture reached the device: $(cat "$res" 2>/dev/null) / $(tail -n 8 "$work/screend.log")"
+	[ "${idr:-0}" -ge 1 ] || fail "screend: no key frame arrived: $(cat "$res" 2>/dev/null)"
+	echo "  $(cat "$res" 2>/dev/null)"
+	check_log screend
+}
+
 case_misc() {
 	echo "case misc"
 	local i w

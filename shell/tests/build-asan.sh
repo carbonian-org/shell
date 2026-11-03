@@ -9,5 +9,6 @@ if [ ! -f "$build/build.ninja" ]; then
 	meson setup "$build" "$src" -Dbuildtype=debugoptimized -Db_sanitize=address,undefined -Db_lundef=false \
 		-Dc_args='-fno-omit-frame-pointer' >/dev/null
 fi
-ninja -C "$build" carbonian-shell carbonian-ctl 2>&1 | tee "$build/last-build.log" | tail -n 3
+extra=; ninja -C "$build" -t targets all 2>/dev/null | grep -q "^carbonian-screend:" && extra=carbonian-screend
+ninja -C "$build" carbonian-shell carbonian-ctl $extra 2>&1 | tee "$build/last-build.log" | tail -n 3
 echo "warnings: $(grep -c 'warning:' "$build/last-build.log" || true)"

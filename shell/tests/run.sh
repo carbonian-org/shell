@@ -130,7 +130,11 @@ report() {
 case $mode in
 quick)
 	build; start_shell
-	case_smoke; case_panels 1; case_overview 1; case_overview_panels 1; case_looks 1; case_screens; case_misc
+	case_smoke; case_panels 1; case_overview 1; case_overview_panels 1; case_looks 1; case_screens; case_screend; case_misc
+	stop_shell; report ;;
+screend)
+	build; start_shell
+	case_screend
 	stop_shell; report ;;
 soak)
 	mins=${2:?usage: run.sh soak MINUTES}
