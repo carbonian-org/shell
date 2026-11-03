@@ -130,7 +130,7 @@ report() {
 case $mode in
 quick)
 	build; start_shell
-	case_smoke; case_panels 1; case_overview 1; case_overview_panels 1; case_looks 1; case_screens; case_screend; case_misc
+	case_smoke; case_panels 1; case_overview 1; case_overview_panels 1; case_looks 1; case_screens; case_screend; case_misc; case_panel_dies
 	stop_shell; report ;;
 screend)
 	build; start_shell
@@ -139,6 +139,10 @@ screend)
 usb)
 	build; start_shell
 	case_usb "${2:-120}"
+	stop_shell; report ;;
+panel-dies)   # only the case of a panel whose terminal exits at once
+	build; start_shell
+	case_panel_dies
 	stop_shell; report ;;
 soak)
 	mins=${2:?usage: run.sh soak MINUTES}

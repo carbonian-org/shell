@@ -238,6 +238,25 @@ case_misc() {
 	check_log misc
 }
 
+# a panel whose terminal exits at once (a widgets.conf with "enabled yes" and no widget: carbonian-widgets builds no
+# session, foot's tmux attach fails): opening it again and again must not take the shell down. On the Pi 2 (0.24.81)
+# the second opening was a SIGSEGV in libwlroots.
+case_panel_dies() {
+	echo "case panel dies"
+	local i cfg="$work/cfg/carbonian/widgets.conf" saved=""
+	mkdir -p "$work/cfg/carbonian"
+	[ -f "$cfg" ] && saved=$(cat "$cfg")
+	printf 'enabled yes\n' >"$cfg"
+	expect widgets reload
+	for i in $(seq 1 $((4 * CYCLES))); do
+		expect widgets open; nap 1.5
+		expect widgets close; nap 0.5
+		check_log "a panel whose terminal exits (round $i)"
+	done
+	if [ -n "$saved" ]; then printf '%s\n' "$saved" >"$cfg"; else rm -f "$cfg"; fi
+	expect widgets reload
+}
+
 # golden screenshots: see README. The status line's clock is masked.
 GOLDEN_THRESHOLD=${GOLDEN_THRESHOLD:-1.0}
 GOLDEN_MASKS=${GOLDEN_MASKS:-}   # extra "--mask X,Y,W,H" arguments
