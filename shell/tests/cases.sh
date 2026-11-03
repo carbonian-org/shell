@@ -147,6 +147,16 @@ case_screens() {
 	[ "$reply" = ok ] || fail "screens: place auto: $reply"
 	expect screen remove pa
 	expect screen remove pb
+	# the display modes are for the monitors: in mirror a virtual screen keeps its size and its place
+	expect screen add mir 800x600
+	ctl display mirror
+	ctl display layout
+	case $reply in *"screen mir 0 "*) fail "screens: a virtual screen was mirrored to 0,0: $reply";; esac
+	case $reply in *"screen mir "*" 800 600"*) ;; *) fail "screens: a virtual screen was resized by mirror: $reply";; esac
+	ctl display
+	case $reply in *"virtual=1"*) ;; *) fail "screens: display does not count the virtual screens: $reply";; esac
+	expect display extend
+	expect screen remove mir
 	expect screen add rep 800x600
 	ctl screen add rep 800x600
 	case $reply in "error:"*) ;; *) fail "screens: a duplicate was accepted: $reply";; esac

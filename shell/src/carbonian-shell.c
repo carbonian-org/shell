@@ -2530,7 +2530,7 @@ void screens_apply(struct shell *shell) {
 			continue;
 		}
 		struct wlr_output_mode *want = NULL;
-		if (mode == DISPLAY_MIRROR && order[i] != primary) want = mode_sized(o, pw, ph);
+		if (mode == DISPLAY_MIRROR && order[i] != primary && !order[i]->virt) want = mode_sized(o, pw, ph);   // a virtual screen is the size of its device: never resized
 		if (want == NULL && !o->enabled) want = output_mode_wanted(shell, o);
 		if (want == NULL && mode != DISPLAY_MIRROR && o->current_mode == NULL) want = output_mode_wanted(shell, o);
 		wlr_output_state_finish(&st);
@@ -2545,9 +2545,10 @@ void screens_apply(struct shell *shell) {
 			if (!wlr_output_commit_state(o, &sc)) wlr_log(WLR_ERROR, "screens: %s would not take scale %.2f", o->name, order[i]->scale);
 			wlr_output_state_finish(&sc);
 		}
-		int ox = mode == DISPLAY_MIRROR ? 0 : x, oy = 0;
-		if (order[i]->virt && mode != DISPLAY_MIRROR) vscreen_place(shell, order[i], &ox, &oy);
-		bool user_placed = mode != DISPLAY_MIRROR && layout_position(shell, order[i], &ox, &oy);   // dragged there (carbonian-arrange)
+		bool mirrored = mode == DISPLAY_MIRROR && !order[i]->virt;   // the modes are for the monitors: a virtual screen (a phone, a tablet) keeps its place in every one
+		int ox = mirrored ? 0 : x, oy = 0;
+		if (order[i]->virt) vscreen_place(shell, order[i], &ox, &oy);
+		bool user_placed = !mirrored && layout_position(shell, order[i], &ox, &oy);   // dragged there (carbonian-arrange)
 		struct wlr_output_layout_output *lo = wlr_output_layout_add(shell->output_layout, o, ox, oy);
 		struct wlr_scene_output *so = wlr_scene_get_scene_output(shell->scene, o);
 		if (lo != NULL && so != NULL) wlr_scene_output_layout_add_output(shell->scene_layout, lo, so);
@@ -2599,7 +2600,10 @@ const char *screens_set(struct shell *shell, const char *what, const char *arg2,
 		screens_apply(shell);
 	}
 	// the answer: the mode, then each screen (name, on or off, size, and which is the main one)
-	int len = snprintf(out, n, "ok %s screens=%d", display_names[shell->display_mode], count);
+	int nvirt = 0;
+	struct output *vo;
+	wl_list_for_each(vo, &shell->outputs, link) if (vo->virt) nvirt++;
+	int len = snprintf(out, n, "ok %s screens=%d virtual=%d", display_names[shell->display_mode], count, nvirt);
 	struct output *o;
 	wl_list_for_each_reverse(o, &shell->outputs, link) {
 		if (len < 0 || (size_t)len >= n) break;
