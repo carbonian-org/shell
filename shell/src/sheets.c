@@ -184,6 +184,22 @@ bool widgets_enabled(bool reload) {
 	return on;
 }
 
+// where the status line is for the screen a panel opens on. The main screen's is tmux's (status_row); another screen (a second monitor, a phone used as
+// a screen) has a terminal of its own with its status line along the bottom: the main screen's row must never be used for it, or the panel is placed from
+// two screens at once (its x from one, its y from the other: it opens at their junction)
+static bool panel_on_main(struct shell *shell) {
+	return shell->panel_screen == NULL || shell->panel_screen == shell->primary;
+}
+
+static bool panel_status_row(struct shell *shell, const struct dock_state *st, int *y) {
+	if (st == NULL) return false;
+	if (panel_on_main(shell)) return status_row(shell, st, y);
+	if (st->cell_h <= 0) return false;
+	struct wlr_box sc = output_box(shell, shell->panel_screen);
+	*y = sc.y + sc.height - (int)ceil(st->cell_h);
+	return true;
+}
+
 // where it sits when open: down to tmux's status line (or from under it, when it is on top);
 // the drawer at the right edge, the widgets across
 static struct wlr_box sheet_box(struct sheet *sheet) {
@@ -204,10 +220,10 @@ static struct wlr_box sheet_box(struct sheet *sheet) {
 		b.width = (int)ceil(64 * cw);
 		b.height = (int)ceil(32 * ch);
 		int y = screen.y + screen.height - ch;
-		if (st != NULL) status_row(shell, st, &y);
+		if (st != NULL) panel_status_row(shell, st, &y);
 		b.x = screen.x + screen.width - b.width - 2 * cw;
 		b.y = y - b.height - ch / 2;
-		if (st != NULL && st->status_top) b.y = y + ch + ch / 2;
+		if (st != NULL && st->status_top && panel_on_main(shell)) b.y = y + ch + ch / 2;
 		return b;
 	}
 	if (sheet->edge == 'h') {   // the hot spot: 80% of the screen, in the middle
@@ -230,8 +246,8 @@ static struct wlr_box sheet_box(struct sheet *sheet) {
 	}
 	int y;
 	const struct dock_state *st = shell->dock ? dock_get(shell->dock) : NULL;
-	if (st != NULL && status_row(shell, st, &y)) {
-		if (st->status_top) {
+	if (st != NULL && panel_status_row(shell, st, &y)) {
+		if (st->status_top && panel_on_main(shell)) {
 			b.y = y + st->cell_h;
 			b.height = screen.y + screen.height - b.y;
 		} else {
