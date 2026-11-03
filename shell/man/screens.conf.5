@@ -12,7 +12,7 @@ The file is read when a screen is added; a screen already there is not moved.
 Lines starting with # are comments.
 .SH LINES
 .TP
-\fBscreen\fR \fINAME\fR \fIID\fR [\fBright\-of\fR \fIOUTPUT\fR] [\fBscale\fR \fIS\fR]
+\fBscreen\fR \fINAME\fR \fIID\fR [\fBright\-of\fR|\fBleft\-of\fR|\fBabove\fR|\fBbelow\fR \fIOUTPUT\fR] [\fBscale\fR \fIS\fR]
 .I NAME
 is the screen's name (letters, digits,
 .B \-
@@ -28,8 +28,8 @@ finds the line by its name or by the id, and a command-line
 or
 .B scale
 wins over the line.
-.B right\-of
-puts the screen beside that one (to its right, at its top); without it the screen goes after the last.
+.BR right\-of ", " left\-of ", " above " and " below
+put the screen on that side of the named one (right and left at its top, above and below at its left); without one of them the screen goes after the last.
 .B scale
 is 0.5 to 4 (1).
 .SH EXAMPLE

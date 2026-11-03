@@ -1,4 +1,4 @@
-// Virtual screens: `carbonian-ctl screen add NAME WxH [right-of OUTPUT] [scale S]`, `screen remove NAME`,
+// Virtual screens: `carbonian-ctl screen add NAME WxH [right-of|left-of|above|below OUTPUT] [scale S]`, `screen remove NAME`,
 // `screen list`, and screens.conf. A virtual screen is an output of a wlr_headless_backend added to the
 // multi backend the first time one is asked for; it is a screen like any other (a terminal of its own
 // in extend mode, windows that move to it, the layout), only placed by screens.conf or the command.
@@ -31,7 +31,8 @@
 struct vscreen {
 	struct wl_list link;
 	char name[NAME_LEN];
-	char rel[NAME_LEN];        // "right-of": the output it goes beside (empty: after the last one)
+	char rel[NAME_LEN];        // the output it goes beside (empty: after the last one)
+	char dir;                  // on which side of it: 'r' right-of (the default), 'l' left-of, 'a' above, 'b' below
 	float scale;
 	struct wlr_output *out;
 	struct wl_listener destroy;
@@ -44,9 +45,15 @@ static struct vscreen *pending;   // the one vscreen_add is making: handle_new_o
 
 struct conf_line {
 	char name[NAME_LEN], id[64], rel[NAME_LEN];
+	char dir;
 	float scale;
 	bool found;
 };
+
+// right-of, left-of, above, below: the side a screen goes on (0: not a side)
+static char side_of(const char *k) {
+	return strcmp(k, "right-of") == 0 ? 'r' : strcmp(k, "left-of") == 0 ? 'l' : strcmp(k, "above") == 0 ? 'a' : strcmp(k, "below") == 0 ? 'b' : 0;
+}
 
 static void conf_read(const char *path, const char *key, struct conf_line *c) {
 	FILE *f = path[0] ? fopen(path, "r") : NULL;
@@ -66,7 +73,7 @@ static void conf_read(const char *path, const char *key, struct conf_line *c) {
 		while ((k = strtok_r(NULL, " \t\r\n", &save)) != NULL) {
 			char *v = strtok_r(NULL, " \t\r\n", &save);
 			if (v == NULL) break;
-			if (strcmp(k, "right-of") == 0) snprintf(c->rel, sizeof c->rel, "%s", v);
+			if (side_of(k)) { snprintf(c->rel, sizeof c->rel, "%s", v); c->dir = side_of(k); }
 			else if (strcmp(k, "scale") == 0) {
 				float s = strtof(v, NULL);
 				if (s >= 0.5f && s <= 4) c->scale = s;
@@ -132,28 +139,29 @@ static const char *vscreen_add(struct shell *shell, const char *name, const char
 	int w, h;
 	char junk;
 	if (name == NULL || size == NULL || sscanf(size, "%dx%d%c", &w, &h, &junk) != 2 || w < 64 || h < 64 || w > 8192 || h > 8192)
-		return "error: screen add NAME WxH [right-of OUTPUT] [scale S]";
+		return "error: screen add NAME WxH [right-of|left-of|above|below OUTPUT] [scale S]";
 	struct conf_line c;
 	conf_find(name, &c);
 	const char *real = c.found ? c.name : name;   // named by its device id: screens.conf gives the name
 	if (!valid_name(real)) return "error: a name is letters, digits, - and _ (31 at most)";
 	if (by_name(real) != NULL || output_named(shell, real) != NULL) return "error: that name is a screen already";
 	if (wl_list_length(&vscreens) >= VSCREEN_MAX) return "error: too many virtual screens";
-	char rel[NAME_LEN] = "";
+	char rel[NAME_LEN] = "", dir = c.dir ? c.dir : 'r';
 	float scale = c.scale;
 	snprintf(rel, sizeof rel, "%s", c.rel);
 	char *k;
 	while ((k = strtok_r(NULL, " \t\r\n", save)) != NULL) {
 		char *v = strtok_r(NULL, " \t\r\n", save);
-		if (v == NULL) return "error: right-of OUTPUT or scale S";
-		if (strcmp(k, "right-of") == 0) {
+		if (v == NULL) return "error: right-of|left-of|above|below OUTPUT, or scale S";
+		if (side_of(k)) {
 			if (strlen(v) >= sizeof rel) return "error: no such screen";
 			snprintf(rel, sizeof rel, "%s", v);
+			dir = side_of(k);
 		} else if (strcmp(k, "scale") == 0) {
 			scale = strtof(v, NULL);
 			if (scale < 0.5f || scale > 4) return "error: a scale from 0.5 to 4";
 		} else {
-			return "error: right-of OUTPUT or scale S";
+			return "error: right-of|left-of|above|below OUTPUT, or scale S";
 		}
 	}
 	if (rel[0] && output_named(shell, rel) == NULL) return "error: right-of: no such screen";
@@ -178,6 +186,7 @@ static const char *vscreen_add(struct shell *shell, const char *name, const char
 	if (v == NULL) return "error: out of memory";
 	snprintf(v->name, sizeof v->name, "%s", real);
 	snprintf(v->rel, sizeof v->rel, "%s", rel);
+	v->dir = dir;
 	v->scale = scale;
 	wl_list_insert(vscreens.prev, &v->link);   // creation order: a later one can go beside an earlier one
 	pending = v;
@@ -203,8 +212,8 @@ const char *vscreen_ctl(struct shell *shell, const char *arg, char **save, char 
 			struct wlr_box b = {0};
 			bool placed = wlr_output_layout_get(shell->output_layout, v->out) != NULL;
 			if (placed) wlr_output_layout_get_box(shell->output_layout, v->out, &b);
-			len += snprintf(out + len, n - (size_t)len, "\nscreen %s %dx%d@%d,%d right-of=%s scale=%.4g %s", v->name,
-				v->out->width, v->out->height, b.x, b.y, v->rel[0] ? v->rel : "-", v->scale, placed ? "on" : "off");
+			len += snprintf(out + len, n - (size_t)len, "\nscreen %s %dx%d@%d,%d %s=%s scale=%.4g %s", v->name,
+				v->out->width, v->out->height, b.x, b.y, v->dir == 'l' ? "left-of" : v->dir == 'a' ? "above" : v->dir == 'b' ? "below" : "right-of", v->rel[0] ? v->rel : "-", v->scale, placed ? "on" : "off");
 		}
 		return out;
 	}
@@ -221,7 +230,7 @@ const char *vscreen_ctl(struct shell *shell, const char *arg, char **save, char 
 		wlr_output_destroy(v->out);   // its destroy listeners run: ours frees v, the shell's lays out again
 		return out;
 	}
-	return "error: screen add NAME WxH [right-of OUTPUT] [scale S] | remove NAME | list";
+	return "error: screen add NAME WxH [right-of|left-of|above|below OUTPUT] [scale S] | remove NAME | list";
 }
 
 void vscreen_place(struct shell *shell, struct output *out, int *x, int *y) {
@@ -233,8 +242,14 @@ void vscreen_place(struct shell *shell, struct output *out, int *x, int *y) {
 		if (r == NULL || r == out || wlr_output_layout_get(shell->output_layout, r->wlr_output) == NULL) return;
 		struct wlr_box b = {0};
 		wlr_output_layout_get_box(shell->output_layout, r->wlr_output, &b);
-		*x = b.x + b.width;
-		*y = b.y;
+		int w = 0, h = 0;
+		wlr_output_effective_resolution(out->wlr_output, &w, &h);
+		switch (v->dir) {
+		case 'l': *x = b.x - w; *y = b.y; break;
+		case 'a': *x = b.x; *y = b.y - h; break;
+		case 'b': *x = b.x; *y = b.y + b.height; break;
+		default: *x = b.x + b.width; *y = b.y; break;
+		}
 		return;
 	}
 }

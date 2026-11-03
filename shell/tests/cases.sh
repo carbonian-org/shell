@@ -133,6 +133,10 @@ case_screens() {
 		ctl screen list
 		case $reply in "ok screens=0") ;; *) fail "screens: list after remove: $reply";; esac
 	done
+	expect screen add west 800x600 left-of "$first"
+	ctl screen list
+	case $reply in *"screen west 800x600@-800,0 left-of=$first"*) ;; *) fail "screens: left-of: $reply";; esac
+	expect screen remove west
 	for w in "add" "add x" "add x 5x5" "add x 800x600 right-of nowhere" "add bad/name 800x600" "add x 800x600 scale 9" "remove nothing" "frob"; do
 		ctl screen $w
 		case $reply in "error:"*) ;; *) fail "screens: 'screen $w' gave '$reply'";; esac
@@ -153,6 +157,7 @@ case_screend() {
 	fi
 	[ -x "$sd" ] || { echo "  (no carbonian-screend, ffnvcodec missing: skipped)"; return 0; }
 	[ -e /usr/lib/x86_64-linux-gnu/libnvidia-encode.so.1 ] || { echo "  (no NVENC: skipped)"; return 0; }
+	ctl screen remove last   # case_screens leaves one for the shell's exit; it comes back at the end
 	python3 "$here/fake-screen-app.py" "$res" & app=$!
 	pids+=("$app")
 	sleep 0.5
@@ -173,6 +178,7 @@ case_screend() {
 	[ "${msgs:-0}" -ge 1 ] || fail "screend: no picture reached the device: $(cat "$res" 2>/dev/null) / $(tail -n 8 "$work/screend.log")"
 	[ "${idr:-0}" -ge 1 ] || fail "screend: no key frame arrived: $(cat "$res" 2>/dev/null)"
 	echo "  $(cat "$res" 2>/dev/null)"
+	expect screen add last 640x480
 	check_log screend
 }
 
