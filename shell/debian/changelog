@@ -1,3 +1,11 @@
+carbonian-shell (0.24.89) unstable; urgency=medium
+
+  * sheets.c: a panel that opens on a screen other than the main one is placed from that screen's own bottom edge, not from the main screen's tmux status row: the quick
+    settings opened at the junction of the screens (its x from one screen, its y from the other) as soon as the pointer was on a second monitor or a device used as a screen.
+    The side panel and the widgets had the same height error there.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 03 Nov 2026 23:30:00 -0300
+
 carbonian-shell (0.24.88) unstable; urgency=medium
 
   * carbonian-screend is a client of carbonian-linkd (carbonian-link): the daemon of phones and tablets as more screens no longer touches the USB, tethering or libusb.
