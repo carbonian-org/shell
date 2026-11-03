@@ -33,5 +33,6 @@ bool xr_home_open(const char *cmd);              // carbonian-ctl vr home open C
 void xr_panel_mapped(struct toplevel *toplevel);   // it shows in VR (and has the keyboard)
 void xr_panel_gone(struct toplevel *toplevel);     // it went
 bool xr_shows(struct toplevel *toplevel);          // the home shows it now (then it is not suspended)
+bool xr_mouse_in_vr(void);                                 // the mouse is the home's pointer: the desktop's is hidden meanwhile
 bool xr_mouse_motion(struct shell *shell, double dx, double dy);   // the mouse in VR: true when taken
 bool xr_mouse_button(struct shell *shell, uint32_t time_msec, uint32_t code, bool pressed);

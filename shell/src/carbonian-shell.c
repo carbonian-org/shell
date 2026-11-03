@@ -1538,6 +1538,7 @@ void process_cursor_motion(struct shell *shell, uint32_t time) {
 		}
 		return;
 	}
+	if (xr_mouse_in_vr()) return;   // the mouse is the VR home's: the desktop's pointer is hidden and no client has it
 	struct output *over = output_at(shell, ptr_x(shell), ptr_y(shell));
 	if (over != shell->pointer_screen && wlr_output_layout_output_at(shell->output_layout,
 			ptr_x(shell), ptr_y(shell)) != NULL) {

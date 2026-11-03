@@ -189,6 +189,8 @@ static void unmap(struct pic *pc) {
 	pc->last_seq = 0;
 }
 
+static void cursor_sync(struct shell *shell);
+
 static void stopped(void) {   // the home is gone (it ended, or we ended it): back to nothing
 	if (home.fd_source) wl_event_source_remove(home.fd_source);
 	home.fd_source = NULL;
@@ -212,6 +214,7 @@ static void stopped(void) {   // the home is gone (it ended, or we ended it): ba
 		vr_rate_changed(home.shell);
 	}
 	status_file();
+	cursor_sync(home.shell);
 	home.video = false;
 	vkbd_reset();
 	// the panels of their own close with the home (they have no place on the desktop)
@@ -422,6 +425,30 @@ static bool mouse_vr(void) {
 	return home.fd >= 0 && home.mouse && (exclusive_now() || home.mouse_in);
 }
 
+bool xr_mouse_in_vr(void) {
+	return mouse_vr();
+}
+
+// The desktop's pointer is hidden while the mouse is the home's (it would stand still on the screen where it was left, with no
+// relation to what the mouse does in VR), and no client keeps the pointer focus (it could set an image of its own). Back on the screens the
+// pointer is shown again, and the next motion sets what is under it.
+static bool cursor_hidden;
+static void cursor_sync(struct shell *shell) {
+	if (shell == NULL) return;
+	bool want = mouse_vr();
+	if (want == cursor_hidden) return;
+	cursor_hidden = want;
+	if (want) {
+		wlr_seat_pointer_clear_focus(shell->seat);
+		wlr_cursor_unset_image(shell->cursor);
+		shell->cursor_ours = true;
+	} else {
+		shell->cursor_ours = false;
+		wlr_cursor_set_xcursor(shell->cursor, shell->cursor_mgr, "default");
+		process_cursor_motion(shell, 0);
+	}
+}
+
 static bool gaze_wanted(struct shell *shell) {
 	return shell->vr_active && shell->vr_gaze_mouse && !mouse_vr() && (exclusive_now() || home.mouse_in);
 }
@@ -551,6 +578,7 @@ static void mode_apply(struct shell *shell) {
 		wlr_log(WLR_INFO, "vr home: %s", ex ? "exclusive" : "hybrid");
 	}
 	status_file();
+	cursor_sync(shell);
 	ctl_notify(shell);
 }
 
