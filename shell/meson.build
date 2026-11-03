@@ -92,11 +92,6 @@ if wayland_client.found()
     screen_deps += ffnvcodec
     screen_args += '-DHAVE_NVENC'
   endif
-  libusb = dependency('libusb-1.0', required: false)   # the USB accessory transport; without it only the network one is built
-  if libusb.found()
-    screen_deps += libusb
-    screen_args += '-DHAVE_LIBUSB'
-  endif
   executable('carbonian-screend', screen_src, dependencies: screen_deps, c_args: screen_args, install: true)
   install_man('man/carbonian-screend.1')
 endif

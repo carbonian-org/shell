@@ -166,26 +166,24 @@ case_screens() {
 	check_log screens
 }
 
-# carbonian-screend with a stand-in for the app (tests/fake-screen-app.py): hello, the screen made, the picture encoded and sent, the screen
-# taken away again when the device goes. Needs NVENC (a machine without an NVIDIA GPU skips it).
+# carbonian-screend against a stand-in for carbonian-linkd (tests/fake-linkd.py): the device is seen, the screen made, the picture encoded and sent through the
+# daemon's socket, the touches come back, and the screen is taken away when the daemon ends. Needs an encoder that opens (NVENC, or the Pi's V4L2): else skipped.
 case_screend() {
 	echo "case screend"
 	local sd=${SCREEND:-} res=$work/fake.out pid app wl
-	if [ -z "$sd" ]; then   # a plain build: CUDA does not start under AddressSanitizer
+	if [ -z "$sd" ]; then
 		sd=$work/screend-build/carbonian-screend
 		meson setup "$work/screend-build" "$src" >/dev/null 2>&1 && ninja -C "$work/screend-build" carbonian-screend >/dev/null 2>&1
 	fi
-	[ -x "$sd" ] || { echo "  (no carbonian-screend, wayland-client missing: skipped)"; return 0; }
-	# an encoder the daemon can open: NVIDIA's, or a V4L2 memory-to-memory one (the Pi's VideoCore names itself bcm2835-codec-encode)
-	ls /usr/lib/*-linux-gnu/libnvidia-encode.so.1 >/dev/null 2>&1 || grep -qs encode /sys/class/video4linux/video*/name ||
-		{ echo "  (no encoder, neither NVENC nor V4L2: skipped)"; return 0; }
+	[ -x "$sd" ] || { echo "  (no carbonian-screend: skipped)"; return 0; }
+	[ -e /usr/lib/x86_64-linux-gnu/libnvidia-encode.so.1 ] || [ -e /dev/video11 ] || { echo "  (no encoder here: skipped)"; return 0; }
 	ctl screen remove last   # case_screens leaves one for the shell's exit; it comes back at the end
-	python3 "$here/fake-screen-app.py" "$res" & app=$!
+	python3 "$here/fake-linkd.py" "$work/link.sock" "$res" & app=$!
 	pids+=("$app")
 	sleep 0.5
 	wl=$(cd "$rt" && ls wayland-* 2>/dev/null | grep -v lock | head -n 1)
-	XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=${wl:-wayland-0} CARBONIAN_SHELL_SOCK=$rt/carbonian-shell.sock PATH="$(dirname "$CTL"):$PATH" \
-		ASAN_OPTIONS=detect_leaks=0 "$sd" --host 127.0.0.1 --debug >"$work/screend.log" 2>&1 & pid=$!
+	XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=${wl:-wayland-0} CARBONIAN_SHELL_SOCK=$rt/carbonian-shell.sock CARBONIAN_LINK_SOCK=$work/link.sock PATH="$(dirname "$CTL"):$PATH" \
+		ASAN_OPTIONS=detect_leaks=0 "$sd" --debug >"$work/screend.log" 2>&1 & pid=$!
 	pids+=("$pid")
 	sleep 6
 	ctl screen list
@@ -205,22 +203,24 @@ case_screend() {
 	check_log screend
 }
 
-# carbonian-screend on the real USB accessory (tests/run.sh usb [SECONDS]): the test shell's virtual screen on an Android device on the cable.
-# Not part of quick: it needs a phone or tablet with the Carbonian Screen app. Watch the device; touch it; it stops after SECONDS.
+# carbonian-screend and carbonian-linkd on the real USB accessory (tests/run.sh usb [SECONDS], LINKD=/path/to/carbonian-linkd): the test shell's virtual screen on an
+# Android device on the cable. Not part of quick: it needs a phone or tablet with the Carbonian app open. Watch the device; touch it; it stops after SECONDS.
 case_usb() {
 	echo "case usb"
 	local secs=${1:-120} sd=${SCREEND:-} wl
+	[ -x "${LINKD:-}" ] || { fail "usb: LINKD=the path of carbonian-linkd (carbonian devtools/link, cargo build --release)"; return 1; }
 	if [ -z "$sd" ]; then
 		sd=$work/screend-build/carbonian-screend
 		meson setup "$work/screend-build" "$src" >/dev/null 2>&1 && ninja -C "$work/screend-build" carbonian-screend >/dev/null 2>&1
 	fi
-	[ -x "$sd" ] || { fail "usb: no carbonian-screend (ffnvcodec, libusb?)"; return 1; }
+	[ -x "$sd" ] || { fail "usb: no carbonian-screend (an encoder? wayland-client?)"; return 1; }
 	wl=$(cd "$rt" && ls wayland-* 2>/dev/null | grep -v lock | head -n 1)
-	echo "  running $secs s; the log is $work/screend.log"
-	XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=${wl:-wayland-0} CARBONIAN_SHELL_SOCK=$rt/carbonian-shell.sock PATH="$(dirname "$CTL"):$PATH" \
-		ASAN_OPTIONS=detect_leaks=0 timeout -s TERM "$secs" "$sd" --debug --cursor >"$work/screend.log" 2>&1
+	echo "  running $secs s; the logs are $work/linkd.log and $work/screend.log"
+	"$LINKD" --socket "$work/link.sock" >"$work/linkd.log" 2>&1 & pids+=("$!")
+	XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=${wl:-wayland-0} CARBONIAN_SHELL_SOCK=$rt/carbonian-shell.sock CARBONIAN_LINK_SOCK=$work/link.sock PATH="$(dirname "$CTL"):$PATH" \
+		ASAN_OPTIONS=detect_leaks=0 timeout -s TERM "$secs" "$sd" --debug >"$work/screend.log" 2>&1
 	ctl screen list
-	cat "$work/screend.log" | tail -n 25
+	tail -n 25 "$work/screend.log"
 	check_log usb
 }
 
