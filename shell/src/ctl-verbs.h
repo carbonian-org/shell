@@ -34,6 +34,7 @@ static const struct ctl_verb ctl_verbs[] = {
 	{"dnd", "[on|off|toggle]", "Do not disturb: notifications are not shown as toasts (critical ones still are)", "change", "reads", 0},
 	{"toasts", "[top|bottom|pile|queue|next]", "Where notifications appear and whether they pile up or wait their turn", "change", "reads", 0},
 	{"touchpad", "[on|off|toggle]", "The touchpad on or off", "change", "reads", 0},
+	{"pointer", "", "Where the pointer is, in the layout's pixels (read-only: for tests and for checking a touch screen)", "read", "reads", 0},
 	{"idle", "[on|off|toggle]", "Idle actions (lock, screens off after a while): off means stay awake", "change", "reads", 0},
 	{"scale", "[SCREEN] [1|1.25|1.5|1.75|2|next]", "The scale of a screen (the one in use if none is named)", "change", "reads", 0},
 	{"display", "[extend|mirror|internal|external|next] | primary NAME|auto | layout | place NAME X Y|auto", "How several screens are used, and which is the main one (layout tells where each is; place NAME X Y puts one there, auto forgets it); a wrong choice can leave no screen lit", "confirm", "reads", 0},

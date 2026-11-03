@@ -539,6 +539,10 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		return touchpad_off ? "ok off" : "ok on";
 	}
 	if (strcmp(verb, "screen") == 0) return vscreen_ctl(shell, arg, &save, out, n);   // screen add|remove|list
+	if (strcmp(verb, "pointer") == 0) {   // where the pointer is, in layout pixels (read-only)
+		snprintf(out, n, "ok pointer %.0f %.0f", shell->cursor->x, shell->cursor->y);
+		return out;
+	}
 	if (strcmp(verb, "display") == 0 && arg != NULL && (strcmp(arg, "layout") == 0 || strcmp(arg, "place") == 0)) return layout_ctl(shell, arg, &save, out, n);
 	if (strcmp(verb, "display") == 0) return screens_set(shell, arg, strtok_r(NULL, " \t\r", &save), out, n);
 	if (strcmp(verb, "windows") == 0) {   // windows: one line per mapped window (read-only; tests/windows.sh)

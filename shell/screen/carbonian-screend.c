@@ -673,6 +673,7 @@ static void touch_line(struct dev *d, char *line) {
 	float x, y;
 	if (sscanf(line, "t %15s %d %f %f", act, &id, &x, &y) != 4 || d->ptr == NULL) return;
 	d->n_touch++;
+	if (g_debug && (strcmp(act, "move") != 0 || d->n_touch % 30 == 0)) DBG("%s: touch %s id %d at %.3f, %.3f", d->name, act, id, x, y);
 	if (x < 0) x = 0;
 	if (y < 0) y = 0;
 	if (x > 1) x = 1;
