@@ -5,7 +5,7 @@ Maintainer: Carbonian Build <carbonian@localhost>
 Build-Depends: debhelper-compat (= 13), meson, pkgconf, libwlroots-0.20-dev,
  libwayland-dev, wayland-protocols, libxkbcommon-dev, libpixman-1-dev,
  libfcft-dev, libdrm-dev, libsystemd-dev, libinput-dev,
- libffmpeg-nvenc-dev [amd64], libusb-1.0-0-dev [amd64]
+ libffmpeg-nvenc-dev [amd64], libusb-1.0-0-dev
 Standards-Version: 4.7.0
 Rules-Requires-Root: no
 

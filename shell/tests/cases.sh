@@ -175,8 +175,10 @@ case_screend() {
 		sd=$work/screend-build/carbonian-screend
 		meson setup "$work/screend-build" "$src" >/dev/null 2>&1 && ninja -C "$work/screend-build" carbonian-screend >/dev/null 2>&1
 	fi
-	[ -x "$sd" ] || { echo "  (no carbonian-screend, ffnvcodec missing: skipped)"; return 0; }
-	[ -e /usr/lib/x86_64-linux-gnu/libnvidia-encode.so.1 ] || { echo "  (no NVENC: skipped)"; return 0; }
+	[ -x "$sd" ] || { echo "  (no carbonian-screend, wayland-client missing: skipped)"; return 0; }
+	# an encoder the daemon can open: NVIDIA's, or a V4L2 memory-to-memory one (the Pi's VideoCore names itself bcm2835-codec-encode)
+	ls /usr/lib/*-linux-gnu/libnvidia-encode.so.1 >/dev/null 2>&1 || grep -qs encode /sys/class/video4linux/video*/name ||
+		{ echo "  (no encoder, neither NVENC nor V4L2: skipped)"; return 0; }
 	ctl screen remove last   # case_screens leaves one for the shell's exit; it comes back at the end
 	python3 "$here/fake-screen-app.py" "$res" & app=$!
 	pids+=("$app")

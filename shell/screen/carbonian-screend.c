@@ -644,8 +644,11 @@ static void frame_ready(void *data, struct ext_image_copy_capture_frame_v1 *f) {
 	d->last = i;
 	d->next = 1 - i;
 	d->n_in++;
-	if (atomic_load(&d->connected)) encode_buf(d, i, false);
+	// the next capture first, into the other buffer, and on its way to the compositor: it renders while this one is encoded
+	// (in turn they were the sum, capture + encode: 15 frames/s at 1280x720 on a Pi 2, where each is about 25 ms)
 	request_frame(d);
+	wl_display_flush(d->dpy);
+	if (atomic_load(&d->connected)) encode_buf(d, i, false);
 }
 static void frame_failed(void *data, struct ext_image_copy_capture_frame_v1 *f, uint32_t reason) {
 	struct dev *d = data;
