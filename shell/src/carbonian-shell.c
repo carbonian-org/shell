@@ -1177,6 +1177,8 @@ static void new_virtual_pointer(struct wl_listener *listener, void *data) {
 	struct shell *shell = wl_container_of(listener, shell, new_virtual_pointer);
 	struct wlr_virtual_pointer_v1_new_pointer_event *ev = data;
 	wlr_cursor_attach_input_device(shell->cursor, &ev->new_pointer->pointer.base);
+	// a program that drives a pointer on one screen (carbonian-screend: a tablet's touches) says which: 0..1 is that screen, not the whole layout
+	if (ev->suggested_output != NULL) wlr_cursor_map_input_to_output(shell->cursor, &ev->new_pointer->pointer.base, ev->suggested_output);
 }
 
 // ---- wlopm and friends: one screen off or on (as carbonian-ctl power does for all) ----

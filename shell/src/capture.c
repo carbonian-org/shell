@@ -248,13 +248,14 @@ struct capture_watch {
 static bool client_is(struct wl_client *client, const char *comm) {
 	pid_t pid = 0;
 	wl_client_get_credentials(client, &pid, NULL, NULL);
-	char path[64], name[32] = "";
-	snprintf(path, sizeof path, "/proc/%d/comm", (int)pid);
-	FILE *f = pid > 0 ? fopen(path, "r") : NULL;
-	if (f == NULL) return false;
-	if (fgets(name, sizeof name, f) != NULL) name[strcspn(name, "\n")] = 0;
-	fclose(f);
-	return strcmp(name, comm) == 0;
+	// /proc/PID/comm is cut at 15 characters ("carbonian-screen" for carbonian-screend): the executable's name is read instead
+	char path[64], exe[256] = "";
+	snprintf(path, sizeof path, "/proc/%d/exe", (int)pid);
+	ssize_t n = pid > 0 ? readlink(path, exe, sizeof exe - 1) : -1;
+	if (n <= 0) return false;
+	exe[n] = 0;
+	const char *base = strrchr(exe, '/');
+	return strcmp(base ? base + 1 : exe, comm) == 0;
 }
 
 static void capture_gone(struct wl_listener *listener, void *data) {
