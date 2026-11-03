@@ -189,7 +189,7 @@ case_usb() {
 	wl=$(cd "$rt" && ls wayland-* 2>/dev/null | grep -v lock | head -n 1)
 	echo "  running $secs s; the log is $work/screend.log"
 	XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=${wl:-wayland-0} CARBONIAN_SHELL_SOCK=$rt/carbonian-shell.sock PATH="$(dirname "$CTL"):$PATH" \
-		ASAN_OPTIONS=detect_leaks=0 timeout -s TERM "$secs" "$sd" --debug >"$work/screend.log" 2>&1
+		ASAN_OPTIONS=detect_leaks=0 timeout -s TERM "$secs" "$sd" --debug --cursor >"$work/screend.log" 2>&1
 	ctl screen list
 	cat "$work/screend.log" | tail -n 25
 	check_log usb

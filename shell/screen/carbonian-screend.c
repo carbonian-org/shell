@@ -3,7 +3,7 @@
 /*
  * carbonian-screend: phones and tablets on a USB cable as more screens (docs/screen.md).
  *
- *   carbonian-screend [--fps 60] [--bitrate 25M] [--host ADDR] [--usb on|off] [--debug]
+ *   carbonian-screend [--fps 60] [--bitrate 25M] [--host ADDR] [--usb on|off] [--cursor] [--debug]
  *   carbonian-screend --list
  *
  * Two ways to a device. The USB accessory (Android Open Accessory; no adb, no tethering, no network): an Android phone or tablet on the cable is switched
@@ -63,6 +63,7 @@
 static atomic_bool g_run = true;
 static bool g_debug;
 static uint32_t g_fps = 60, g_bitrate = 25000000;
+static bool g_cursor;          // --cursor / cursor on in screen.conf: the pointer is drawn into the picture (to see where a touch lands)
 static bool g_usb = true;      // --usb off / usb off in screen.conf: the accessory is not looked for
 static const char *g_fixed_host;   // --host: one device at this address, no watching of the interfaces (tests)
 
@@ -213,7 +214,7 @@ struct dev {
 	uint32_t id_n;
 	uint8_t *au;
 	size_t au_cap;
-	uint64_t n_in, n_out, bytes;
+	uint64_t n_in, n_out, bytes, n_touch;
 	double enc_ms;
 	int64_t t_stat;
 };
@@ -671,6 +672,7 @@ static void touch_line(struct dev *d, char *line) {
 	int id;
 	float x, y;
 	if (sscanf(line, "t %15s %d %f %f", act, &id, &x, &y) != 4 || d->ptr == NULL) return;
+	d->n_touch++;
 	if (x < 0) x = 0;
 	if (y < 0) y = 0;
 	if (x > 1) x = 1;
@@ -737,6 +739,11 @@ static char g_busy[MAX_DEV][48];
 static pthread_mutex_t g_busy_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void teardown(struct dev *d, bool added) {
+#ifdef HAVE_LIBUSB
+	if (d->usb_key[0] && d->uh && !atomic_load(&d->usb_gone)) {   // the app stops sending touches and waits for the next time
+		usb_frame(d, 0, (const uint8_t *)"touch off\nquit\n", 15);
+	}
+#endif
 	atomic_store(&d->stop, true);
 	pthread_mutex_lock(&d->lock);
 	pthread_cond_broadcast(&d->cond);
@@ -827,7 +834,7 @@ static void run_device(struct dev *d) {
 		goto out;
 	}
 	struct ext_image_capture_source_v1 *src = ext_output_image_capture_source_manager_v1_create_source(d->src_mgr, oi->o);
-	d->session = ext_image_copy_capture_manager_v1_create_session(d->cap_mgr, src, 0);
+	d->session = ext_image_copy_capture_manager_v1_create_session(d->cap_mgr, src, g_cursor ? EXT_IMAGE_COPY_CAPTURE_MANAGER_V1_OPTIONS_PAINT_CURSORS : 0);
 	ext_image_capture_source_v1_destroy(src);
 	ext_image_copy_capture_session_v1_add_listener(d->session, &sess_l, d);
 	for (int i = 0; i < 20 && !d->session_done && !d->stopped; i++) wl_display_roundtrip(d->dpy);
@@ -905,8 +912,8 @@ static void run_device(struct dev *d) {
 		}
 		if (now - d->t_stat > 5000000000LL && g_debug) {
 			double dt = (double)(now - d->t_stat) / 1e9;
-			DBG("%s: %.0f frames/s captured, %.0f/s sent, %.1f Mbit/s, %.1f ms per frame to encode, %s", d->name, (double)d->n_in / dt,
-			    (double)d->n_out / dt, (double)d->bytes * 8 / dt / 1e6, d->n_out ? d->enc_ms / (double)d->n_out : 0.0,
+			DBG("%s: %.0f frames/s captured, %.0f/s sent, %.1f Mbit/s, %.1f ms per frame to encode, %llu touch events so far, %s", d->name, (double)d->n_in / dt,
+			    (double)d->n_out / dt, (double)d->bytes * 8 / dt / 1e6, d->n_out ? d->enc_ms / (double)d->n_out : 0.0, (unsigned long long)d->n_touch,
 			    atomic_load(&d->connected) ? "device showing" : "waiting for the app's picture port");
 			d->n_in = d->n_out = d->bytes = 0;
 			d->enc_ms = 0;
@@ -946,6 +953,7 @@ static void read_conf(const char *path) {
 		char k[40] = "", v[100] = "";
 		if (line[0] == '#' || sscanf(line, "%39s %99s", k, v) != 2) continue;
 		if (strcmp(k, "usb") == 0) g_usb = strcmp(v, "off") != 0;
+		else if (strcmp(k, "cursor") == 0) g_cursor = strcmp(v, "on") == 0;
 		else if (strcmp(k, "fps") == 0 && atoi(v) > 0) g_fps = (uint32_t)atoi(v);
 		else if (strcmp(k, "bitrate") == 0) {
 			char *e;
@@ -975,6 +983,8 @@ int main(int argc, char **argv) {
 			g_usb = false;
 		} else if (strcmp(argv[i], "--usb") == 0 && i + 1 < argc) {
 			g_usb = strcmp(argv[++i], "off") != 0;
+		} else if (strcmp(argv[i], "--cursor") == 0) {
+			g_cursor = true;
 		} else if (strcmp(argv[i], "--debug") == 0) {
 			g_debug = true;
 		} else if (strcmp(argv[i], "--list") == 0) {
@@ -983,7 +993,7 @@ int main(int argc, char **argv) {
 			for (int k = 0; k < n; k++) puts(ips[k]);
 			return n > 0 ? 0 : 1;
 		} else {
-			fprintf(stderr, "usage: carbonian-screend [--fps N] [--bitrate 25M] [--host ADDR] [--usb on|off] [--debug] | --list\n");
+			fprintf(stderr, "usage: carbonian-screend [--fps N] [--bitrate 25M] [--host ADDR] [--usb on|off] [--cursor] [--debug] | --list\n");
 			return 2;
 		}
 	}
