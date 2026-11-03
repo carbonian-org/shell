@@ -135,12 +135,14 @@ case_screens() {
 	done
 	expect screen add pa 800x600
 	expect screen add pb 800x600
-	ctl display place pa 4000 50
-	[ "$reply" = ok ] || fail "screens: place pa: $reply"
+	local fx fy fw
 	ctl display layout
-	case $reply in *"screen pa 4000 50 800 600"*) ;; *) fail "screens: layout after place: $reply";; esac
-	ctl display place pb 4100 100
-	case $reply in "error: that overlaps pa") ;; *) fail "screens: an overlapping place was accepted: $reply";; esac
+	fx=$(echo "$reply" | sed -n "s/.*screen $first \([-0-9]*\) \([-0-9]*\) \([0-9]*\) .*/\1/p"); fy=$(echo "$reply" | sed -n "s/.*screen $first \([-0-9]*\) \([-0-9]*\) \([0-9]*\) .*/\2/p"); fw=$(echo "$reply" | sed -n "s/.*screen $first \([-0-9]*\) \([-0-9]*\) \([0-9]*\) .*/\3/p")
+	ctl display place pa $((fx + fw + 800)) $fy   # past pb's place: pb is beside the main screen, pa joins its far side
+	ctl display layout
+	case $reply in *"screen pb "*) ;; *) fail "screens: layout lists no pb: $reply";; esac
+	ctl display place pa 9000 9000
+	case $reply in "error: that would leave a screen the mouse cannot reach"*) ;; *) fail "screens: a place that disconnects was accepted: $reply";; esac
 	ctl display place pa auto
 	[ "$reply" = ok ] || fail "screens: place auto: $reply"
 	expect screen remove pa

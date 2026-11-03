@@ -335,6 +335,33 @@ bool layout_position(struct shell *shell, struct output *out, int *x, int *y) {
 	return false;
 }
 
+// the pointer crosses from a screen to another only where their edges touch: a layout where one does not touch the others (all of it joined, edge to edge)
+// leaves a screen the mouse cannot reach, and the mouse trapped on it
+static bool boxes_touch(const struct wlr_box *a, const struct wlr_box *b) {
+	bool vertical = (a->x + a->width == b->x || b->x + b->width == a->x) && a->y < b->y + b->height && a->y + a->height > b->y;
+	bool horizontal = (a->y + a->height == b->y || b->y + b->height == a->y) && a->x < b->x + b->width && a->x + a->width > b->x;
+	return vertical || horizontal;
+}
+
+static bool boxes_connected(const struct wlr_box *b, int n) {
+	bool seen[32] = {false};
+	int stack[32], top = 0, found = 0;
+	if (n <= 1) return true;
+	stack[top++] = 0;
+	seen[0] = true;
+	while (top > 0) {
+		int i = stack[--top];
+		found++;
+		for (int j = 0; j < n; j++) {
+			if (!seen[j] && boxes_touch(&b[i], &b[j])) {
+				seen[j] = true;
+				stack[top++] = j;
+			}
+		}
+	}
+	return found == n;
+}
+
 // carbonian-ctl display layout | place NAME X Y | place NAME auto
 const char *layout_ctl(struct shell *shell, const char *verb, char **save, char *out, size_t n) {
 	if (strcmp(verb, "layout") == 0) {
@@ -376,6 +403,14 @@ const char *layout_ctl(struct shell *shell, const char *verb, char **save, char 
 				return out;
 			}
 		}
+		struct wlr_box all[32];
+		int na = 0;
+		wl_list_for_each(o, &shell->outputs, link) {   // with this screen where it is asked to go, does every screen still touch another?
+			if (!o->wlr_output->enabled || wlr_output_layout_get(shell->output_layout, o->wlr_output) == NULL || na == 32) continue;
+			if (o == target) all[na++] = (struct wlr_box){x, y, w, h};
+			else wlr_output_layout_get_box(shell->output_layout, o->wlr_output, &all[na++]);
+		}
+		if (!boxes_connected(all, na)) return "error: that would leave a screen the mouse cannot reach (every screen must touch another, edge to edge)";
 		int i = 0;
 		while (i < n_pos && strcmp(positions[i].key, key) != 0) i++;
 		if (i == n_pos) {
