@@ -136,6 +136,10 @@ screend)
 	build; start_shell
 	case_screend
 	stop_shell; report ;;
+usb)
+	build; start_shell
+	case_usb "${2:-120}"
+	stop_shell; report ;;
 soak)
 	mins=${2:?usage: run.sh soak MINUTES}
 	build; start_shell

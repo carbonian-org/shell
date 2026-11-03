@@ -241,12 +241,26 @@ int share_poll(void *data) {
 struct capture_watch {
 	struct shell *shell;
 	struct wl_listener destroy;
+	bool own;   // carbonian-screend, the shell's own program for a phone or tablet used as a screen: not a screen shared with somebody
 };
+
+// the client's program name, from /proc (the credentials of its socket)
+static bool client_is(struct wl_client *client, const char *comm) {
+	pid_t pid = 0;
+	wl_client_get_credentials(client, &pid, NULL, NULL);
+	char path[64], name[32] = "";
+	snprintf(path, sizeof path, "/proc/%d/comm", (int)pid);
+	FILE *f = pid > 0 ? fopen(path, "r") : NULL;
+	if (f == NULL) return false;
+	if (fgets(name, sizeof name, f) != NULL) name[strcspn(name, "\n")] = 0;
+	fclose(f);
+	return strcmp(name, comm) == 0;
+}
 
 static void capture_gone(struct wl_listener *listener, void *data) {
 	struct capture_watch *w = wl_container_of(listener, w, destroy);
 	(void)data;
-	w->shell->ext_captures--;
+	if (!w->own) w->shell->ext_captures--;
 	wl_list_remove(&w->destroy.link);
 	free(w);
 }
@@ -259,6 +273,8 @@ void new_capture(struct wl_listener *listener, void *data) {
 	w->shell = shell;
 	w->destroy.notify = capture_gone;
 	wl_signal_add(&session->events.destroy, &w->destroy);
+	w->own = client_is(wl_resource_get_client(session->resource), "carbonian-screend");
+	if (w->own) return;   // the daemon of the extra screens captures their virtual outputs all the time: no "sharing" indicator for it
 	shell->ext_captures++;
 	share_kick(shell);
 }

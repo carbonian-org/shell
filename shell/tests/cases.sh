@@ -176,6 +176,25 @@ case_screend() {
 	check_log screend
 }
 
+# carbonian-screend on the real USB accessory (tests/run.sh usb [SECONDS]): the test shell's virtual screen on an Android device on the cable.
+# Not part of quick: it needs a phone or tablet with the Carbonian Screen app. Watch the device; touch it; it stops after SECONDS.
+case_usb() {
+	echo "case usb"
+	local secs=${1:-120} sd=${SCREEND:-} wl
+	if [ -z "$sd" ]; then
+		sd=$work/screend-build/carbonian-screend
+		meson setup "$work/screend-build" "$src" >/dev/null 2>&1 && ninja -C "$work/screend-build" carbonian-screend >/dev/null 2>&1
+	fi
+	[ -x "$sd" ] || { fail "usb: no carbonian-screend (ffnvcodec, libusb?)"; return 1; }
+	wl=$(cd "$rt" && ls wayland-* 2>/dev/null | grep -v lock | head -n 1)
+	echo "  running $secs s; the log is $work/screend.log"
+	XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=${wl:-wayland-0} CARBONIAN_SHELL_SOCK=$rt/carbonian-shell.sock PATH="$(dirname "$CTL"):$PATH" \
+		ASAN_OPTIONS=detect_leaks=0 timeout -s TERM "$secs" "$sd" --debug >"$work/screend.log" 2>&1
+	ctl screen list
+	cat "$work/screend.log" | tail -n 25
+	check_log usb
+}
+
 case_misc() {
 	echo "case misc"
 	local i w

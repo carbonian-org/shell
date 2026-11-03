@@ -85,7 +85,14 @@ if ffnvcodec.found()
     screen_src += custom_target(p[1] + '-protocol.c', input: p[0], output: p[1] + '-protocol.c',
       command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
   endforeach
-  executable('carbonian-screend', screen_src, dependencies: [wayland_client, ffnvcodec, dependency('threads')], install: true)
+  screen_deps = [wayland_client, ffnvcodec, dependency('threads')]
+  screen_args = []
+  libusb = dependency('libusb-1.0', required: false)   # the USB accessory transport; without it only the network one is built
+  if libusb.found()
+    screen_deps += libusb
+    screen_args += '-DHAVE_LIBUSB'
+  endif
+  executable('carbonian-screend', screen_src, dependencies: screen_deps, c_args: screen_args, install: true)
   install_man('man/carbonian-screend.1')
 endif
 

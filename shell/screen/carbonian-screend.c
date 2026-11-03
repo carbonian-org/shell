@@ -3,11 +3,13 @@
 /*
  * carbonian-screend: phones and tablets on a USB cable as more screens (docs/screen.md).
  *
- *   carbonian-screend [--fps 60] [--bitrate 25M] [--host ADDR] [--debug]
+ *   carbonian-screend [--fps 60] [--bitrate 25M] [--host ADDR] [--usb on|off] [--debug]
  *   carbonian-screend --list
  *
- * Watches the USB tethering interfaces (rndis_host, cdc_ncm, cdc_ether). A device on a cable is the neighbour of its interface, and
- * runs the Carbonian Screen app, which listens on 7711 (control and touch) and 7710 (picture). For each one, a worker:
+ * Two ways to a device. The USB accessory (Android Open Accessory; no adb, no tethering, no network): an Android phone or tablet on the cable is switched
+ * into accessory mode, the app on it opens the accessory, and one stream of frames (1 byte of channel, 4 of length, the payload: channel 0 the control lines
+ * both ways, channel 1 the picture) goes over its two bulk endpoints. Or the network, for development: the USB tethering interfaces (rndis_host, cdc_ncm,
+ * cdc_ether), the device being the neighbour of its interface, with the app listening on 7711 (control and touch) and 7710 (picture). For each one, a worker:
  *   1. asks `hello` (the device's id, model and window size), then makes a virtual screen of that size in the shell
  *      (`carbonian-ctl screen add ID WxH`: screens.conf gives the name, place and scale);
  *   2. captures that output with ext-image-copy-capture-v1 (shared memory), encodes every frame with NVENC called directly and sends
@@ -46,6 +48,9 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#ifdef HAVE_LIBUSB
+#include <libusb-1.0/libusb.h>
+#endif
 
 #define PORT_VIDEO 7710
 #define PORT_CTL 7711
@@ -58,6 +63,7 @@
 static atomic_bool g_run = true;
 static bool g_debug;
 static uint32_t g_fps = 60, g_bitrate = 25000000;
+static bool g_usb = true;      // --usb off / usb off in screen.conf: the accessory is not looked for
 static const char *g_fixed_host;   // --host: one device at this address, no watching of the interfaces (tests)
 
 static int64_t now_ns(void) {
@@ -76,13 +82,15 @@ static void sleep_ms(long ms) {
 
 // ---- the devices on cables: the neighbours of the tethering interfaces ----
 
+static int usb_scan(char keys[][48], int max);
+
 static int find_devices(char ips[][48], int max) {
 	if (g_fixed_host != NULL) {
 		snprintf(ips[0], 48, "%s", g_fixed_host);
 		return 1;
 	}
 	static const char *sh =
-	    "for d in /sys/class/net/*; do case $(basename $(readlink $d/device/driver 2>/dev/null)) in "
+	    "for d in /sys/class/net/*; do case $(basename -- \"$(readlink $d/device/driver 2>/dev/null || echo none)\") in "
 	    "rndis_host|cdc_ncm|cdc_ether) ip -4 neigh show dev $(basename $d) 2>/dev/null | "
 	    "awk '$NF!=\"FAILED\" && $NF!=\"INCOMPLETE\" {print $1; exit}';; esac; done";
 	FILE *f = popen(sh, "r");
@@ -94,6 +102,7 @@ static int find_devices(char ips[][48], int max) {
 		if (line[0]) snprintf(ips[n++], 48, "%s", line);
 	}
 	pclose(f);
+	if (g_usb) n += usb_scan(ips + n, max - n);
 	return n;
 }
 
@@ -155,9 +164,19 @@ struct out_info {
 
 struct dev {
 	char ip[48];
+	char usb_key[48];               // non-empty: the device is on the USB accessory (its bus and port path)
 	char id[64], model[64], name[48];
 	int w, h;                       // the device's window
-	int ctl;
+	int ctl;                        // where control lines are read from: the socket, or the pipe the accessory's reader feeds
+#ifdef HAVE_LIBUSB
+	libusb_device_handle *uh;
+	int ep_in, ep_out, iface;
+	int pipe_w;
+	pthread_t rx_th;
+	bool rx_started;
+	atomic_bool rx_stop, usb_gone;
+	pthread_mutex_t usb_lock;
+#endif
 	// the picture's sender
 	pthread_t sender_th;
 	atomic_int vfd;
@@ -199,13 +218,226 @@ struct dev {
 	int64_t t_stat;
 };
 
+
+// ---- the USB accessory ----
+#ifdef HAVE_LIBUSB
+static libusb_context *g_usbctx;
+
+// Android makers' vendor ids: a phone in "charging only" shows no adb or MTP interface, and is still a candidate
+static const uint16_t android_vendors[] = {0x04e8, 0x18d1, 0x22b8, 0x2717, 0x12d1, 0x0bb4, 0x1004, 0x0fce, 0x2a70, 0x22d9, 0x2d95, 0x05c6, 0x0e8d, 0x19d2, 0x0489, 0x1949};
+
+static bool is_accessory_id(const struct libusb_device_descriptor *d) { return d->idVendor == 0x18d1 && (d->idProduct & 0xfff0) == 0x2d00; }
+
+static bool phone_like(libusb_device *dev, const struct libusb_device_descriptor *d) {
+	if (is_accessory_id(d)) return true;
+	if (d->bDeviceClass == LIBUSB_CLASS_HUB) return false;
+	for (size_t i = 0; i < sizeof android_vendors / sizeof *android_vendors; i++) if (d->idVendor == android_vendors[i]) return true;
+	struct libusb_config_descriptor *cfg;
+	bool phone = false;
+	if (libusb_get_active_config_descriptor(dev, &cfg) == 0) {
+		for (int i = 0; i < cfg->bNumInterfaces && !phone; i++) {
+			const struct libusb_interface_descriptor *id = &cfg->interface[i].altsetting[0];
+			phone = (id->bInterfaceClass == 0xff && id->bInterfaceSubClass == 0x42) || id->bInterfaceClass == LIBUSB_CLASS_IMAGE;   // adb, MTP/PTP
+		}
+		libusb_free_config_descriptor(cfg);
+	}
+	return phone;
+}
+
+// "usb:BUS-PORT.PORT": where the device is plugged in; it stays the same when the device comes back as an accessory
+static void usb_key_of(libusb_device *dev, char *out, size_t n) {
+	uint8_t ports[8];
+	int np = libusb_get_port_numbers(dev, ports, sizeof ports);
+	int k = snprintf(out, n, "usb:%d-", libusb_get_bus_number(dev));
+	for (int i = 0; i < np && k < (int)n - 4; i++) k += snprintf(out + k, n - (size_t)k, i ? ".%d" : "%d", ports[i]);
+}
+
+static int usb_scan(char keys[][48], int max) {
+	if (g_usbctx == NULL) {
+		if (libusb_init(&g_usbctx) != 0) { g_usbctx = NULL; return 0; }
+	}
+	libusb_device **list;
+	ssize_t n = libusb_get_device_list(g_usbctx, &list);
+	int out = 0;
+	for (ssize_t i = 0; i < n && out < max; i++) {
+		struct libusb_device_descriptor d;
+		if (libusb_get_device_descriptor(list[i], &d) != 0 || !phone_like(list[i], &d)) continue;
+		usb_key_of(list[i], keys[out++], 48);
+	}
+	libusb_free_device_list(list, 1);
+	return out;
+}
+
+static libusb_device_handle *usb_open_key(const char *key, bool accessory) {
+	libusb_device **list;
+	ssize_t n = libusb_get_device_list(g_usbctx, &list);
+	libusb_device_handle *h = NULL;
+	for (ssize_t i = 0; i < n && h == NULL; i++) {
+		struct libusb_device_descriptor d;
+		char k[48];
+		if (libusb_get_device_descriptor(list[i], &d) != 0 || is_accessory_id(&d) != accessory) continue;
+		usb_key_of(list[i], k, sizeof k);
+		if (strcmp(k, key) != 0) continue;
+		if (libusb_open(list[i], &h) != 0) h = NULL;
+	}
+	libusb_free_device_list(list, 1);
+	return h;
+}
+
+static bool usb_switch(libusb_device_handle *h) {
+	uint8_t v[2] = {0};
+	if (libusb_control_transfer(h, 0xC0, 51, 0, 0, v, 2, 1000) != 2 || (v[0] | (v[1] << 8)) < 1) return false;
+	const char *s[] = {"Carbonian", "Screen", "Carbonian Screen", "1", "https://carbonian.org", "0001"};
+	for (int i = 0; i < 6; i++) {
+		if (libusb_control_transfer(h, 0x40, 52, 0, (uint16_t)i, (unsigned char *)s[i], (uint16_t)(strlen(s[i]) + 1), 1000) < 0) return false;
+	}
+	return libusb_control_transfer(h, 0x40, 53, 0, 0, NULL, 0, 1000) >= 0;
+}
+
+// One frame, in one piece: [channel][length u32 BE][payload]
+static bool usb_frame(struct dev *d, uint8_t ch, const uint8_t *p, size_t n) {
+	uint8_t *m = malloc(5 + n);
+	if (m == NULL) return false;
+	m[0] = ch;
+	uint32_t be = __builtin_bswap32((uint32_t)n);
+	memcpy(m + 1, &be, 4);
+	memcpy(m + 5, p, n);
+	pthread_mutex_lock(&d->usb_lock);
+	size_t off = 0;
+	bool ok = !atomic_load(&d->usb_gone);
+	while (ok && off < 5 + n) {
+		int sent = 0;
+		int r = libusb_bulk_transfer(d->uh, (unsigned char)d->ep_out, m + off, (int)(5 + n - off), &sent, 3000);
+		off += (size_t)sent;
+		if (r != 0 && r != LIBUSB_ERROR_TIMEOUT) ok = false;
+		if (r == LIBUSB_ERROR_TIMEOUT && sent == 0) ok = false;   // a phone that takes nothing for 3 s is gone
+	}
+	if (!ok) atomic_store(&d->usb_gone, true);
+	pthread_mutex_unlock(&d->usb_lock);
+	free(m);
+	return ok;
+}
+
+// The reader: frames from the phone; channel 0 (the control lines and the touches) goes into a pipe the worker polls like a socket
+static void *usb_rx(void *arg) {
+	struct dev *d = arg;
+	size_t cap = 1 << 20, have = 0;
+	uint8_t *acc = malloc(cap), *rb = malloc(65536);
+	while (acc && rb && !atomic_load(&d->rx_stop)) {
+		int got = 0;
+		int r = libusb_bulk_transfer(d->uh, (unsigned char)d->ep_in, rb, 65536, &got, 200);
+		if (r != 0 && r != LIBUSB_ERROR_TIMEOUT) break;
+		if (got > 0) {
+			if (have + (size_t)got > cap) have = 0;   // a frame the phone never completes: start over
+			memcpy(acc + have, rb, (size_t)got);
+			have += (size_t)got;
+			size_t pos = 0;
+			while (have - pos >= 5) {
+				uint32_t be;
+				memcpy(&be, acc + pos + 1, 4);
+				size_t len = __builtin_bswap32(be);
+				if (len > cap) { have = pos = 0; break; }
+				if (have - pos < 5 + len) break;
+				if (acc[pos] == 0 && len > 0) {
+					ssize_t w = write(d->pipe_w, acc + pos + 5, len);
+					(void)w;
+				}
+				pos += 5 + len;
+			}
+			if (pos > 0) {
+				memmove(acc, acc + pos, have - pos);
+				have -= pos;
+			}
+		}
+	}
+	atomic_store(&d->usb_gone, true);
+	close(d->pipe_w);   // the worker sees the pipe end: the device left
+	d->pipe_w = -1;
+	free(acc);
+	free(rb);
+	return NULL;
+}
+
+// Switch into accessory mode if it is not yet, find the bulk endpoints, start the reader. d->ctl becomes the pipe the control lines come from.
+static bool usb_start(struct dev *d) {
+	if (g_usbctx == NULL && libusb_init(&g_usbctx) != 0) return false;
+	libusb_device_handle *h = usb_open_key(d->usb_key, true);
+	if (h == NULL) {
+		h = usb_open_key(d->usb_key, false);
+		if (h == NULL) { LOG("%s: cannot open the device (a udev rule: 70-carbonian-screen.rules)", d->usb_key); return false; }
+		bool ok = usb_switch(h);
+		libusb_close(h);
+		h = NULL;
+		if (!ok) { DBG("%s: no Android Open Accessory here", d->usb_key); return false; }
+		for (int i = 0; i < 60 && h == NULL; i++) {
+			sleep_ms(200);
+			h = usb_open_key(d->usb_key, true);
+		}
+		if (h == NULL) { LOG("%s: the device did not come back as an accessory", d->usb_key); return false; }
+	}
+	libusb_device *dev = libusb_get_device(h);
+	struct libusb_config_descriptor *cfg;
+	if (libusb_get_active_config_descriptor(dev, &cfg) != 0) { libusb_close(h); return false; }
+	d->iface = -1;
+	for (int i = 0; i < cfg->bNumInterfaces && d->iface < 0; i++) {
+		const struct libusb_interface_descriptor *id = &cfg->interface[i].altsetting[0];
+		int in = 0, out = 0;
+		for (int e = 0; e < id->bNumEndpoints; e++) {
+			const struct libusb_endpoint_descriptor *ed = &id->endpoint[e];
+			if ((ed->bmAttributes & 3) != LIBUSB_TRANSFER_TYPE_BULK) continue;
+			if (ed->bEndpointAddress & 0x80) in = ed->bEndpointAddress; else out = ed->bEndpointAddress;
+		}
+		if (in && out && id->bInterfaceSubClass != 0x42) { d->iface = i; d->ep_in = in; d->ep_out = out; }   // not adb's bulk pair
+	}
+	libusb_free_config_descriptor(cfg);
+	libusb_set_auto_detach_kernel_driver(h, 1);
+	if (d->iface < 0 || libusb_claim_interface(h, d->iface) != 0) { LOG("%s: no bulk interface to claim", d->usb_key); libusb_close(h); return false; }
+	int p[2];
+	if (pipe2(p, O_CLOEXEC) != 0) { libusb_close(h); return false; }
+	d->uh = h;
+	d->ctl = p[0];
+	d->pipe_w = p[1];
+	pthread_mutex_init(&d->usb_lock, NULL);
+	atomic_store(&d->usb_gone, false);
+	atomic_store(&d->rx_stop, false);
+	pthread_create(&d->rx_th, NULL, usb_rx, d);
+	d->rx_started = true;
+	DBG("%s: accessory open (in 0x%02x, out 0x%02x)", d->usb_key, d->ep_in, d->ep_out);
+	return true;
+}
+
+static void usb_stop(struct dev *d) {
+	atomic_store(&d->rx_stop, true);
+	if (d->rx_started) pthread_join(d->rx_th, NULL);
+	if (d->uh) {
+		libusb_release_interface(d->uh, d->iface);
+		libusb_close(d->uh);
+	}
+}
+#else
+static int usb_scan(char keys[][48], int max) { (void)keys; (void)max; return 0; }
+#endif
+
+static bool link_ctl_send(struct dev *d, const char *s) {
+	size_t n = strlen(s);
+#ifdef HAVE_LIBUSB
+	if (d->usb_key[0]) return usb_frame(d, 0, (const uint8_t *)s, n);
+#endif
+	return send(d->ctl, s, n, MSG_NOSIGNAL) == (ssize_t)n;
+}
+
 static void *sender(void *arg) {
 	struct dev *d = arg;
 	uint8_t *buf = NULL;
 	size_t cap = 0;
+	bool usb = d->usb_key[0] != 0;
+	if (usb) {   // the accessory is the connection: the first picture is a key frame
+		atomic_store(&d->need_idr, true);
+		atomic_store(&d->connected, true);
+	}
 	while (!atomic_load(&d->stop)) {
 		int fd = atomic_load(&d->vfd);
-		if (fd < 0) {
+		if (fd < 0 && !usb) {
 			fd = tcp_connect(d->ip, PORT_VIDEO, 1);
 			if (fd < 0) {
 				sleep_ms(500);
@@ -236,10 +468,20 @@ static void *sender(void *arg) {
 		pthread_mutex_unlock(&d->lock);
 		if (n == 0 || buf == NULL) continue;
 		size_t off = 0;
+#ifdef HAVE_LIBUSB
+		if (usb) {   // the message, its own length first, as one frame of channel 1
+			if (usb_frame(d, 1, buf, n)) off = n;
+		} else
+#endif
 		while (off < n) {
 			ssize_t w = send(fd, buf + off, n - off, MSG_NOSIGNAL);
 			if (w <= 0) break;
 			off += (size_t)w;
+		}
+		if (off < n && usb) {
+			DBG("%s: the accessory left", d->name);
+			atomic_store(&d->connected, false);
+			break;
 		}
 		if (off < n) {
 			DBG("%s: the picture connection left", d->name);
@@ -349,9 +591,9 @@ static void encode_buf(struct dev *d, int i, bool force_idr) {
 		if (d->conv == NULL) d->conv = malloc((size_t)d->cw * d->ch * 4);
 		if (d->conv == NULL) return;
 		for (size_t px = 0, np = (size_t)d->cw * d->ch; px < np; px++) {
-			d->conv[px * 4] = src[px * 3];
+			d->conv[px * 4] = src[px * 3 + 2];   // DRM's BGR888 is a little-endian word B:G:R: R, G, B in memory
 			d->conv[px * 4 + 1] = src[px * 3 + 1];
-			d->conv[px * 4 + 2] = src[px * 3 + 2];
+			d->conv[px * 4 + 2] = src[px * 3];
 			d->conv[px * 4 + 3] = 255;
 		}
 		src = d->conv;
@@ -453,14 +695,16 @@ static void touch_line(struct dev *d, char *line) {
 
 // ---- the control connection ----
 
-static bool ctl_send(struct dev *d, const char *s) { return send(d->ctl, s, strlen(s), MSG_NOSIGNAL) == (ssize_t)strlen(s); }
+static bool ctl_send(struct dev *d, const char *s) { return link_ctl_send(d, s); }
 
 // one line from the control socket (with the timeout set on it)
 static bool ctl_line(struct dev *d, char *line, size_t n) {
 	size_t got = 0;
 	while (got + 1 < n) {
 		char c;
-		ssize_t r = recv(d->ctl, &c, 1, 0);
+		struct pollfd pf = {d->ctl, POLLIN, 0};
+		if (poll(&pf, 1, 3000) <= 0) return false;
+		ssize_t r = read(d->ctl, &c, 1);
 		if (r <= 0) return false;
 		if (c == '\n') break;
 		line[got++] = c;
@@ -510,6 +754,9 @@ static void teardown(struct dev *d, bool added) {
 		wl_display_disconnect(d->dpy);
 	}
 	if (d->enc) phone_nvenc_destroy(d->enc);
+#ifdef HAVE_LIBUSB
+	if (d->usb_key[0]) usb_stop(d);
+#endif
 	if (added) {
 		char out[200];
 		char *argv[] = {"carbonian-ctl", "screen", "remove", d->name, NULL};
@@ -525,14 +772,26 @@ static void teardown(struct dev *d, bool added) {
 static void run_device(struct dev *d) {
 	bool added = false;
 	char line[256];
-	d->ctl = tcp_connect(d->ip, PORT_CTL, 2);
+	d->ctl = -1;
 	d->last = -1;
 	atomic_init(&d->vfd, -1);
 	pthread_mutex_init(&d->lock, NULL);
 	pthread_cond_init(&d->cond, NULL);
+#ifdef HAVE_LIBUSB
+	if (d->usb_key[0]) {
+		if (!usb_start(d)) goto out;
+	} else
+#endif
+	d->ctl = tcp_connect(d->ip, PORT_CTL, 2);
 	if (d->ctl < 0) goto out;
-	if (!ctl_send(d, "hello\n") || !ctl_line(d, line, sizeof line) || !parse_hello(d, line)) {
-		DBG("%s: no hello (%s)", d->ip, line);
+	bool hello = ctl_send(d, "hello\n");
+	for (int tries = 0; hello && tries < 40; tries++) {   // lines of a former session may still be in the stream: the answer starts with "hello "
+		hello = ctl_line(d, line, sizeof line);
+		if (hello && strncmp(line, "hello ", 6) == 0) break;
+		if (tries == 39) hello = false;
+	}
+	if (!hello || !parse_hello(d, line)) {
+		DBG("%s: no hello (%s)", d->usb_key[0] ? d->usb_key : d->ip, line);
 		goto out;
 	}
 	// the screen
@@ -546,7 +805,7 @@ static void run_device(struct dev *d) {
 	}
 	added = true;
 	if (sscanf(reply, "ok added %47s", d->name) != 1 || !word_ok(d->name)) snprintf(d->name, sizeof d->name, "%s", d->id);
-	LOG("%s (%s): %s, screen %s %s", d->ip, d->model, d->id, d->name, size);
+	LOG("%s (%s): %s, screen %s %s", d->usb_key[0] ? d->usb_key : d->ip, d->model, d->id, d->name, size);
 
 	d->dpy = wl_display_connect(NULL);
 	if (d->dpy == NULL) {
@@ -613,8 +872,8 @@ static void run_device(struct dev *d) {
 		else wl_display_cancel_read(d->dpy);
 		if (wl_display_dispatch_pending(d->dpy) < 0) break;
 		if (r > 0 && (pf[1].revents & (POLLIN | POLLHUP | POLLERR))) {
-			ssize_t k = recv(d->ctl, acc + acc_n, sizeof acc - 1 - acc_n, MSG_DONTWAIT);
-			if (k == 0 || (k < 0 && errno != EAGAIN && errno != EINTR)) {
+			ssize_t k = read(d->ctl, acc + acc_n, sizeof acc - 1 - acc_n);
+			if (k == 0 || (k < 0 && errno != EAGAIN && errno != EINTR)) {   // the socket closed, or the accessory's reader is gone
 				LOG("%s: the device left", d->name);
 				break;
 			}
@@ -663,11 +922,12 @@ struct worker_arg { int slot; char ip[48]; };
 static void *worker(void *p) {
 	struct worker_arg *a = p;
 	struct dev *d = calloc(1, sizeof *d);
-	snprintf(d->ip, sizeof d->ip, "%s", a->ip);
+	if (strncmp(a->ip, "usb:", 4) == 0) snprintf(d->usb_key, sizeof d->usb_key, "%s", a->ip);
+	else snprintf(d->ip, sizeof d->ip, "%s", a->ip);
 	d->ctl = -1;
 	run_device(d);
 	free(d);
-	sleep_ms(2000);   // not at once: a device that refuses must not spin
+	sleep_ms(4000);   // not at once: a device that refuses must not spin
 	pthread_mutex_lock(&g_busy_lock);
 	g_busy[a->slot][0] = 0;
 	pthread_mutex_unlock(&g_busy_lock);
@@ -678,7 +938,31 @@ static void *worker(void *p) {
 
 static void on_term(int s) { (void)s; atomic_store(&g_run, false); }
 
+static void read_conf(const char *path) {
+	FILE *f = fopen(path, "r");
+	if (f == NULL) return;
+	char line[200];
+	while (fgets(line, sizeof line, f)) {
+		char k[40] = "", v[100] = "";
+		if (line[0] == '#' || sscanf(line, "%39s %99s", k, v) != 2) continue;
+		if (strcmp(k, "usb") == 0) g_usb = strcmp(v, "off") != 0;
+		else if (strcmp(k, "fps") == 0 && atoi(v) > 0) g_fps = (uint32_t)atoi(v);
+		else if (strcmp(k, "bitrate") == 0) {
+			char *e;
+			double x = strtod(v, &e);
+			g_bitrate = (uint32_t)(x * (*e == 'M' || *e == 'm' ? 1e6 : *e == 'k' || *e == 'K' ? 1e3 : 1));
+		}
+	}
+	fclose(f);
+}
+
 int main(int argc, char **argv) {
+	read_conf("/etc/carbonian/screen.conf");
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	char user[400] = "";
+	if (xdg && xdg[0]) snprintf(user, sizeof user, "%s/carbonian/screen.conf", xdg);
+	else if (home) snprintf(user, sizeof user, "%s/.config/carbonian/screen.conf", home);
+	if (user[0]) read_conf(user);
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--fps") == 0 && i + 1 < argc) {
 			g_fps = (uint32_t)atoi(argv[++i]);
@@ -688,6 +972,9 @@ int main(int argc, char **argv) {
 			g_bitrate = (uint32_t)(v * (*e == 'M' || *e == 'm' ? 1e6 : *e == 'k' || *e == 'K' ? 1e3 : 1));
 		} else if (strcmp(argv[i], "--host") == 0 && i + 1 < argc) {
 			g_fixed_host = argv[++i];
+			g_usb = false;
+		} else if (strcmp(argv[i], "--usb") == 0 && i + 1 < argc) {
+			g_usb = strcmp(argv[++i], "off") != 0;
 		} else if (strcmp(argv[i], "--debug") == 0) {
 			g_debug = true;
 		} else if (strcmp(argv[i], "--list") == 0) {
@@ -696,7 +983,7 @@ int main(int argc, char **argv) {
 			for (int k = 0; k < n; k++) puts(ips[k]);
 			return n > 0 ? 0 : 1;
 		} else {
-			fprintf(stderr, "usage: carbonian-screend [--fps N] [--bitrate 25M] [--host ADDR] [--debug] | --list\n");
+			fprintf(stderr, "usage: carbonian-screend [--fps N] [--bitrate 25M] [--host ADDR] [--usb on|off] [--debug] | --list\n");
 			return 2;
 		}
 	}
