@@ -539,6 +539,7 @@ static const char *ctl_run(struct shell *shell, char *line, char *out, size_t n)
 		return touchpad_off ? "ok off" : "ok on";
 	}
 	if (strcmp(verb, "screen") == 0) return vscreen_ctl(shell, arg, &save, out, n);   // screen add|remove|list
+	if (strcmp(verb, "display") == 0 && arg != NULL && (strcmp(arg, "layout") == 0 || strcmp(arg, "place") == 0)) return layout_ctl(shell, arg, &save, out, n);
 	if (strcmp(verb, "display") == 0) return screens_set(shell, arg, strtok_r(NULL, " \t\r", &save), out, n);
 	if (strcmp(verb, "windows") == 0) {   // windows: one line per mapped window (read-only; tests/windows.sh)
 		// pid=P id=N x= y= w= h= (the geometry, on screen) fx= fy= fw= fh= (with its frame) flags=a,b app_id=A title=T

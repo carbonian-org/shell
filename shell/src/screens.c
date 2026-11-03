@@ -22,6 +22,8 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/util/log.h>
 
+#include <sys/stat.h>
+
 #include "screens.h"
 #include "shell.h"
 
@@ -260,4 +262,131 @@ void vscreen_finish(struct shell *shell) {
 		struct vscreen *v = wl_container_of(vscreens.next, v, link);
 		wlr_output_destroy(v->out);   // vscreen_destroyed takes v off the list
 	}
+}
+
+// ---- the layout: where each screen is, free of the order they came in (carbonian-arrange drags them; `display place`) ----
+// ~/.config/carbonian/positions: `KEY X Y` per line (KEY as the displays file names a screen: make/model/serial, or the name of a virtual one).
+// A screen with a line goes there; the others are placed as before. Mirror mode ignores them.
+
+struct pos {
+	char key[200];
+	int x, y;
+};
+static struct pos positions[32];
+static int n_pos;
+static bool pos_loaded;
+
+static void screen_key(struct wlr_output *o, char *key, size_t n) {   // as output_key in carbonian-shell.c
+	if (o->make || o->model || o->serial) snprintf(key, n, "%s/%s/%s", o->make ? o->make : "", o->model ? o->model : "", o->serial ? o->serial : "");
+	else snprintf(key, n, "%s", o->name);
+	for (char *c = key; *c; c++) if (*c == ' ' || *c == '\t') *c = '_';
+}
+
+static void pos_path(char *path, size_t n) {
+	const char *xdg = getenv("XDG_CONFIG_HOME"), *home = getenv("HOME");
+	if (xdg && xdg[0]) snprintf(path, n, "%s/carbonian/positions", xdg);
+	else if (home) snprintf(path, n, "%s/.config/carbonian/positions", home);
+	else path[0] = 0;
+}
+
+static void pos_load(void) {
+	if (pos_loaded) return;
+	pos_loaded = true;
+	char path[512], line[400];
+	pos_path(path, sizeof path);
+	FILE *f = path[0] ? fopen(path, "r") : NULL;
+	if (f == NULL) return;
+	while (n_pos < 32 && fgets(line, sizeof line, f)) {
+		struct pos p;
+		if (line[0] == '#' || sscanf(line, "%199s %d %d", p.key, &p.x, &p.y) != 3) continue;
+		positions[n_pos++] = p;
+	}
+	fclose(f);
+}
+
+static void pos_save(void) {
+	char path[512], dir[512], tmp[530];
+	pos_path(path, sizeof path);
+	if (!path[0]) return;
+	snprintf(dir, sizeof dir, "%s", path);
+	char *slash = strrchr(dir, '/');
+	if (slash) { *slash = 0; mkdir(dir, 0755); }
+	snprintf(tmp, sizeof tmp, "%s.new", path);
+	FILE *f = fopen(tmp, "w");
+	if (f == NULL) return;
+	fputs("# where each screen is: KEY X Y (carbonian-arrange writes it; carbonian-ctl display place NAME auto forgets a line)\n", f);
+	for (int i = 0; i < n_pos; i++) fprintf(f, "%s %d %d\n", positions[i].key, positions[i].x, positions[i].y);
+	fclose(f);
+	rename(tmp, path);
+}
+
+// screens_apply: a screen the user has placed
+bool layout_position(struct shell *shell, struct output *out, int *x, int *y) {
+	(void)shell;
+	pos_load();
+	char key[200];
+	screen_key(out->wlr_output, key, sizeof key);
+	for (int i = 0; i < n_pos; i++) {
+		if (strcmp(positions[i].key, key) != 0) continue;
+		*x = positions[i].x;
+		*y = positions[i].y;
+		return true;
+	}
+	return false;
+}
+
+// carbonian-ctl display layout | place NAME X Y | place NAME auto
+const char *layout_ctl(struct shell *shell, const char *verb, char **save, char *out, size_t n) {
+	if (strcmp(verb, "layout") == 0) {
+		int len = snprintf(out, n, "ok layout");
+		struct output *o;
+		wl_list_for_each_reverse(o, &shell->outputs, link) {
+			struct wlr_box b = {0};
+			if (!o->wlr_output->enabled || wlr_output_layout_get(shell->output_layout, o->wlr_output) == NULL) continue;
+			wlr_output_layout_get_box(shell->output_layout, o->wlr_output, &b);
+			if (len < 0 || (size_t)len >= n) break;
+			len += snprintf(out + len, n - (size_t)len, "\nscreen %s %d %d %d %d %s%s", o->wlr_output->name, b.x, b.y, b.width, b.height,
+				o == shell->primary ? "primary" : "-", o->virt ? " virtual" : "");
+		}
+		return out;
+	}
+	char *name = strtok_r(NULL, " \t\r\n", save), *xs = strtok_r(NULL, " \t\r\n", save), *ys = strtok_r(NULL, " \t\r\n", save);
+	if (name == NULL || xs == NULL) return "error: display place NAME X Y | place NAME auto | layout";
+	struct output *o, *target = NULL;
+	wl_list_for_each(o, &shell->outputs, link) if (strcmp(o->wlr_output->name, name) == 0) target = o;
+	if (target == NULL) return "error: no such screen";
+	pos_load();
+	char key[200];
+	screen_key(target->wlr_output, key, sizeof key);
+	if (strcmp(xs, "auto") == 0) {
+		for (int i = 0; i < n_pos; i++) if (strcmp(positions[i].key, key) == 0) positions[i] = positions[--n_pos];
+	} else {
+		char junk;
+		int x, y;
+		if (ys == NULL || sscanf(xs, "%d%c", &x, &junk) != 1 || sscanf(ys, "%d%c", &y, &junk) != 1 || abs(x) > 100000 || abs(y) > 100000)
+			return "error: display place NAME X Y (pixels)";
+		int w = 0, h = 0;
+		wlr_output_effective_resolution(target->wlr_output, &w, &h);
+		wl_list_for_each(o, &shell->outputs, link) {   // screens do not overlap: a place that would is refused
+			struct wlr_box b = {0};
+			if (o == target || !o->wlr_output->enabled || wlr_output_layout_get(shell->output_layout, o->wlr_output) == NULL) continue;
+			wlr_output_layout_get_box(shell->output_layout, o->wlr_output, &b);
+			if (x < b.x + b.width && x + w > b.x && y < b.y + b.height && y + h > b.y) {
+				snprintf(out, n, "error: that overlaps %s", o->wlr_output->name);
+				return out;
+			}
+		}
+		int i = 0;
+		while (i < n_pos && strcmp(positions[i].key, key) != 0) i++;
+		if (i == n_pos) {
+			if (n_pos == 32) return "error: too many placed screens";
+			n_pos++;
+		}
+		snprintf(positions[i].key, sizeof positions[i].key, "%s", key);
+		positions[i].x = x;
+		positions[i].y = y;
+	}
+	pos_save();
+	screens_apply(shell);
+	return "ok";
 }

@@ -2547,12 +2547,13 @@ void screens_apply(struct shell *shell) {
 		}
 		int ox = mode == DISPLAY_MIRROR ? 0 : x, oy = 0;
 		if (order[i]->virt && mode != DISPLAY_MIRROR) vscreen_place(shell, order[i], &ox, &oy);
+		bool user_placed = mode != DISPLAY_MIRROR && layout_position(shell, order[i], &ox, &oy);   // dragged there (carbonian-arrange)
 		struct wlr_output_layout_output *lo = wlr_output_layout_add(shell->output_layout, o, ox, oy);
 		struct wlr_scene_output *so = wlr_scene_get_scene_output(shell->scene, o);
 		if (lo != NULL && so != NULL) wlr_scene_output_layout_add_output(shell->scene_layout, lo, so);
 		int w = 0, h = 0;
 		wlr_output_effective_resolution(o, &w, &h);
-		if (order[i]->virt) { if (ox + w > x) x = ox + w; }   // placed by screens.conf: the edge only grows
+		if (order[i]->virt || user_placed) { if (ox + w > x) x = ox + w; }   // placed by screens.conf or by the user: the edge only grows
 		else x += w;
 	}
 	bool any = false;

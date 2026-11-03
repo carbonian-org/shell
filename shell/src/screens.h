@@ -21,3 +21,7 @@ bool vscreen_claim(struct shell *shell, struct wlr_output *o, float *scale);
 void vscreen_place(struct shell *shell, struct output *out, int *x, int *y);
 // main(), on the way out: the virtual screens and their listeners go before the backend does
 void vscreen_finish(struct shell *shell);
+// screens_apply: a screen the user has placed (positions file); true and *x, *y when it has a place
+bool layout_position(struct shell *shell, struct output *out, int *x, int *y);
+// carbonian-ctl display layout | place NAME X Y | place NAME auto
+const char *layout_ctl(struct shell *shell, const char *verb, char **save, char *out, size_t n);

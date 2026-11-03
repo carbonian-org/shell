@@ -133,6 +133,18 @@ case_screens() {
 		ctl screen list
 		case $reply in "ok screens=0") ;; *) fail "screens: list after remove: $reply";; esac
 	done
+	expect screen add pa 800x600
+	expect screen add pb 800x600
+	ctl display place pa 4000 50
+	[ "$reply" = ok ] || fail "screens: place pa: $reply"
+	ctl display layout
+	case $reply in *"screen pa 4000 50 800 600"*) ;; *) fail "screens: layout after place: $reply";; esac
+	ctl display place pb 4100 100
+	case $reply in "error: that overlaps pa") ;; *) fail "screens: an overlapping place was accepted: $reply";; esac
+	ctl display place pa auto
+	[ "$reply" = ok ] || fail "screens: place auto: $reply"
+	expect screen remove pa
+	expect screen remove pb
 	expect screen add west 800x600 left-of "$first"
 	ctl screen list
 	case $reply in *"screen west 800x600@-800,0 left-of=$first"*) ;; *) fail "screens: left-of: $reply";; esac
