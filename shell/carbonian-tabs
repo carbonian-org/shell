@@ -1,0 +1,160 @@
+#!/bin/sh
+# carbonian-tabs: the tabs of the carbonian tmux session kept and opened again: each window's name, layout and
+# panes (their directory and what runs in them). A pane running Claude Code is kept as `claude --resume ID` with
+# the options it was started with (--remote-control NAME...), so the same conversations come back.
+#   carbonian-tabs save [FILE]      write them (default ~/.local/state/carbonian/tabs)
+#   carbonian-tabs show [FILE]      what was written
+#   carbonian-tabs restore [--dry-run] [FILE]   open them again; a Claude session already running is not opened
+#                                   twice (--dry-run: say what it would open, open nothing)
+#   carbonian-tabs arm [FILE]       save, and restore at the next login (carbonian-session does it, once)
+# The panels' sessions (widgets, drawer...) are not kept: the shell makes them again.
+set -eu
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}/carbonian"
+cmd=${1:-show}
+dry=false
+if [ "${2:-}" = "--dry-run" ]; then dry=true; shift; fi
+file=${2:-$state/tabs}
+session=carbonian
+tab=$(printf '\t')
+
+# a word for sh: in single quotes, a quote inside as '\''
+quote() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
+
+# the Claude session a process is (Claude Code writes ~/.claude/sessions/PID.json): its id, or nothing
+claude_id() { sed -n 's/.*"sessionId": *"\([^"]*\)".*/\1/p' "$HOME/.claude/sessions/$1.json" 2>/dev/null | head -1; }
+
+# what to run in a pane again, from the pid of its shell (or of the command itself)
+pane_command() {
+	pid=$1
+	for p in $(pgrep -P "$pid" 2>/dev/null) "$pid"; do
+		id=$(claude_id "$p")
+		[ -n "$id" ] || continue
+		# its arguments (NUL separated), less what said which conversation, then --resume ID; and always
+		# --remote-control with the session's name (to reach it from the phone or another machine)
+		name=$(sed -n 's/.*"name": *"\([^"]*\)".*/\1/p' "$HOME/.claude/sessions/$p.json" 2>/dev/null | head -1)
+		out="claude --resume $id"
+		skip=false rc=false prev=""
+		tr '\0' '\n' < "/proc/$p/cmdline" | tail -n +2 > "$tmpargs"
+		while IFS= read -r a; do
+			if $skip; then skip=false; continue; fi
+			if [ "$prev" = rc ]; then   # the word after --remote-control: its name, unless an option
+				prev=""
+				case $a in
+					-*) out="$out $(quote "$name")" ;;
+					*) out="$out $(quote "$a")"; continue ;;
+				esac
+			fi
+			case $a in
+				--resume|-r|--session-id) skip=true ;;
+				--resume=*|--continue|-c) ;;
+				--remote-control|--rc) rc=true; prev=rc; out="$out --remote-control" ;;
+				--remote-control=*) rc=true; out="$out $(quote "$a")" ;;
+				*) out="$out $(quote "$a")" ;;
+			esac
+		done < "$tmpargs"
+		# --remote-control last, or not there at all: with the name
+		if [ "$prev" = rc ]; then out="$out $(quote "${name:-claude}")"; fi
+		if ! $rc; then out="$out --remote-control $(quote "${name:-claude}")"; fi
+		printf '%s\n' "$out"
+		return
+	done
+	# anything else in front: its command line again, unless it is the shell itself
+	fg=$(pgrep -P "$pid" 2>/dev/null | head -1)
+	[ -n "$fg" ] || return 0
+	tr '\0' '\n' < "/proc/$fg/cmdline" | {
+		line=""
+		while IFS= read -r a; do line="$line${line:+ }$(quote "$a")"; done
+		printf '%s\n' "$line"
+	}
+}
+
+save() {
+	tmux has-session -t "=$session" 2>/dev/null || { echo "carbonian-tabs: no tmux session $session" >&2; exit 1; }
+	mkdir -p "$(dirname "$file")"
+	tmpargs=$(mktemp)
+	new="$file.new"
+	: > "$new"
+	n=0
+	tmux list-windows -t "=$session" -F "#{window_id}$tab#{window_index}$tab#{window_name}$tab#{window_layout}" |
+	while IFS="$tab" read -r wid idx name layout; do
+		printf 'window\t%s\t%s\t%s\n' "$idx" "$name" "$layout" >> "$new"
+		tmux list-panes -t "$wid" -F "#{pane_pid}$tab#{pane_current_path}" | while IFS="$tab" read -r pid dir; do
+			printf 'pane\t%s\t%s\n' "$dir" "$(pane_command "$pid")" >> "$new"
+		done
+	done
+	rm -f "$tmpargs"
+	mv "$new" "$file"
+	n=$(grep -c '^window' "$file")
+	c=$(grep -c "^pane$tab.*${tab}claude --resume" "$file" || true)
+	echo "saved $n tabs ($c Claude sessions) in $file"
+}
+
+show() {
+	[ -r "$file" ] || { echo "carbonian-tabs: nothing saved ($file)" >&2; exit 1; }
+	while IFS="$tab" read -r kind a b c; do
+		case $kind in
+			window) printf '%s %s\n' "$a" "$b" ;;
+			pane) printf '    %s  %s\n' "$a" "${b:-(shell)}" ;;
+		esac
+	done < "$file"
+}
+
+# the Claude sessions running now
+# (a session file ends without a newline: each id gets its own)
+running() {
+	for f in "$HOME"/.claude/sessions/*.json; do
+		p=$(basename "$f" .json)
+		if [ -d "/proc/$p" ]; then printf '%s\n' "$(claude_id "$p")"; fi
+	done
+}
+
+# the window just made takes its saved layout (its panes' sizes)
+lay() { if ! $dry && [ -n "$target" ] && [ -n "$layout" ]; then tmux select-layout -t "$target" "$layout" 2>/dev/null || true; fi; }
+
+restore() {
+	[ -r "$file" ] || { echo "carbonian-tabs: nothing saved ($file)" >&2; exit 1; }
+	tmux has-session -t "=$session" 2>/dev/null || tmux new-session -d -s "$session"
+	live=$(running | tr '\n' ' ')
+	export PATH="$HOME/.local/bin:$PATH"
+	opened=0 kept=0 target="" layout="" skip=false
+	while IFS="$tab" read -r kind a b c; do
+		case $kind in
+			window)
+				lay
+				name=$b layout=$c target="" skip=false ;;
+			pane)
+				dir=$a run=$b
+				[ -d "$dir" ] || dir=$HOME
+				id=$(printf %s "$run" | sed -n 's/^claude --resume \([^ ]*\).*/\1/p')
+				if [ -z "$target" ] && [ -n "$id" ] && case " $live " in *" $id "*) true ;; *) false ;; esac; then
+					skip=true; kept=$((kept + 1)); continue
+				fi
+				$skip && continue
+				if $dry; then
+					if [ -z "$target" ]; then echo "would open: $name ($dir) ${run:-shell}"; target=dry; opened=$((opened + 1)); fi
+					continue
+				fi
+				if [ -z "$target" ]; then
+					target=$(tmux new-window -d -P -F '#{window_id}' -t "=$session:" -n "$name" -c "$dir" ${run:+"$run"})
+					opened=$((opened + 1))
+				else
+					tmux split-window -d -t "$target" -c "$dir" ${run:+"$run"}
+				fi ;;
+		esac
+	done < "$file"
+	lay
+	echo "opened $opened tabs; $kept already running"
+}
+
+case $cmd in
+	save) save ;;
+	show) show ;;
+	restore) restore ;;
+	arm)
+		save
+		mkdir -p "$state"
+		printf '%s\n' "$file" > "$state/tabs-once"
+		echo "armed: they open again at the next login" ;;
+	*) echo "usage: carbonian-tabs save|show|restore|arm [FILE]" >&2; exit 2 ;;
+esac

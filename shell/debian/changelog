@@ -1,3 +1,12 @@
+carbonian-shell (0.24.91) unstable; urgency=medium
+
+  * carbonian-tabs save|show|restore [--dry-run]|arm: the tabs of the carbonian tmux session kept and opened
+    again (names, layouts, panes' directories and commands); a Claude Code pane as claude --resume ID with
+    its options and always --remote-control NAME; a session already running is never opened twice.
+    carbonian-session restores once after carbonian-tabs arm; carbonian-fresh -a arms every tab.
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 03 Nov 2026 23:59:00 -0300
+
 carbonian-shell (0.24.90) unstable; urgency=medium
 
   * carbonian-screend (the Pi session, tested on the Pi 2 with a Galaxy A70: upright, turned, touches, a 26-minute soak at 28 frames/s):

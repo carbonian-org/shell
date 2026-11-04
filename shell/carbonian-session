@@ -96,6 +96,21 @@ if [ -n "$tmux_opt" ] && [ -r "$once" ]; then
     [ "$rsubmit" = no ] || { sleep 0.5; tmux send-keys -t carbonian:claude Enter; }
   ) >/dev/null 2>&1 &
 fi
+# carbonian-tabs arm (or carbonian-fresh -a) saved every tab: once the tmux session exists, they open again
+# (the flag goes first, so a failure never repeats at every login)
+tonce="${XDG_STATE_HOME:-$HOME/.local/state}/carbonian/tabs-once"
+if [ -n "$tmux_opt" ] && [ -r "$tonce" ]; then
+  tfile=$(sed -n 1p "$tonce"); rm -f "$tonce"
+  (
+    i=0
+    while [ "$i" -lt 100 ]; do
+      tmux has-session -t =carbonian 2>/dev/null && break
+      sleep 0.2; i=$((i + 1))
+    done
+    sleep 6   # the compositor and the first window are up
+    carbonian-tabs restore "$tfile"
+  ) >/dev/null 2>&1 &
+fi
 # Without graphics (booted with carbonian.text, no GPU driver, or the compositor failed or was
 # stopped by carbonian-rescue): the same tmux session, on the console, so nothing is lost.
 text_session() {

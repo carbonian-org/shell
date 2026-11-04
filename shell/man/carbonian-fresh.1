@@ -4,6 +4,9 @@ carbonian-fresh \- a clean machine, and back to the same Claude Code session
 .SH SYNOPSIS
 .B carbonian\-fresh
 [\fB\-r\fR|\fB\-n\fR] [\fB\-p\fR \fITEXT\fR] [\fISESSION\-ID\fR]
+.br
+.B carbonian\-fresh \-a
+[\fB\-r\fR|\fB\-n\fR]
 .SH DESCRIPTION
 Arms a one\-shot for the next login: a tmux window runs
 .B claude \-\-resume
@@ -11,6 +14,14 @@ Arms a one\-shot for the next login: a tmux window runs
 Then, by default, it ends the user's tmux server (every pane and what runs in it) and the graphical session, so that the login screen comes up and the autologin enters again.
 .PP
 Without an ID it uses the newest Claude Code session of the current directory.
+.TP
+.B \-a
+Every tab instead of one session:
+.B carbonian\-tabs arm
+saves the tabs of the carbonian tmux session (each Claude Code session with
+.BR \-\-remote\-control )
+and the next login opens them all again (see
+.BR carbonian\-tabs (1)).
 .TP
 .B \-r
 Reboot instead of ending the session.

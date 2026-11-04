@@ -1,0 +1,65 @@
+.TH CARBONIAN-TABS 1 "November 2026" "Carbonian" "Carbonian Manual"
+.SH NAME
+carbonian-tabs \- keep the tabs of the carbonian tmux session, and open them again
+.SH SYNOPSIS
+.B carbonian-tabs
+.BR save | show | arm
+.RI [ FILE ]
+.br
+.B carbonian-tabs restore
+.RB [ \-\-dry\-run ]
+.RI [ FILE ]
+.SH DESCRIPTION
+The tabs are the windows of the tmux session
+.BR carbonian :
+for each, its name, its layout and its panes, each with its directory and what runs in it.
+A pane running Claude Code is kept as
+.B claude \-\-resume
+.I ID
+with the options it was started with, and always with
+.B \-\-remote\-control
+.I NAME
+(the session's own name when it had none), so every conversation comes back and can be reached from
+another machine.
+The panels' sessions (widgets, drawer, quick settings...) are not kept: the shell makes them again.
+.SH COMMANDS
+.TP
+.B save
+Write them (default
+.IR ~/.local/state/carbonian/tabs ).
+.TP
+.B show
+What was written.
+.TP
+.B restore
+Open them again in the carbonian session.
+A Claude Code session that is already running is not opened a second time (two processes on one
+conversation would both write to it).
+.B \-\-dry\-run
+says what it would open and opens nothing.
+.TP
+.B arm
+.BR save ,
+and restore at the next login, once
+.RB ( carbonian-session (1)
+does it). This is what
+.B carbonian-fresh \-a
+runs before it ends the session or reboots.
+.SH FILES
+.TP
+.I ~/.local/state/carbonian/tabs
+The tabs, one line per window and per pane, separated by tabs.
+.TP
+.I ~/.local/state/carbonian/tabs-once
+Written by
+.BR arm ,
+removed by the login that restores.
+.SH EXAMPLES
+.EX
+carbonian-tabs save && carbonian-tabs show
+carbonian-fresh \-a \-r      # every tab back after a reboot
+.EE
+.SH SEE ALSO
+.BR carbonian-fresh (1),
+.BR carbonian-session (1),
+.BR tmux (1)

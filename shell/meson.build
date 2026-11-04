@@ -101,7 +101,7 @@ executable('carbonian-shell',
   dependencies: [wlroots, wayland_server, xkbcommon, fcft, pixman, libdrm, libm, libsystemd, libinput],
   install: true)
 
-install_data('carbonian-session', 'carbonian-greeter', 'carbonian-drawer', 'carbonian-widgets', 'carbonian-quick', 'carbonian-launch', 'carbonian-hotspot', 'carbonian-monitor', 'carbonian-respawn', 'carbonian-dgpu', 'carbonian-gpu-driver', 'carbonian-lock', 'carbonian-suspend', 'carbonian-idle', 'carbonian-shot', 'carbonian-fresh', 'carbonian-foot', 'carbonian-rename', install_dir: get_option('bindir'),
+install_data('carbonian-session', 'carbonian-greeter', 'carbonian-drawer', 'carbonian-widgets', 'carbonian-quick', 'carbonian-launch', 'carbonian-hotspot', 'carbonian-monitor', 'carbonian-respawn', 'carbonian-dgpu', 'carbonian-gpu-driver', 'carbonian-lock', 'carbonian-suspend', 'carbonian-idle', 'carbonian-shot', 'carbonian-fresh', 'carbonian-foot', 'carbonian-rename', 'carbonian-tabs', install_dir: get_option('bindir'),
   install_mode: 'rwxr-xr-x')
 
 # the way out of a hung graphical session (a root service, apart from the compositor)
@@ -118,7 +118,7 @@ install_man(
   'man/carbonian-ctl.1', 'man/carbonian-dgpu.1', 'man/carbonian-drawer.1', 'man/carbonian-foot.1',
   'man/carbonian-fresh.1', 'man/carbonian-gpu-driver.1', 'man/carbonian-greeter.1', 'man/carbonian-hotspot.1',
   'man/carbonian-idle.1', 'man/carbonian-launch.1', 'man/carbonian-lock.1', 'man/carbonian-monitor.1',
-  'man/carbonian-quick.1', 'man/carbonian-rename.1', 'man/carbonian-respawn.1', 'man/carbonian-session.1', 'man/carbonian-shell.1',
+  'man/carbonian-quick.1', 'man/carbonian-rename.1', 'man/carbonian-tabs.1', 'man/carbonian-respawn.1', 'man/carbonian-session.1', 'man/carbonian-shell.1',
   'man/carbonian-shot.1', 'man/carbonian-suspend.1', 'man/carbonian-widgets.1',
   'man/carbonian-state.5', 'man/display.conf.5', 'man/idle.conf.5', 'man/input.conf.5', 'man/screens.conf.5',
   'man/carbonian-rescue.8')

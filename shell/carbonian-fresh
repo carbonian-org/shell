@@ -5,16 +5,21 @@
 # enters again; -r reboots instead.
 #   carbonian-fresh [-r|-n] [-p TEXT] [SESSION-ID]    -r: reboot; -n: only arm it, end nothing;
 #                                                     -p: the prompt typed and sent in Claude
+#   carbonian-fresh -a [-r|-n]                        every tab instead (carbonian-tabs arm): all the
+#                                                     Claude sessions come back, each with --remote-control
 # Without an ID it uses the newest session of the current directory. It resumes in the directory
 # the session was started in. Settings (one `key value` per line, defaults as comments) in
 # ~/.config/carbonian/resume:
 #   command  claude --resume   what runs; the ID is appended
 #   prompt   continue where we stopped   typed in Claude's prompt
 #   submit   yes   send it (Enter); no leaves it typed
-n=; r=; prompt=
+n=; r=; prompt=; all=
 while :; do
-  case "$1" in -n) n=1; shift ;; -r) r=1; shift ;; -p) prompt=$2; shift 2 ;; *) break ;; esac
+  case "${1:-}" in -n) n=1; shift ;; -r) r=1; shift ;; -a) all=1; shift ;; -p) prompt=$2; shift 2 ;; *) break ;; esac
 done
+if [ -n "$all" ]; then
+  carbonian-tabs arm || exit 1
+else
 dir=$PWD
 id=$1
 if [ -z "$id" ]; then
@@ -30,6 +35,7 @@ d="${XDG_STATE_HOME:-$HOME/.local/state}/carbonian"
 mkdir -p "$d"
 printf '%s\n%s\n%s\n' "$id" "$dir" "$prompt" > "$d/resume-once"
 echo "armed: claude --resume $id (in $dir) at the next login"
+fi
 [ -n "$n" ] && exit 0
 [ -n "$r" ] && exec systemctl reboot
 uid=$(id -u)
