@@ -117,6 +117,7 @@ struct out_info {
 struct dev {
 	char id[64], model[64], name[48];
 	int w, h;                       // the device's window
+	int turned_w, turned_h;         // its new size, when it turned while served: the worker makes the screen again at that size
 	int evfd;                       // the touches: `events ID t` on the daemon's socket
 	atomic_int vfd;                 // the picture: `video ID` on it
 	atomic_bool halt;               // the device left (the watcher says so) or the daemon stops
@@ -698,6 +699,7 @@ static bool run_device(struct dev *d) {
 				char tk[8][96];
 				if (sscanf(reply, "hello %95s %95s %95s", tk[0], tk[1], tk[2]) == 3 && sscanf(tk[2], "%dx%d", &hw, &hh) == 2 && hw > 0 && (hw != d->w || hh != d->h)) {
 					LOG("%s: the window is %dx%d now: the screen is made again", d->name, hw, hh);
+					d->turned_w = hw, d->turned_h = hh;
 					d->stopped = true;
 				}
 			}
@@ -741,6 +743,17 @@ static void *worker(void *p) {
 	pthread_mutex_unlock(&g_slots_lock);
 	int64_t t0 = now_ns();
 	bool served = ok && run_device(d);
+	// a turned device: again at once at its new size (the daemon's `device` line still has the size it came up with)
+	while (served && d->turned_w > 0) {
+		int w = d->turned_w, h = d->turned_h;
+		pthread_mutex_lock(&g_slots_lock);   // the main thread reaches d through the slot (to stop it)
+		memset(d, 0, sizeof *d);
+		ok = g_slots[i].present && parse_device(g_slots[i].line, d, &screen);
+		pthread_mutex_unlock(&g_slots_lock);
+		if (!ok) break;
+		d->w = w, d->h = h;
+		served = run_device(d);
+	}
 	pthread_mutex_lock(&g_slots_lock);
 	g_slots[i].d = NULL;
 	// a session that lasted is a success, whatever ended it; one that never began, or ended at once, makes the next try wait longer
