@@ -1,3 +1,15 @@
+carbonian-shell (0.24.92) unstable; urgency=medium
+
+  * carbonian-session typed inside a running session started a second carbonian-shell, which took the
+    control socket and, failing on the screens the first one holds, unlinked it on its way out: the session
+    that ran lost carbonian-ctl, its panels and its widgets. carbonian-session now starts nothing while a
+    shell answers carbonian-ctl (CARBONIAN_SESSION_FORCE=1 overrides), and carbonian-shell leaves alone a
+    control socket another shell answers on.
+  * carbonian-tabs: restore runs in a bare tab of the same name; a save with no Claude session keeps the
+    one that had them (FILE.prev kept).
+
+ -- Carbonian Build <carbonian@localhost>  Wed, 04 Nov 2026 00:45:00 -0300
+
 carbonian-shell (0.24.91) unstable; urgency=medium
 
   * carbonian-tabs save|show|restore [--dry-run]|arm: the tabs of the carbonian tmux session kept and opened

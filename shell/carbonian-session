@@ -1,6 +1,13 @@
 #!/bin/sh
 # Carbonian session, started by carbonian-greet: carbonian-shell with foot running the login shell.
 # Falls back to the plain login shell when there is no KMS display or the shell cannot start.
+# a session already runs for this user (carbonian-session typed in its terminal): a second compositor
+# would only fail on the screens the first one holds; nothing is started (CARBONIAN_SESSION_FORCE=1 does)
+if [ -z "${CARBONIAN_SESSION_FORCE:-}" ] && command -v carbonian-ctl >/dev/null 2>&1 &&
+   carbonian-ctl state >/dev/null 2>&1; then
+  echo "carbonian-session: a Carbonian session already runs (carbonian-shell answers carbonian-ctl): nothing started" >&2
+  exit 1
+fi
 user_shell=$(getent passwd "$(id -un)" | cut -d: -f7)
 export SHELL="${user_shell:-/bin/sh}"
 

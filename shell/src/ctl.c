@@ -644,6 +644,18 @@ void ctl_listen(struct shell *shell, char *path, size_t n) {
 	path[0] = 0;
 	if (rt == NULL || snprintf(addr.sun_path, sizeof addr.sun_path, "%s/carbonian-shell.sock", rt) >= (int)sizeof addr.sun_path)
 		return;
+	// another carbonian-shell answers there (one started by hand inside a session): its socket is left
+	// alone, or this shell would take it and, failing to start, unlink it on its way out (main), leaving
+	// the session that runs deaf to carbonian-ctl, its panels and its widgets
+	int probe = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (probe >= 0) {
+		bool live = connect(probe, (struct sockaddr *)&addr, sizeof addr) == 0;
+		close(probe);
+		if (live) {
+			wlr_log(WLR_ERROR, "control socket %s: another carbonian-shell answers there; left to it", addr.sun_path);
+			return;
+		}
+	}
 	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
 	if (fd < 0) return;
 	unlink(addr.sun_path);
