@@ -11,9 +11,12 @@ from the gentlest:
    graphics, reads the keyboard directly, stops the compositor (never your programs) and
    switches to tty2, where a line says what happened. tty1 carries on in text, with the same
    tmux session.
-3. **"Carbonian (text, no graphics)" in the boot menu** — when the graphics fail at every boot
-   (a driver update gone wrong). The kernel starts with `nomodeset`, and the login goes
-   straight to tmux on the console: fix, then reboot normally.
+3. **"Carbonian (text, no graphics: the GPU free for CUDA)" in the boot menu** (hold Shift or Esc
+   while booting) — when the graphics fail at every boot (a driver update gone wrong), or to leave
+   the GPU whole to computing. The kernel starts with `nomodeset`, and the login goes straight to
+   tmux on the console: fix, then reboot normally. NVIDIA's `nvidia.ko` still loads, so CUDA works
+   with no compositor holding the GPU's memory. `GRUB_CARBONIAN_TEXT_KERNEL` in
+   `/etc/default/grub.d/` picks its kernel (default the newest); `GRUB_GFXPAYLOAD_LINUX` its mode.
 
 Last resorts, from the kernel itself: **Alt+SysRq+K** kills whatever holds the current console
 (the compositor) and frees it; **Alt+SysRq+B** reboots at once. Over the network, `ssh` always
