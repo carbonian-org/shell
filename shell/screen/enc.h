@@ -26,6 +26,9 @@ struct enc_ops {
 	// one unit into `out` (at most `cap` bytes), its length; 0 on failure. `idr`: a key frame, with the parameter sets (a new viewer needs one)
 	size_t (*encode)(struct enc *e, const uint8_t *px, size_t stride, bool idr, uint32_t frame_id, uint8_t *out, size_t cap);
 	void (*destroy)(struct enc *e);
+	// whether a picture of this size can be encoded here (NULL: any). Asked before the screen is made, so a device bigger than the encoder gets a
+	// smaller screen (its app scales the picture up to its window)
+	bool (*fits)(uint32_t width, uint32_t height);
 };
 
 #ifdef HAVE_NVENC

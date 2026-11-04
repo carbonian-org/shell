@@ -258,4 +258,23 @@ static size_t v4l2_encode(struct enc *x, const uint8_t *px, size_t stride, bool 
 	return n;
 }
 
-const struct enc_ops enc_v4l2 = {.name = "v4l2", .codec = "h264", .create = v4l2_create, .encode = v4l2_encode, .destroy = v4l2_destroy};
+// The driver's own limit (it clamps a format it cannot take) and a pixel budget: the Pi 2's VideoCore with gpu_mem=32 will not start streaming at 1080p
+// (bcm2835_codec_start_streaming: Failed enabling i/p port) and keeps 30 frames/s only up to about 720p (docs/screen.md, "On a Pi").
+#define V4L2_MAX_PIXELS (1280u * 720u)
+static bool v4l2_fits(uint32_t w, uint32_t h) {
+	if ((uint64_t)w * h > V4L2_MAX_PIXELS) return false;
+	char name[96];
+	int fd = find_encoder(name, sizeof name);
+	if (fd < 0) return true;   // no encoder: create says so, with the reason
+	struct v4l2_format f = {.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE};
+	f.fmt.pix_mp.width = w;
+	f.fmt.pix_mp.height = h;
+	f.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_RGBA32;
+	f.fmt.pix_mp.field = V4L2_FIELD_NONE;
+	f.fmt.pix_mp.num_planes = 1;
+	bool ok = xioctl(fd, VIDIOC_TRY_FMT, &f) == 0 && f.fmt.pix_mp.width >= w && f.fmt.pix_mp.height >= h;
+	close(fd);
+	return ok;
+}
+
+const struct enc_ops enc_v4l2 = {.name = "v4l2", .codec = "h264", .create = v4l2_create, .encode = v4l2_encode, .destroy = v4l2_destroy, .fits = v4l2_fits};

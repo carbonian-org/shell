@@ -533,6 +533,29 @@ static void teardown(struct dev *d, bool added) {
 	free(d->conv);
 }
 
+static const struct enc_ops *const backends[] = {
+#ifdef HAVE_NVENC
+	&enc_nvenc,
+#endif
+	&enc_v4l2,
+};
+
+// the encoder may be tried for this device: the one screen.conf asks for (or any), making a codec the app decodes
+static bool backend_wanted(const struct dev *d, const struct enc_ops *o) {
+	return (strcmp(g_encoder, "auto") == 0 || strcmp(g_encoder, o->name) == 0) && strstr(d->app_codecs, o->codec) != NULL;
+}
+
+// some encoder that may be tried takes a picture this big (or none may be tried: the encoder step says why)
+static bool size_fits(const struct dev *d, int w, int h) {
+	bool any = false;
+	for (size_t b = 0; b < sizeof backends / sizeof *backends; b++) {
+		if (!backend_wanted(d, backends[b])) continue;
+		any = true;
+		if (backends[b]->fits == NULL || backends[b]->fits((uint32_t)w, (uint32_t)h)) return true;
+	}
+	return !any;
+}
+
 // true once the screen was up (a session that lasted or not tells the retry how long to wait)
 static bool run_device(struct dev *d) {
 	bool added = false, served = false;
@@ -543,8 +566,12 @@ static bool run_device(struct dev *d) {
 	pthread_mutex_init(&d->lock, NULL);
 	pthread_cond_init(&d->cond, NULL);
 	// the screen
+	// the device's window, or a half, a third, a quarter of it when the encoder here takes no picture that big (a phone's 1080x2400 on a Pi)
+	int sw = d->w & ~1, sh = d->h & ~1;
+	for (int div = 2; div <= 4 && !size_fits(d, sw, sh); div++) sw = (d->w / div) & ~1, sh = (d->h / div) & ~1;
+	if (sw != (d->w & ~1)) LOG("%s (%s): the window is %dx%d, too big for the encoder here: the screen is %dx%d, the app scales it up", d->id, d->model, d->w, d->h, sw, sh);
 	char size[32];
-	snprintf(size, sizeof size, "%dx%d", d->w, d->h);
+	snprintf(size, sizeof size, "%dx%d", sw, sh);
 	char *argv[] = {"carbonian-ctl", "screen", "add", d->id, size, "replace", NULL};
 	if (!ctl_run(argv, reply, sizeof reply)) {
 		LOG("%s: screen add refused: %s", d->id, reply);
@@ -588,17 +615,10 @@ static bool run_device(struct dev *d) {
 	if (!make_buffers(d)) goto out;
 	int ew = d->cw & ~1, eh = d->ch & ~1;
 	char why[160] = "";
-	static const struct enc_ops *const backends[] = {
-#ifdef HAVE_NVENC
-		&enc_nvenc,
-#endif
-		&enc_v4l2,
-	};
 	for (size_t b = 0; b < sizeof backends / sizeof *backends && d->enc == NULL; b++) {
 		const struct enc_ops *o = backends[b];
-		if (strcmp(g_encoder, "auto") != 0 && strcmp(g_encoder, o->name) != 0) continue;
-		if (strstr(d->app_codecs, o->codec) == NULL) {   // a codec the app does not decode: not this one
-			DBG("%s: %s makes %s, the app decodes %s", d->name, o->name, o->codec, d->app_codecs);
+		if (!backend_wanted(d, o)) {
+			DBG("%s: %s not tried (encoder %s, makes %s, the app decodes %s)", d->name, o->name, g_encoder, o->codec, d->app_codecs);
 			continue;
 		}
 		why[0] = 0;
