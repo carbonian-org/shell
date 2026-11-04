@@ -84,6 +84,14 @@ save() {
 		done
 	done
 	rm -f "$tmpargs"
+	# a save with no Claude session does not replace one that had them (after a boot, before they came
+	# back, it would lose every id); the one before is kept as FILE.prev
+	if [ -s "$file" ] && grep -q "${tab}claude --resume" "$file" && ! grep -q "${tab}claude --resume" "$new"; then
+		rm -f "$new"
+		echo "carbonian-tabs: no Claude session open now: $file (with its sessions) kept as it is" >&2
+		return 0
+	fi
+	[ -s "$file" ] && cp -f "$file" "$file.prev"
 	mv "$new" "$file"
 	n=$(grep -c '^window' "$file")
 	c=$(grep -c "^pane$tab.*${tab}claude --resume" "$file" || true)
@@ -109,6 +117,17 @@ running() {
 	done
 }
 
+# a window of the carbonian session named NAME, of one pane whose shell runs nothing, not yet reused
+idle_window() {
+	tmux list-windows -t "=$session" -F "#{window_id}$tab#{window_name}$tab#{window_panes}$tab#{pane_pid}" |
+	while IFS="$tab" read -r wid wname panes pid; do
+		[ "$wname" = "$1" ] && [ "$panes" = 1 ] || continue
+		case " $reused " in *" $wid "*) continue ;; esac
+		[ -z "$(pgrep -P "$pid")" ] || continue
+		echo "$wid"; break
+	done
+}
+
 # the window just made takes its saved layout (its panes' sizes)
 lay() { if ! $dry && [ -n "$target" ] && [ -n "$layout" ]; then tmux select-layout -t "$target" "$layout" 2>/dev/null || true; fi; }
 
@@ -117,7 +136,7 @@ restore() {
 	tmux has-session -t "=$session" 2>/dev/null || tmux new-session -d -s "$session"
 	live=$(running | tr '\n' ' ')
 	export PATH="$HOME/.local/bin:$PATH"
-	opened=0 kept=0 target="" layout="" skip=false
+	opened=0 kept=0 target="" layout="" skip=false reused=""
 	while IFS="$tab" read -r kind a b c; do
 		case $kind in
 			window)
@@ -132,11 +151,23 @@ restore() {
 				fi
 				$skip && continue
 				if $dry; then
-					if [ -z "$target" ]; then echo "would open: $name ($dir) ${run:-shell}"; target=dry; opened=$((opened + 1)); fi
+					if [ -z "$target" ]; then
+						idle=$(idle_window "$name")
+						if [ -n "$idle" ] && [ -n "$run" ]; then reused="$reused $idle"; echo "would run in $name ($idle): $run"
+						else echo "would open: $name ($dir) ${run:-shell}"; fi
+						target=dry; opened=$((opened + 1))
+					fi
 					continue
 				fi
 				if [ -z "$target" ]; then
-					target=$(tmux new-window -d -P -F '#{window_id}' -t "=$session:" -n "$name" -c "$dir" ${run:+"$run"})
+					idle=$(idle_window "$name")
+					if [ -n "$idle" ] && [ -n "$run" ]; then
+						# a window of that name with only a shell at rest (a login that made the tabs bare): it runs it
+						tmux respawn-pane -k -t "$idle" -c "$dir" "$run"
+						target=$idle reused="$reused $idle"
+					else
+						target=$(tmux new-window -d -P -F '#{window_id}' -t "=$session:" -n "$name" -c "$dir" ${run:+"$run"})
+					fi
 					opened=$((opened + 1))
 				else
 					tmux split-window -d -t "$target" -c "$dir" ${run:+"$run"}
