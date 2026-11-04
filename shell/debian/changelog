@@ -1,3 +1,12 @@
+carbonian-shell (0.24.90) unstable; urgency=medium
+
+  * carbonian-screend (the Pi session, tested on the Pi 2 with a Galaxy A70: upright, turned, touches, a 26-minute soak at 28 frames/s):
+    a device bigger than the encoder gets a smaller screen (enc_ops.fits: the V4L2 backend takes up to 1280x720 and what VIDIOC_TRY_FMT
+    allows), so a 1080x2400 phone on the Pi gets 540x1200 instead of "no encoder" (0e5bf57); a turned device gets its screen at the new
+    size, where before it looped, making and removing the screen every 3 s (b446cad).
+
+ -- Carbonian Build <carbonian@localhost>  Tue, 03 Nov 2026 23:33:16 -0300
+
 carbonian-shell (0.24.89) unstable; urgency=medium
 
   * sheets.c: a panel that opens on a screen other than the main one is placed from that screen's own bottom edge, not from the main screen's tmux status row: the quick
