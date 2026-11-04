@@ -1,3 +1,10 @@
+carbonian-shell (0.24.93) unstable; urgency=medium
+
+  * mcp/carbonian-shell.json: carbonian-tabs as carbonian-mcp's tools tabs_show, tabs_save, tabs_restore
+    (dry_run).
+
+ -- Carbonian Build <carbonian@localhost>  Wed, 04 Nov 2026 10:30:00 -0300
+
 carbonian-shell (0.24.92) unstable; urgency=medium
 
   * carbonian-session typed inside a running session started a second carbonian-shell, which took the

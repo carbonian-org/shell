@@ -1,3 +1,9 @@
+carbonian-gears (0.1.6) carbonian; urgency=medium
+
+  * /usr/share/carbonian/mcp/carbonian-gears.json: carbonian-glinfo as carbonian-mcp's tool gpu_info.
+
+ -- Carbonian Build <carbonian@localhost>  Wed, 04 Nov 2026 10:30:00 -0300
+
 carbonian-gears (0.1.5) carbonian; urgency=medium
 
   * Manual pages (man) for the programs and conf files of this package, installed with install_man.

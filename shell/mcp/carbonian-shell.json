@@ -1,12 +1,109 @@
-{"package": "carbonian-shell", "tools": [
- {"name": "gpu_driver", "title": "GPU driver", "tier": "read", "program": "carbonian-gpu-driver",
-  "description": "The NVIDIA driver chosen for the next boot and the one loaded now (nouveau or nvidia). Changing it needs root and a reboot: the person runs carbonian-gpu-driver themselves.",
-  "args": ["status"], "input": {}},
- {"name": "screenshot_save", "title": "Save a screenshot", "tier": "change", "program": "carbonian-shot", "timeout": 15,
-  "description": "Save a screenshot (every screen, or the area x y w h in logical pixels) to ~/Pictures/Screenshots, copied to the clipboard, with a notification saying where. To look at the screen yourself, screenshot.",
-  "args": ["{x}", "{y}", "{w}", "{h}"],
-  "input": {"x": {"type": "integer"}, "y": {"type": "integer"}, "w": {"type": "integer", "minimum": 1}, "h": {"type": "integer", "minimum": 1}}},
- {"name": "screensaver", "title": "Screensaver", "tier": "change", "program": "carbonian-idle",
-  "description": "Start or stop the screensaver now (idle.conf's), without waiting for idle.",
-  "args": ["--screensaver", "{action}"], "input": {"action": {"type": "string", "enum": ["start", "stop"]}}, "required": ["action"]}
-]}
+{
+ "package": "carbonian-shell",
+ "tools": [
+  {
+   "name": "gpu_driver",
+   "title": "GPU driver",
+   "tier": "read",
+   "program": "carbonian-gpu-driver",
+   "description": "The NVIDIA driver chosen for the next boot and the one loaded now (nouveau or nvidia). Changing it needs root and a reboot: the person runs carbonian-gpu-driver themselves.",
+   "args": [
+    "status"
+   ],
+   "input": {}
+  },
+  {
+   "name": "screenshot_save",
+   "title": "Save a screenshot",
+   "tier": "change",
+   "program": "carbonian-shot",
+   "timeout": 15,
+   "description": "Save a screenshot (every screen, or the area x y w h in logical pixels) to ~/Pictures/Screenshots, copied to the clipboard, with a notification saying where. To look at the screen yourself, screenshot.",
+   "args": [
+    "{x}",
+    "{y}",
+    "{w}",
+    "{h}"
+   ],
+   "input": {
+    "x": {
+     "type": "integer"
+    },
+    "y": {
+     "type": "integer"
+    },
+    "w": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "h": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  },
+  {
+   "name": "screensaver",
+   "title": "Screensaver",
+   "tier": "change",
+   "program": "carbonian-idle",
+   "description": "Start or stop the screensaver now (idle.conf's), without waiting for idle.",
+   "args": [
+    "--screensaver",
+    "{action}"
+   ],
+   "input": {
+    "action": {
+     "type": "string",
+     "enum": [
+      "start",
+      "stop"
+     ]
+    }
+   },
+   "required": [
+    "action"
+   ]
+  },
+  {
+   "name": "tabs_show",
+   "title": "Tabs: what is saved",
+   "tier": "read",
+   "program": "carbonian-tabs",
+   "description": "The tabs of the carbonian tmux session as last saved: each window's name, and each pane's directory and command (a Claude Code session as claude --resume ID --remote-control NAME).",
+   "args": [
+    "show"
+   ],
+   "input": {}
+  },
+  {
+   "name": "tabs_save",
+   "title": "Tabs: save",
+   "tier": "change",
+   "program": "carbonian-tabs",
+   "timeout": 30,
+   "description": "Save the tabs of the carbonian tmux session (names, layouts, directories, commands, every Claude Code session) to open them again later; a save with no Claude session never replaces one that had them.",
+   "args": [
+    "save"
+   ],
+   "input": {}
+  },
+  {
+   "name": "tabs_restore",
+   "title": "Tabs: open again",
+   "tier": "change",
+   "program": "carbonian-tabs",
+   "timeout": 60,
+   "description": "Open the saved tabs again; a Claude Code session already running is never opened twice, a bare tab of the same name is reused. dry_run says what it would open and opens nothing.",
+   "args": [
+    "restore",
+    "{dry_run:--dry-run}"
+   ],
+   "input": {
+    "dry_run": {
+     "type": "boolean"
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,5 @@
+{"package": "carbonian-gears", "tools": [
+ {"name": "gpu_info", "title": "Graphics: the GPU", "tier": "read", "program": "carbonian-glinfo", "timeout": 20,
+  "description": "What OpenGL, EGL and Vulkan give on this machine: the renderer, the driver and its version.",
+  "args": [], "input": {}}
+]}

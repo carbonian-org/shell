@@ -35,3 +35,4 @@ install_symlink('glgears', pointing_to: 'carbonian-gears', install_dir: get_opti
 
 # manual pages
 install_man('man/carbonian-gears.1', 'man/carbonian-glinfo.1')
+install_data('mcp/carbonian-gears.json', install_dir: get_option('datadir') / 'carbonian' / 'mcp')   # carbonian-mcp's tool (gpu_info)
