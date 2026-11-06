@@ -514,4 +514,12 @@ void dock_apply(struct shell *shell, const struct dock_state *st);
 void status_update(struct shell *shell);
 struct wlr_scene_buffer *picture_of(struct toplevel *term, struct wlr_scene_tree *parent);
 uint32_t dock_resize(struct toplevel *toplevel, const struct dock_pane *pane);
+
+// wlr_xdg_toplevel_set_size asserts on a negative side, and a size worked out as box - frame on a small or
+// empty box (an output changing mode, a fullscreen game switching its mode) can be negative: 0 means "the
+// client chooses", which is what a box without room should ask for.
+static inline uint32_t shell_toplevel_set_size(struct wlr_xdg_toplevel *toplevel, int32_t width, int32_t height) {
+	return wlr_xdg_toplevel_set_size(toplevel, width < 0 ? 0 : width, height < 0 ? 0 : height);
+}
+
 void status_hold(struct shell *shell, const struct dock_state *st);

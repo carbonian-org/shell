@@ -469,7 +469,7 @@ struct sheet *sheet_of_pid(struct shell *shell, pid_t pid) {
 void sheet_resize(struct sheet *sheet) {
 	if (sheet->top == NULL) return;
 	struct wlr_box b = sheet_box(sheet);
-	wlr_xdg_toplevel_set_size(sheet->top->xdg_toplevel, b.width, b.height);
+	shell_toplevel_set_size(sheet->top->xdg_toplevel, b.width, b.height);
 	if (sheet->nedges == 4) {
 		int bw = sheet->bw > 0 ? sheet->bw : 2;
 		wlr_scene_rect_set_size(sheet->edges[0], b.width + 2 * bw, bw);
@@ -501,7 +501,7 @@ void sheet_configure(struct sheet *sheet, struct toplevel *toplevel) {
 	wlr_scene_node_reparent(&toplevel->frame_tree->node, shell->above);
 	struct wlr_box b = sheet_box(sheet);
 	wlr_xdg_toplevel_set_tiled(toplevel->xdg_toplevel, WLR_EDGE_TOP | WLR_EDGE_BOTTOM | WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
-	wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, b.width, b.height);
+	shell_toplevel_set_size(toplevel->xdg_toplevel, b.width, b.height);
 	float lilac[4];
 	palette_rgba(PAL_ACCENT, lilac);
 	if (sheet->edge == 'q' || sheet->edge == 'c' || sheet->edge == 'h') {

@@ -2262,7 +2262,7 @@ static void screens_terms(struct shell *shell) {
 		if (want && out->term != NULL) {
 			struct wlr_box b = {0};
 			wlr_output_layout_get_box(shell->output_layout, out->wlr_output, &b);
-			wlr_xdg_toplevel_set_size(out->term->xdg_toplevel, b.width, b.height);
+			shell_toplevel_set_size(out->term->xdg_toplevel, b.width, b.height);
 			wlr_scene_node_set_position(&out->term->frame_tree->node, b.x, b.y);
 		} else if (want && out->term_pid == 0) {
 			char cmd[1600], home[200];
@@ -2340,10 +2340,10 @@ static void screen_changed(struct shell *shell) {
 			shell->panel_screen == shell->primary || shell->display_mode != DISPLAY_EXTEND)) shell->panel_screen = NULL;
 	wl_list_for_each(top, &shell->toplevels, link) {
 		if (top == term) {
-			wlr_xdg_toplevel_set_size(top->xdg_toplevel, box.width, terminal_height(shell));
+			shell_toplevel_set_size(top->xdg_toplevel, box.width, terminal_height(shell));
 			wlr_scene_node_set_position(&top->frame_tree->node, box.x, box.y + shell->term_y);
 		} else if (top->fullscreen) {
-			wlr_xdg_toplevel_set_size(top->xdg_toplevel, box.width, box.height);
+			shell_toplevel_set_size(top->xdg_toplevel, box.width, box.height);
 			place_toplevel(top);
 		} else if (!top->sheet && !top->screen_term) {
 			place_toplevel(top);
@@ -2934,7 +2934,7 @@ uint32_t dock_resize(struct toplevel *toplevel, const struct dock_pane *pane) {
 			(cw == toplevel->dock_w && ch == toplevel->dock_h)) return 0;
 	toplevel->dock_w = cw;
 	toplevel->dock_h = ch;
-	return wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, cw, ch);
+	return shell_toplevel_set_size(toplevel->xdg_toplevel, cw, ch);
 }
 
 // A space of its own (Super+M, the frame's button, a `space` rule, full screen), kept in step with
@@ -3088,7 +3088,7 @@ static void undock(struct toplevel *toplevel) {
 		frame_set_maximized(toplevel->frame, false);
 	}
 	wlr_xdg_toplevel_set_tiled(toplevel->xdg_toplevel, 0);
-	wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, toplevel->restore_width, toplevel->restore_height);
+	shell_toplevel_set_size(toplevel->xdg_toplevel, toplevel->restore_width, toplevel->restore_height);
 	center_toplevel(toplevel);
 }
 
@@ -3301,7 +3301,7 @@ static void terminal_fit(struct shell *shell) {
 	if (h != shell->term_h || y != shell->term_y) {
 		shell->term_h = h;
 		shell->term_y = y;
-		if (term->xdg_toplevel->base->initialized) wlr_xdg_toplevel_set_size(term->xdg_toplevel, box.width, h);
+		if (term->xdg_toplevel->base->initialized) shell_toplevel_set_size(term->xdg_toplevel, box.width, h);
 		wlr_scene_node_set_position(&term->frame_tree->node, box.x, box.y + y);
 	}
 	wlr_scene_rect_set_size(shell->bar_fill, box.width, box.height > y + h ? box.height - y - h : 0);
@@ -3331,9 +3331,9 @@ static void toggle_maximize(struct toplevel *toplevel) {
 	toplevel->maximized = !toplevel->maximized;
 	wlr_xdg_toplevel_set_maximized(toplevel->xdg_toplevel, toplevel->maximized);
 	if (toplevel->maximized) {
-		wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, box.width - 2 * B, box.height - 2 * B - T);
+		shell_toplevel_set_size(toplevel->xdg_toplevel, box.width - 2 * B, box.height - 2 * B - T);
 	} else {
-		wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, toplevel->restore_width, toplevel->restore_height);
+		shell_toplevel_set_size(toplevel->xdg_toplevel, toplevel->restore_width, toplevel->restore_height);
 	}
 	if (toplevel->frame) frame_set_maximized(toplevel->frame, toplevel->maximized);
 }
@@ -3580,7 +3580,7 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 			toplevel->floating = true;
 			toplevel->out = NULL;
 			wlr_scene_node_set_enabled(&toplevel->frame_tree->node, false);
-			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, 0, 0);
+			shell_toplevel_set_size(toplevel->xdg_toplevel, 0, 0);
 			return;
 		}
 		struct output *so;
@@ -3598,7 +3598,7 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 			wlr_output_layout_get_box(toplevel->shell->output_layout, toplevel->screen->wlr_output, &b);
 			wlr_scene_node_reparent(&toplevel->frame_tree->node, toplevel->shell->others);
 			wlr_xdg_toplevel_set_maximized(toplevel->xdg_toplevel, true);
-			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, b.width, b.height);
+			shell_toplevel_set_size(toplevel->xdg_toplevel, b.width, b.height);
 			wlr_scene_node_set_position(&toplevel->frame_tree->node, b.x, b.y);
 			return;
 		}
@@ -3670,7 +3670,7 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 			}
 			wlr_log(WLR_DEBUG, "guest \"%s\" (pid %d): %s%s, %dx%d", toplevel->xdg_toplevel->title ? toplevel->xdg_toplevel->title : "",
 				(int)pid, dialog ? "dialog" : "window", toplevel->docked ? ", docked" : "", init_w, init_h);
-			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, init_w, init_h);
+			shell_toplevel_set_size(toplevel->xdg_toplevel, init_w, init_h);
 			if (!toplevel->docked) {   // a guest of its own does not belong to a space
 				wlr_scene_node_reparent(&toplevel->frame_tree->node, toplevel->shell->above);
 			}
@@ -3678,7 +3678,7 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 			rules_apply(toplevel);
 		} else {
 			wlr_xdg_toplevel_set_maximized(toplevel->xdg_toplevel, true);
-			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, box.width, terminal_height(toplevel->shell));
+			shell_toplevel_set_size(toplevel->xdg_toplevel, box.width, terminal_height(toplevel->shell));
 			wlr_scene_node_set_position(&toplevel->frame_tree->node, box.x, box.y + toplevel->shell->term_y);
 		}
 	} else if (toplevel->floating && toplevel->xdg_toplevel->base->surface->mapped) {
@@ -3691,7 +3691,7 @@ static void toplevel_commit(struct wl_listener *listener, void *data) {
 				cur->min_width == cur->max_width && cur->min_height == cur->max_height))) {
 			undock(toplevel);
 			toplevel->restore_width = toplevel->restore_height = 0;
-			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, 0, 0);
+			shell_toplevel_set_size(toplevel->xdg_toplevel, 0, 0);
 			if (toplevel->frame != NULL) frame_set_dialog(toplevel->frame, true);
 			wlr_scene_node_reparent(&toplevel->frame_tree->node, toplevel->shell->above);
 			wlr_scene_node_raise_to_top(&toplevel->frame_tree->node);
@@ -3756,7 +3756,7 @@ void set_fullscreen(struct toplevel *toplevel, bool on) {
 			wlr_scene_node_reparent(&toplevel->frame_tree->node, shell->above);
 			wlr_scene_node_raise_to_top(&toplevel->frame_tree->node);
 		}
-		wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, box.width, box.height);
+		shell_toplevel_set_size(toplevel->xdg_toplevel, box.width, box.height);
 	} else {
 		if (toplevel->fs_from) wlr_scene_node_reparent(&toplevel->frame_tree->node, toplevel->fs_from);
 		toplevel->fs_from = NULL;
@@ -3768,9 +3768,9 @@ void set_fullscreen(struct toplevel *toplevel, bool on) {
 		} else if (toplevel->maximized) {
 			struct wlr_box box = toplevel_box(toplevel);
 			int B = frame_border(toplevel->frame), T = title_height(toplevel);
-			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, box.width - 2 * B, box.height - 2 * B - T);
+			shell_toplevel_set_size(toplevel->xdg_toplevel, box.width - 2 * B, box.height - 2 * B - T);
 		} else {
-			wlr_xdg_toplevel_set_size(toplevel->xdg_toplevel, toplevel->restore_width, toplevel->restore_height);
+			shell_toplevel_set_size(toplevel->xdg_toplevel, toplevel->restore_width, toplevel->restore_height);
 		}
 	}
 	place_toplevel(toplevel);
