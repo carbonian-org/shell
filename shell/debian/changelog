@@ -1,3 +1,11 @@
+carbonian-shell (0.24.95) unstable; urgency=medium
+
+  * A docked guest has a solid rectangle of the palette's background under it, as big as its pane: the padding
+    around it (layout.conf guest-padding, and the gap of the terminal's grid) showed the terminal and whatever the
+    pane had printed, a column of pieces of text beside a full-screen browser.
+
+ -- Carbonian Build <carbonian@localhost>  Sat, 07 Nov 2026 19:10:00 -0300
+
 carbonian-shell (0.24.94) unstable; urgency=medium
 
   * Every wlr_xdg_toplevel_set_size goes through shell_toplevel_set_size, which turns a negative side into 0

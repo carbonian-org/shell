@@ -533,7 +533,8 @@ struct toplevel *terminal_toplevel(struct shell *shell) {
 }
 
 // the guest's whole frame, in pixels, over its pane (the cell size comes from the client)
-static void dock_rect(struct shell *shell, const struct dock_pane *pane, struct wlr_box *rect) {
+// the pane's own rectangle on the screen (its cells)
+static void dock_pane_box(struct shell *shell, const struct dock_pane *pane, struct wlr_box *rect) {
 	const struct dock_state *st = dock_get(shell->dock);
 	struct wlr_box screen = screen_box(shell);
 	int ox, oy;
@@ -543,6 +544,11 @@ static void dock_rect(struct shell *shell, const struct dock_pane *pane, struct 
 	rect->y = screen.y + shell->term_y + oy + (row0 + pane->top) * st->cell_h;
 	rect->width = pane->width * st->cell_w;
 	rect->height = pane->height * st->cell_h;
+}
+
+// where a guest goes: its pane, a little inside it (guest-padding)
+static void dock_rect(struct shell *shell, const struct dock_pane *pane, struct wlr_box *rect) {
+	dock_pane_box(shell, pane, rect);
 	int pad = layout_value("guest-padding");   // a guest sits a little inside its pane
 	if (rect->width > 2 * pad + 160 && rect->height > 2 * pad + 100) {
 		rect->x += pad;
@@ -3003,6 +3009,15 @@ void dock_place(struct toplevel *toplevel, const struct dock_pane *pane) {
 	window_geometry(toplevel, &geo);
 	if (toplevel->frame) frame_layout(toplevel->frame, geo.width, geo.height);
 	wlr_scene_node_set_position(&toplevel->frame_tree->node, r.x, r.y);
+	// the pane behind the guest is the terminal, with what the pane printed: the padding must not show it
+	if (toplevel->frame) {
+		float bg[4];
+		palette_rgba(PAL_BG, bg);
+		struct wlr_box raw;
+		dock_pane_box(shell, pane, &raw);
+		if (!pane->floating && shown) frame_set_backdrop(toplevel->frame, raw.x - r.x, raw.y - r.y, raw.width, raw.height, bg);
+		else frame_set_backdrop(toplevel->frame, 0, 0, 0, 0, NULL);
+	}
 	place_surface(toplevel, B, B + T, &geo);
 }
 

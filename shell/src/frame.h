@@ -42,6 +42,8 @@ void frame_set_maximized(struct frame *f, bool maximized);   // which glyph the 
 // it again), a space of its own (or back), and its console.
 void frame_set_docked(struct frame *f, bool docked, bool floating);
 void frame_set_space(struct frame *f, bool in_space);
+// A solid rectangle under the window (frame coordinates), for the pane's padding; w or h 0 removes it.
+void frame_set_backdrop(struct frame *f, int x, int y, int w, int h, const float color[4]);
 // The client draws its own bar: the slim strip. The title height changes; lay out again.
 void frame_set_minimal(struct frame *f, bool minimal);
 bool frame_minimal(const struct frame *f);

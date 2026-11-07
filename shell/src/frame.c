@@ -36,6 +36,7 @@ struct frame {
 	struct wlr_scene_tree *tree;
 	struct text_font *font;
 	struct wlr_scene_rect *border[4];   // top, bottom, left, right
+	struct wlr_scene_rect *backdrop;    // under a docked guest: its whole pane, so the terminal's text does not show in the padding
 	struct canvas *title;
 	struct canvas *handle;              // the console is showing: back to the app
 	struct canvas *corner;              // the bottom-right corner, cut at an angle
@@ -322,9 +323,28 @@ struct frame *frame_create(struct wlr_scene_tree *tree, struct text_font *font, 
 	return f;
 }
 
+// A solid rectangle (x, y relative to the frame) under the window: a docked guest sits a little inside its pane, and
+// what is behind the padding is the terminal, with whatever the pane printed. w or h 0 takes it away.
+void frame_set_backdrop(struct frame *f, int x, int y, int w, int h, const float color[4]) {
+	if (w <= 0 || h <= 0 || color == NULL) {
+		if (f->backdrop) wlr_scene_node_set_enabled(&f->backdrop->node, false);
+		return;
+	}
+	if (f->backdrop == NULL) {
+		f->backdrop = wlr_scene_rect_create(f->tree, w, h, color);
+		wlr_scene_node_lower_to_bottom(&f->backdrop->node);   // under the border and the window's surface
+	} else {
+		wlr_scene_rect_set_size(f->backdrop, w, h);
+		wlr_scene_rect_set_color(f->backdrop, color);
+	}
+	wlr_scene_node_set_position(&f->backdrop->node, x, y);
+	wlr_scene_node_set_enabled(&f->backdrop->node, true);
+}
+
 void frame_destroy(struct frame *f) {
 	if (f == NULL) return;
 	for (int i = 0; i < 4; i++) wlr_scene_node_destroy(&f->border[i]->node);
+	if (f->backdrop) wlr_scene_node_destroy(&f->backdrop->node);
 	if (f->title) canvas_destroy(f->title);
 	if (f->handle) canvas_destroy(f->handle);
 	if (f->corner) canvas_destroy(f->corner);
